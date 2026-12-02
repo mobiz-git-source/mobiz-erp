@@ -132,6 +132,10 @@
             <div class="cf-tile hi"><span>Working capital at end</span><b>{{ $m($wcClose) }}</b></div>
           </div>
 
+          {{-- (2026-12-02) weekly / monthly / quarterly / half-yearly / yearly comparison --}}
+          @include('partials.period-split')
+          <div style="padding:0 16px"><div id="ffSplit"></div></div>
+
           @if(abs($difference) >= $eps)
             <div class="cf-diff">Working capital at start + net increase does not equal working capital at end: difference {{ $m($difference) }}. Some entries may be dated in a format the report cannot read, or an account changed between current and non-current during the period.</div>
           @endif
@@ -248,6 +252,29 @@
 @endsection
 
 @section('script')
+@if(empty($error))
+<script>
+MzSplit.create({
+  el: document.getElementById('ffSplit'), key: 'fundflow', file: 'Fund_flow_comparison', dec: {{ (int) $dec }},
+  title: 'Period comparison',
+  sub: 'Where working capital came from and went, per period, and the working capital at each period end. Click a period to open it.',
+  url: function (split) { return @json(route('fund-flow-statement.split')) + '?' + new URLSearchParams({ from_date: @json($from), to_date: @json($to), split: split, rev: {{ $hideRev ? 1 : 0 }} }); },
+  cols: [
+    { k: 'open', label: 'Working capital at start', total: 'first' },
+    { k: 'ffo', label: 'From operations', chart: 'bar', color: '#86c9a5', total: 'sum' },
+    { k: 'assets', label: 'Non-current assets', total: 'sum' },
+    { k: 'loans', label: 'Long-term loans', total: 'sum' },
+    { k: 'capital', label: 'Capital', total: 'sum' },
+    { k: 'other', label: @json($hideRev ? 'Other / reversed' : 'Other'), total: 'sum' },
+    { k: 'net', label: 'Net increase', chart: 'line', color: '#4f46e5', total: 'sum' },
+    { k: 'close', label: 'Working capital at end', chart: 'line', color: '#0f2a4d', total: 'last', axis: 'right' },
+  ],
+  change: 'net',
+  defaultView: 'chart',
+  onPick: function (b) { location.href = @json(route('fund-flow-statement')) + '?' + new URLSearchParams({ from_date: b.start, to_date: b.end, rev: {{ $hideRev ? 1 : 0 }} }); },
+}).load();
+</script>
+@endif
 <script>
   // (2026-11-28) formatted Excel (ExcelJS): title, period, navy header, section bands, bold totals, numbers as numbers
   var CFX = {

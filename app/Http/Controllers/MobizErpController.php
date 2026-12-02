@@ -37264,9 +37264,20 @@ public function profitLoss_data(Request $request)
  * (2026-12-02) the fund flow statement (FundFlowController): cashFlow_build() with the working capital accounts as the
  * funds and the fund flow sections (see cashFlow_build's $opt). Read-only.
  */
-public function fundFlow_engine(int $storeId, string $from, string $to, $want, bool $hideRev, array $opt): array
+public function fundFlow_engine(int $storeId, string $from, string $to, $want, bool $hideRev, array $opt, bool $withDaily = false): array
 {
-    return $this->cashFlow_build($storeId, $from, $to, $want, false, $hideRev, $opt);
+    return $this->cashFlow_build($storeId, $from, $to, $want, $withDaily, $hideRev, $opt);
+}
+
+/** (2026-12-02) the period split helpers, for the fund flow's period comparison (FundFlowController) */
+public function fundFlow_buckets(string $from, string $to, string $split): array
+{
+    return $this->periodSplit_buckets($from, $to, $split);
+}
+
+public function fundFlow_fill(array $buckets, array $daily, array $keys): array
+{
+    return $this->periodSplit_fill($buckets, $daily, $keys);
 }
 
 /**
@@ -138335,6 +138346,35 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
             $net = (float) $l->dr - (float) $l->cr;
             if (isset($cashSet[(int) $l->account_id])) { $cash += $net; if (abs($net) > $eps) $cashAccs[] = (int) $l->account_id; if ((int) $l->rv || (int) $l->re) $isRev = true; }
             elseif (abs($net) > $eps) $other[(int) $l->account_id] = -$net;      // cash effect of this line (cr - dr)
+        }
+        if (!empty($opt['fullLines'])) {
+            // (2026-12-02) fund flow: every line on the other side counts in full (a sale's revenue and its cost of goods
+            // both show, not just the margin); what does not add up (an unbalanced entry) goes to "no journal group"
+            if (!$cashAccs || !$other) { $transfers++; continue; }       // only between working capital accounts
+            $journals++;
+            $jd = $withDaily ? $ls->min('jd') : null;
+            if ($hideRev && $isRev) {
+                $reversed += $cash; $reversedCount++;
+                if ($withDaily) $addDay($jd, 'Unallocated', $cash);
+                if ($want === 'reversed' || $want === 'all') $detail[] = ['g' => $g, 'acc' => null, 'sec' => 'Reversed', 'amt' => $cash, 'cash' => $cashAccs];
+                continue;
+            }
+            foreach ($other as $acc => $share) {
+                $sec = $secOf($acc);
+                $sections[$sec][$acc]['in']  = ($sections[$sec][$acc]['in'] ?? 0) + max($share, 0);
+                $sections[$sec][$acc]['out'] = ($sections[$sec][$acc]['out'] ?? 0) + min($share, 0);
+                if ($withDaily) { $addDay($jd, $sec, $share); $addDay($jd, $share >= 0 ? 'in' : 'out', $share); }
+                if ($want === 'all' || ($want !== null && (string) $want === (string) $acc)) {
+                    $detail[] = ['g' => $g, 'acc' => $acc, 'sec' => $sec, 'amt' => $share, 'cash' => $cashAccs];
+                }
+            }
+            $rest = $cash - array_sum($other);
+            if (abs($rest) > $eps) {
+                $unallocated += $rest;
+                if ($withDaily) $addDay($jd, 'Unallocated', $rest);
+                if ($want === 'unallocated' || $want === 'all') $detail[] = ['g' => $g, 'acc' => null, 'sec' => '', 'amt' => $rest, 'cash' => $cashAccs];
+            }
+            continue;
         }
         if (abs($cash) <= $eps) { $transfers++; continue; }                   // only between cash / bank accounts
         $journals++;
