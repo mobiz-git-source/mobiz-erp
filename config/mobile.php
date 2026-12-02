@@ -5,6 +5,8 @@
  * Its routes are registered only for these host names (what the app calls, e.g. the IP of the old API server block),
  * so the ERP's own /api/... routes on erp.mobiz.ae are not affected. Empty = mobile routes off (the old API project
  * keeps serving the app). Comma-separated in .env:  MOBILE_API_HOSTS=68.183.92.8
+ * (2026-12-02) add the https name next to the IP while apps move over:  MOBILE_API_HOSTS=68.183.92.8,api.mobiz.ae
+ * Both serve the same API; remove the IP once every user has the app version that calls https://api.mobiz.ae/api/.
  */
 return [
     'hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('MOBILE_API_HOSTS', ''))))),

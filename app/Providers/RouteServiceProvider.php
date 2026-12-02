@@ -31,8 +31,10 @@ class RouteServiceProvider extends ServiceProvider
         $this->routes(function () {
             // (2026-11-18) the mobile app's API, only on its own host(s) (config/mobile.php); registered first so that
             // on those hosts /api/get_customer etc. are the app's routes. Names are prefixed: they never replace the ERP's.
-            foreach ((array) config('mobile.hosts', []) as $host) {
-                Route::domain($host)->middleware('mobile')->prefix('api')->name('mobile.')
+            // (2026-12-02) several hosts (the IP the current app uses + the new https name): the first keeps the names
+            // "mobile.*", the others get "mobile2.*", ... so no name is used twice (php artisan route:cache refuses that)
+            foreach (array_values((array) config('mobile.hosts', [])) as $i => $host) {
+                Route::domain($host)->middleware('mobile')->prefix('api')->name($i === 0 ? 'mobile.' : 'mobile' . ($i + 1) . '.')
                     ->group(base_path('routes/mobile.php'));
             }
 
