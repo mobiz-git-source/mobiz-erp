@@ -42,10 +42,11 @@
   .pd-ref:hover { text-decoration:underline; }
   .mz .pd-tbl td.pd-party { white-space:normal !important; overflow-wrap:anywhere; min-width:180px; max-width:260px; line-height:1.3; }
   .mz .pd-tbl td { overflow:hidden; }
-  .pill.d-Receipt { background:#e7f1ff; color:#1d4ed8; } .pill.d-Payment { background:#fce4ef; color:#be185d; }
-  .pill.s-pending { background:#eef1f4; color:#5f6b7a; } .pill.s-cleared { background:var(--good-soft); color:var(--good); }
-  .pill.s-bounced { background:var(--bad-soft); color:var(--bad); } .pill.s-returned { background:var(--amber-soft); color:var(--amber); }
-  .pill.s-reversed { background:#f1e9fc; color:#6b21a8; }
+  /* (2026-12-02) Mobiz colours (were blue / pink / purple) */
+  .pill.d-Receipt { background:#eef0ff; color:#3730a3; } .pill.d-Payment { background:var(--mz-neutral-soft); color:var(--mz-neutral); }
+  .pill.s-pending { background:var(--mz-info-soft); color:var(--mz-info); } .pill.s-cleared { background:var(--good-soft); color:var(--good); }
+  .pill.s-bounced { background:var(--bad-soft); color:var(--bad); } .pill.s-returned { background:var(--mz-neutral-soft); color:var(--mz-neutral); }
+  .pill.s-reversed { background:var(--amber-soft); color:var(--amber); }
   .pd-late { color:var(--bad); font-weight:600; }
   .pd-act { display:inline-flex; flex-wrap:wrap; gap:4px; justify-content:flex-end; }
   .pd-act .mz-btn { height:26px; font-size:.72rem; }
