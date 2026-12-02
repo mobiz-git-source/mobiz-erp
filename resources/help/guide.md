@@ -228,7 +228,7 @@ Keywords: vat, vat return, tax return, fta, vat summary, input vat, output vat, 
 ## Financial reports
 Keywords: profit and loss, p&l, balance sheet, trial balance, cash flow, reports, day book, ledger report, comparison, weekly, monthly, quarterly, half yearly, yearly, graph, trend
 - Profit & loss: [P&L report](/pl-report) (layouts in [P&L builder](/pl-builder)); month comparison [here](/pl-report/compare).
-- [Balance sheet](/balance-sheet), [Cash flow statement](/cash-flow-statement) (worked out automatically from cash and bank movements), [Ledger](/ledger), [Day book](/day-book-statement).
+- [Balance sheet](/balance-sheet), [Cash flow statement](/cash-flow-statement) (worked out automatically from cash and bank movements), [Fund flow statement](/fund-flow-statement) (working capital), [Ledger](/ledger), [Day book](/day-book-statement).
 - **Period comparison** ([Ledger](/ledger), [Cash flow statement](/cash-flow-statement), [Profit & loss](/profit-loss), [Sales summary](/sales-summary), [Purchase summary](/purchase-summary), [Expense report](/expense-report), [Customer ledger](/ledger-report-customer), [Supplier ledger](/ledger-report-supplier)): choose **Weekly, Monthly, Quarterly, Half-yearly or Yearly** to split the selected date range. You get a graph and a table with each period's figures, the change against the previous period (amount and %), and the highest and lowest periods. Quarters, halves and years follow your financial year start. A period marked **part** is cut by the date range, so it is not a full week / month. Click a period (bar or row) to open just that period. **Excel** downloads the table. The page remembers the split you chose.
 
 ## Group company and fund transfers
