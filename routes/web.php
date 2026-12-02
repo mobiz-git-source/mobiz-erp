@@ -1229,6 +1229,7 @@ Route::get('cash-flow-statement/split', [MobizErpController::class, 'cashFlow_sp
 // (2026-12-02) fund flow statement (working capital basis), next to the cash flow
 Route::get('fund-flow-statement', [\App\Http\Controllers\FundFlowController::class, 'index'])->name('fund-flow-statement');
 Route::get('fund-flow-statement/details', [\App\Http\Controllers\FundFlowController::class, 'details'])->name('fund-flow-statement.details');
+Route::get('fund-flow-statement/split', [\App\Http\Controllers\FundFlowController::class, 'split'])->name('fund-flow-statement.split');   // (2026-12-02) weekly / monthly / ... comparison
 Route::get('day-book-statement', [MobizErpController::class, 'dayBook_index'])->name('day-book-statement');
 // 
 

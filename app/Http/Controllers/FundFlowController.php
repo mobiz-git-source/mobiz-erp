@@ -14,8 +14,8 @@ use Illuminate\Support\Str;
  *
  * "Funds" = working capital = the Current assets and Current liabilities of the balance sheet, classified exactly as on
  * the company's own balance sheet (MobizErpController::group_accountStages), plus every cash / bank account.
- * Same engine as the cash flow (MobizErpController::cashFlow_build): every entry that changes working capital is
- * spread over the accounts on its other side, and each of those accounts puts it in a section:
+ * Same engine as the cash flow (MobizErpController::cashFlow_build, 'fullLines'): in every entry that changes working
+ * capital, each line on another account counts in full (a sale shows its revenue and its cost of goods), in a section:
  *     Operations  income and expense accounts                      -> funds from (or lost in) operations
  *     Assets      non-current assets (fixed assets, investments)   -> sold = source, bought = application
  *     Loans       non-current liabilities (term loans, EOSB ...)   -> raised = source, repaid = application
@@ -69,17 +69,17 @@ class FundFlowController extends Controller
      * The engine, a month at a time (a year of a big company is too many entries to hold at once).
      * Returns the cashFlow_build() result with sections / unallocated / reversed / counts / detail summed over the months.
      */
-    private function build(int $storeId, string $from, string $to, $want, bool $hideRev, array $stages, array $wcIds): array
+    private function build(int $storeId, string $from, string $to, $want, bool $hideRev, array $stages, array $wcIds, bool $withDaily = false): array
     {
         $mz = app(MobizErpController::class);
-        $opt = ['fundIds' => $wcIds, 'secOf' => $this->sectionOf($stages), 'sections' => self::SECTIONS,
+        $opt = ['fundIds' => $wcIds, 'secOf' => $this->sectionOf($stages), 'sections' => self::SECTIONS, 'fullLines' => true,
             'emptyError' => 'No working capital account found: the balance sheet has no Current assets or Current liabilities. Check the account types in the chart of accounts.'];
-        $acc = []; $res = null; $detail = [];
+        $acc = []; $res = null; $detail = []; $daily = [];
         $sum = ['unallocated' => 0.0, 'reversed' => 0.0, 'reversedCount' => 0, 'journals' => 0, 'transfers' => 0];
         for ($s = Carbon::parse($from); $s->toDateString() <= $to; $s = $s->copy()->addMonthNoOverflow()->startOfMonth()) {
             $e = $s->copy()->endOfMonth()->toDateString();
             if ($e > $to) $e = $to;
-            $r = $mz->fundFlow_engine($storeId, $s->toDateString(), $e, $want, $hideRev, $opt);
+            $r = $mz->fundFlow_engine($storeId, $s->toDateString(), $e, $want, $hideRev, $opt, $withDaily);
             if ($r['error']) return $r;
             $res = $r;
             foreach (array_keys($sum) as $k) $sum[$k] += $r[$k];
@@ -91,6 +91,7 @@ class FundFlowController extends Controller
                 }
             }
             foreach ($r['detail'] as $d) $detail[] = $d;
+            foreach ($r['daily'] ?? [] as $day => $v) foreach ($v as $k => $x) $daily[$day][$k] = ($daily[$day][$k] ?? 0) + $x;
         }
         if (!$res) return ['error' => 'Choose a period.'];
         $eps = $res['eps'];
@@ -104,7 +105,7 @@ class FundFlowController extends Controller
             usort($rows, fn ($a, $b) => abs($b['net']) <=> abs($a['net']));
             $out[$sec] = ['rows' => $rows, 'in' => array_sum(array_column($rows, 'in')), 'out' => array_sum(array_column($rows, 'out')), 'net' => array_sum(array_column($rows, 'net'))];
         }
-        return ['sections' => $out, 'detail' => $detail] + $sum + $res;
+        return ['sections' => $out, 'detail' => $detail, 'daily' => $daily] + $sum + $res;
     }
 
     public function index(Request $request)
@@ -205,6 +206,58 @@ class FundFlowController extends Controller
         } catch (\Throwable $e) {
             Log::error('Fund flow statement failed', ['error' => $e->getMessage(), 'at' => $e->getFile() . ':' . $e->getLine(), 'store_id' => $storeId]);
             return view('account-fund_flows.index', ['error' => 'The fund flow statement could not be worked out: ' . Str::limit($e->getMessage(), 300)] + $data);
+        }
+    }
+
+    /**
+     * (2026-12-02) period comparison: fund-flow-statement/split?from_date=&to_date=&split=week|month|quarter|half|year
+     * Per period: working capital at start, funds from operations, non-current assets, loans, capital, other, net
+     * increase, working capital at end (the running balance of the working capital accounts).
+     */
+    public function split(Request $request)
+    {
+        try {
+            $storeId = (int) Auth::user()->store_id;
+            [$from, $to, $hideRev] = $this->period($request);
+            $mz = app(MobizErpController::class);
+            $buckets = $mz->fundFlow_buckets($from, $to, (string) $request->query('split', 'month'));
+            [$stages, $wcIds] = $this->accounts($storeId);
+            $ff = $this->build($storeId, $from, $to, null, $hideRev, $stages, $wcIds, true);
+            if (!empty($ff['error'])) return response()->json(['success' => false, 'error' => $ff['error']], 422);
+            $d = $ff['dateExpr']; $base = $ff['base']; $dec = $ff['currencyDecimals'];
+            $hasOb = \Illuminate\Support\Facades\Schema::hasColumn('account_heads', 'opening_balance');
+            $ob = 0.0;
+            if ($hasOb) {
+                foreach (DB::table('account_heads')->whereIn('id', $wcIds ?: [0])->get(['id', 'opening_balance']) as $h) {
+                    $ob += (($stages[$h->id]['stage'] ?? '') === 'current_liabilities' ? -1 : 1) * (float) $h->opening_balance;
+                }
+            }
+            $opening = $ob + (float) $base()->whereIn('account_id', $wcIds)->whereRaw("$d < ?", [$from])
+                ->selectRaw('COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS b')->value('b');
+            $daily = $ff['daily'];
+            foreach ($base()->whereIn('account_id', $wcIds)->whereRaw("$d BETWEEN ? AND ?", [$from, $to])
+                ->groupByRaw($d)->selectRaw("$d AS jd, COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS n")->get() as $x) {
+                $day = substr((string) $x->jd, 0, 10);
+                if ($day !== '') $daily[$day]['move'] = ($daily[$day]['move'] ?? 0) + (float) $x->n;
+            }
+            $buckets = $mz->fundFlow_fill($buckets, $daily, array_merge(self::SECTIONS, ['Unallocated', 'move']));
+            $run = $opening;
+            foreach ($buckets as &$b) {
+                $v = $b['v'];
+                $net = $v['Operations'] + $v['Assets'] + $v['Loans'] + $v['Capital'] + $v['Other'] + $v['Unallocated'];
+                $b['v'] = ['open' => round($run, $dec), 'ffo' => round($v['Operations'], $dec), 'assets' => round($v['Assets'], $dec),
+                    'loans' => round($v['Loans'], $dec), 'capital' => round($v['Capital'], $dec), 'other' => round($v['Other'] + $v['Unallocated'], $dec),
+                    'net' => round($net, $dec)];
+                $run += $v['move'];
+                $b['v']['close'] = round($run, $dec);
+            }
+            unset($b);
+            return response()->json(['success' => true, 'opening' => round($opening, $dec), 'buckets' => $buckets]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json(['success' => false, 'error' => collect($e->errors())->flatten()->first()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Fund flow period split failed', ['error' => $e->getMessage(), 'at' => $e->getFile() . ':' . $e->getLine()]);
+            return response()->json(['success' => false, 'error' => 'The period comparison could not be loaded: ' . Str::limit($e->getMessage(), 300)], 500);
         }
     }
 
