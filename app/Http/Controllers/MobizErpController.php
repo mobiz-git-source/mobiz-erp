@@ -138322,13 +138322,31 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
     // the GL date, whether it is saved as Y-m-d or (older rows) d-m-Y
     $d = "(CASE WHEN `date` REGEXP '^[0-9]{4}-' THEN STR_TO_DATE(LEFT(`date`, 10), '%Y-%m-%d') ELSE STR_TO_DATE(LEFT(`date`, 10), '%d-%m-%Y') END)";
     $res['dateExpr'] = $d;
+    // (2026-12-02) the period, in a form an index on (store_id, `date`) can use: the Y-m-d rows of the period by range,
+    // plus every row not in Y-m-d form (dd-mm-yyyy and the like: anything outside '20..'-'21', or '20-...'), checked by $d.
+    // Without it every query read the company's whole ledger to work out each row's date.
+    // (A real DATE / DATETIME column needs only the range.)
+    static $dateIsText = null;
+    if ($dateIsText === null) {
+        try {
+            $t = DB::selectOne("SELECT DATA_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'account_transactions' AND COLUMN_NAME = 'date'");
+            $dateIsText = !$t || !in_array(strtolower((string) $t->t), ['date', 'datetime', 'timestamp'], true);
+        } catch (\Throwable $e) { $dateIsText = true; }
+    }
+    $toNext = date('Y-m-d', strtotime($to . ' +1 day'));
+    $inPeriod = $dateIsText
+        ? fn ($q) => $q->where(fn ($w) => $w->where(fn ($r) => $r->where('date', '>=', $from)->where('date', '<', $toNext))
+                ->orWhere('date', '<', '20')->orWhere('date', '>=', '21')->orWhere('date', 'like', '20-%'))
+            ->whereRaw("$d BETWEEN ? AND ?", [$from, $to])
+        : fn ($q) => $q->where('date', '>=', $from)->where('date', '<', $toNext);
+    $res['inPeriod'] = $inPeriod;
 
     $full = !empty($opt['fullLines']);
     if ($full) {
         // (2026-12-02) fund flow: almost every entry touches working capital, so picking "the entries that touch the funds"
         // first saved nothing and cost a second pass over the ledger. One pass over the period instead, read as a stream in
         // journal order (one journal in memory at a time); lines without a journal group come one per account and day.
-        $q = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])
+        $q = $inPeriod($base())
             ->groupBy('group_no', 'account_id')->groupByRaw("(CASE WHEN group_no IS NULL THEN $d END)")
             ->selectRaw("group_no, account_id, COALESCE(SUM(dr), 0) AS dr, COALESCE(SUM(cr), 0) AS cr, MAX(COALESCE(is_reversed, 0)) AS rv, MAX(COALESCE(is_reversal_entry, 0)) AS re, MIN($d) AS jd")
             ->orderBy('group_no');
@@ -138343,8 +138361,8 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
         })();
     } else {
         // every line of every journal in the period that touches cash
-        $groupsWithCash = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('account_id', $cashIds)->whereNotNull('group_no')->select('group_no');
-        $lines = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('group_no', $groupsWithCash)
+        $groupsWithCash = $inPeriod($base())->whereIn('account_id', $cashIds)->whereNotNull('group_no')->select('group_no');
+        $lines = $inPeriod($base())->whereIn('group_no', $groupsWithCash)
             ->groupBy('group_no', 'account_id')
             ->selectRaw('group_no, account_id, COALESCE(SUM(dr), 0) AS dr, COALESCE(SUM(cr), 0) AS cr, MAX(COALESCE(is_reversed, 0)) AS rv, MAX(COALESCE(is_reversal_entry, 0)) AS re' . ($withDaily ? ", MIN($d) AS jd" : ''))
             ->get()->groupBy('group_no');
@@ -138448,7 +138466,7 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
         }
     }
     // cash lines without a journal group (old entries): their other side cannot be found (fund flow: already done above)
-    $noGroup = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('account_id', $cashIds)->whereNull('group_no');
+    $noGroup = $inPeriod($base())->whereIn('account_id', $cashIds)->whereNull('group_no');
     if (!$full) $unallocated += (float) (clone $noGroup)->selectRaw('COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS n')->value('n');
     if ($withDaily && !$full) {
         foreach ((clone $noGroup)->groupByRaw($d)->selectRaw("$d AS jd, COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS n")->get() as $x) {
