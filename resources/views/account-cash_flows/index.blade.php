@@ -136,7 +136,7 @@
             <a href="{{ $pr($today->copy()->subMonthsNoOverflow(11)->startOfMonth()->toDateString(), $today->toDateString()) }}">Last 12 months</a>
             <a href="{{ $pr($today->copy()->startOfYear()->toDateString(), $today->toDateString()) }}">This year</a>
           </div>
-          @if(empty($error))<span style="margin-left:auto;display:inline-flex;gap:8px;align-self:center"><button type="button" class="cf-chip" id="cfAll"><i class="mdi mdi-format-list-bulleted"></i> All entries</button><button type="button" class="cf-chip" onclick="cfExcel()"><i class="mdi mdi-file-excel-outline"></i> Excel</button></span>@endif
+          @if(empty($error))<span style="margin-left:auto;display:inline-flex;gap:8px;align-self:center">@if(\App\Http\Middleware\MenuAccess::can('fund-flow-statement'))<a class="cf-chip" href="{{ route('fund-flow-statement', ['from_date' => $from, 'to_date' => $to, 'rev' => ($hideRev ?? true) ? 1 : 0]) }}" style="text-decoration:none" title="Fund flow statement: where working capital came from and went"><i class="mdi mdi-swap-horizontal"></i> Fund flow</a>@endif<button type="button" class="cf-chip" id="cfAll"><i class="mdi mdi-format-list-bulleted"></i> All entries</button><button type="button" class="cf-chip" onclick="cfExcel()"><i class="mdi mdi-file-excel-outline"></i> Excel</button></span>@endif
         </form>
 
         @if(!empty($error))

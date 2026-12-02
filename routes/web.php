@@ -1226,6 +1226,9 @@ Route::get('profit-and-loss', [MobizErpController::class, 'acPnl_index'])->name(
 Route::get('cash-flow-statement', [MobizErpController::class, 'cashFlow_index'])->name('cash-flow-statement');
 Route::get('cash-flow-statement/details', [MobizErpController::class, 'cashFlow_details'])->name('cash-flow-statement.details');   // (2026-11-18) drill-down
 Route::get('cash-flow-statement/split', [MobizErpController::class, 'cashFlow_split'])->name('cash-flow-statement.split');   // (2026-11-25) weekly / monthly / ... comparison
+// (2026-12-02) fund flow statement (working capital basis), next to the cash flow
+Route::get('fund-flow-statement', [\App\Http\Controllers\FundFlowController::class, 'index'])->name('fund-flow-statement');
+Route::get('fund-flow-statement/details', [\App\Http\Controllers\FundFlowController::class, 'details'])->name('fund-flow-statement.details');
 Route::get('day-book-statement', [MobizErpController::class, 'dayBook_index'])->name('day-book-statement');
 // 
 

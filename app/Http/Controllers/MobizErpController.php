@@ -37261,6 +37261,15 @@ public function profitLoss_data(Request $request)
 }
 
 /**
+ * (2026-12-02) the fund flow statement (FundFlowController): cashFlow_build() with the working capital accounts as the
+ * funds and the fund flow sections (see cashFlow_build's $opt). Read-only.
+ */
+public function fundFlow_engine(int $storeId, string $from, string $to, $want, bool $hideRev, array $opt): array
+{
+    return $this->cashFlow_build($storeId, $from, $to, $want, false, $hideRev, $opt);
+}
+
+/**
  * (2026-11-25) cash flow of one company for the group's consolidated cash flow / fund flow (GroupReportController):
  * sections with their account rows, the cash with no journal group, cash at start / end and the error (if any).
  * cashFlow_build() itself does not depend on the signed-in company (it takes the company id).
@@ -138267,20 +138276,25 @@ public function noteRpt_index(Request $request)
  * Each journal (group_no) that moves cash is spread over the accounts on its other side, in proportion.
  * $want: null = totals only; an account id = that account's journals; 'unallocated'; 'all' = every journal.
  */
-private function cashFlow_build(int $storeId, string $from, string $to, $want = null, bool $withDaily = false, bool $hideRev = false): array
+private function cashFlow_build(int $storeId, string $from, string $to, $want = null, bool $withDaily = false, bool $hideRev = false, array $opt = []): array
 {
+    // (2026-12-02) $opt (fund flow statement, FundFlowController): 'fundIds' = the accounts that count as "the funds"
+    // (working capital) in place of cash / bank, 'secOf' = fn(account id) => section, 'sections' = the section keys,
+    // 'emptyError' = the message when there are no such accounts. Without $opt: the cash flow, exactly as before.
     // (2026-11-28) $hideRev: a cancelled document's entry and its reversal are taken out of received / paid (they made
     // both look high) and shown as one net line "Cancelled and reversed entries" (zero when both fall in the period),
     // so cash at start + net cash flow still equals cash at end.
     $currencyDecimals = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
     $eps = 0.5 / (10 ** max($currencyDecimals, 2));
 
-    $cashIds = BankMaster::where('store_id', $storeId)->whereNotNull('gl')->where('gl', '>', 0)->pluck('gl')
-        ->merge(AccountHead::where('store_id', $storeId)->whereNull('deleted_at')->where('is_bank', 1)->pluck('id'))
-        ->map(fn ($v) => (int) $v)->filter()->unique()->values()->all();
+    $cashIds = isset($opt['fundIds'])
+        ? collect($opt['fundIds'])->map(fn ($v) => (int) $v)->filter()->unique()->values()->all()
+        : BankMaster::where('store_id', $storeId)->whereNotNull('gl')->where('gl', '>', 0)->pluck('gl')
+            ->merge(AccountHead::where('store_id', $storeId)->whereNull('deleted_at')->where('is_bank', 1)->pluck('id'))
+            ->map(fn ($v) => (int) $v)->filter()->unique()->values()->all();
     $res = ['currencyDecimals' => $currencyDecimals, 'eps' => $eps, 'cashIds' => $cashIds, 'error' => null, 'detail' => []];
     if (!$cashIds) {
-        $res['error'] = 'No cash or bank account found. Set the GL on the Bank Master entries (cash and bank), or tick "Bank" on the bank accounts in the chart of accounts.';
+        $res['error'] = $opt['emptyError'] ?? 'No cash or bank account found. Set the GL on the Bank Master entries (cash and bank), or tick "Bank" on the bank accounts in the chart of accounts.';
         return $res;
     }
 
@@ -138291,7 +138305,7 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
         ->merge(LoanManagment::where('store_id', $storeId)->where('loan_type', 'Business')->whereNotNull('loan_liability_gl')->pluck('loan_liability_gl'))
         ->map(fn ($v) => (int) $v)->filter()->unique()->flip()->all();
     $cashSet = array_flip($cashIds);
-    $secOf = fn ($acc) => isset($investingIds[$acc]) ? 'Investing' : (isset($financingIds[$acc]) ? 'Financing' : 'Operating');
+    $secOf = $opt['secOf'] ?? fn ($acc) => isset($investingIds[$acc]) ? 'Investing' : (isset($financingIds[$acc]) ? 'Financing' : 'Operating');
 
     $base = fn () => DB::table('account_transactions')->where('store_id', $storeId)->whereNull('deleted_at');
     // the GL date, whether it is saved as Y-m-d or (older rows) d-m-Y
@@ -138312,7 +138326,7 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
         $daily[$day][$k] = ($daily[$day][$k] ?? 0) + $v;
     };
 
-    $sections = ['Operating' => [], 'Investing' => [], 'Financing' => []];
+    $sections = isset($opt['sections']) ? array_fill_keys($opt['sections'], []) : ['Operating' => [], 'Investing' => [], 'Financing' => []];
     $unallocated = 0.0; $transfers = 0; $journals = 0; $detail = [];
     $reversed = 0.0; $reversedCount = 0;
     foreach ($lines as $g => $ls) {

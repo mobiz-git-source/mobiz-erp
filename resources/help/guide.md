@@ -228,7 +228,7 @@ Keywords: vat, vat return, tax return, fta, vat summary, input vat, output vat, 
 ## Financial reports
 Keywords: profit and loss, p&l, balance sheet, trial balance, cash flow, reports, day book, ledger report, comparison, weekly, monthly, quarterly, half yearly, yearly, graph, trend
 - Profit & loss: [P&L report](/pl-report) (layouts in [P&L builder](/pl-builder)); month comparison [here](/pl-report/compare).
-- [Balance sheet](/balance-sheet), [Cash flow statement](/cash-flow-statement) (worked out automatically from cash and bank movements), [Ledger](/ledger), [Day book](/day-book-statement).
+- [Balance sheet](/balance-sheet), [Cash flow statement](/cash-flow-statement) (worked out automatically from cash and bank movements), [Fund flow statement](/fund-flow-statement) (working capital), [Ledger](/ledger), [Day book](/day-book-statement).
 - **Period comparison** ([Ledger](/ledger), [Cash flow statement](/cash-flow-statement), [Profit & loss](/profit-loss), [Sales summary](/sales-summary), [Purchase summary](/purchase-summary), [Expense report](/expense-report), [Customer ledger](/ledger-report-customer), [Supplier ledger](/ledger-report-supplier)): choose **Weekly, Monthly, Quarterly, Half-yearly or Yearly** to split the selected date range. You get a graph and a table with each period's figures, the change against the previous period (amount and %), and the highest and lowest periods. Quarters, halves and years follow your financial year start. A period marked **part** is cut by the date range, so it is not a full week / month. Click a period (bar or row) to open just that period. **Excel** downloads the table. The page remembers the split you chose.
 
 ## Group company and fund transfers
@@ -495,3 +495,13 @@ When a company's subscription end date has passed and **Allow access** is No (Mo
 ## Login: too many wrong passwords
 Keywords: login, wrong password, too many attempts, locked, try again
 After 5 wrong passwords for the same e-mail within a minute, the login page asks to wait a minute before trying again. A correct login clears the count. Forgotten passwords: use **Forgot password** on the login page.
+
+## Fund flow statement
+Keywords: fund flow, funds flow, working capital, sources and applications, funds from operations
+Accounts › Cash flow statement › **Fund flow** (or open `fund-flow-statement`). It shows, for the period, where working capital came from and where it went:
+- **Sources of funds:** funds from operations, sale of non-current assets, long-term loans raised, capital introduced.
+- **Applications of funds:** funds lost in operations, purchase of non-current assets, loans repaid, drawings and dividends.
+- **Net increase / decrease in working capital**, checked against the **schedule of changes in working capital** (each current asset and current liability at the start and end of the period).
+- **Funds from operations:** the net profit, plus the items that did not involve working capital (depreciation, write-offs), and the same figure by section of the profit and loss.
+
+Working capital is every Current asset and Current liability as filed on the balance sheet, with cash and bank. Nothing to set up: to move an account between current and non-current, change it on the balance sheet (its section, or its group in the chart of accounts). Click a line to see its entries; Excel exports the three tables. Anyone with the Cash flow statement menu can open it.
