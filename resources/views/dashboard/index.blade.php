@@ -187,6 +187,7 @@
   .mzd-ag .z-amt { font-weight: 650; text-align: right; min-width: 90px; }
   .mzd-ag .z-amt small { display: block; font-weight: 500; color: var(--muted); font-size: .68rem; }
   .mzd-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  .mzd-split.z-sep > div + div { border-left: 1px solid var(--line); padding-left: 18px; }
   .mzd-sub { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 2px 0 6px; }
   .mzd-stat { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
   .mzd-stat div { font-size: .72rem; color: var(--muted); }
@@ -249,6 +250,7 @@
   @media (max-width: 900px) {
 
     .mzd-split { grid-template-columns: minmax(0, 1fr); }
+    .mzd-split.z-sep > div + div { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
     .mzd-chart { height: 230px; }
   }
   @media (max-width: 560px) {
@@ -823,7 +825,8 @@ window.MZD_CONFIG = @json($config);
         '<span class="z-main"><span class="z-t" style="display:block">' + esc(c.name) + '</span></span>' +
         '<span class="z-v">' + money(c.value) + '<small><span class="mzd-badge z-b-' + (c.days > 60 ? 'critical' : (c.days > 30 ? 'serious' : 'warning')) + '">' + c.days + ' days late</span></small></span></button>';
     }).join('') + '</div>' : '<div class="mzd-empty" style="padding:14px">' + ic('check', 22) + '<div>No customer is past their credit days.</div></div>';
-    body.innerHTML = stats + '<div class="mzd-split"><div><div class="mzd-sub">By invoice age</div>' + bars + '</div><div><div class="mzd-sub">Most overdue customers</div>' + top + '</div></div>';
+    // (2026-12-02) the customer list is its own column (a line on its left): its rows do not belong to the age bars beside them
+    body.innerHTML = stats + '<div class="mzd-split z-sep"><div><div class="mzd-sub">By invoice age</div>' + bars + '</div><div><div class="mzd-sub">Most overdue customers</div>' + top + '</div></div>';
     x.foot.innerHTML = '<span>Click a bar or customer for details</span>' + footLink(d.url, 'Aging report');
   };
 

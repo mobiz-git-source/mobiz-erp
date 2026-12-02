@@ -136,7 +136,8 @@ class FundFlowController extends Controller
             $opsNet = [];
             foreach ($S['Operations']['rows'] as $r) $opsNet[$r['id']] = $r['net'];
             $names = DB::table('account_heads')->where('store_id', $storeId)->whereIn('id', array_unique(array_merge(array_keys($opsNet), $plNet->keys()->all(), $wcIds)) ?: [0])
-                ->get(['id', 'Code', 'name', 'opening_balance'])->keyBy('id');
+                // (2026-12-02) opening_balance only where the column exists (as the balance sheet does)
+                ->get(array_merge(['id', 'Code', 'name'], \Illuminate\Support\Facades\Schema::hasColumn('account_heads', 'opening_balance') ? ['opening_balance'] : []))->keyBy('id');
             $nm = fn ($id) => html_entity_decode((string) ($names[$id]->name ?? ('Account ' . $id)), ENT_QUOTES | ENT_HTML5);
             $adjust = [];
             foreach (array_unique(array_merge(array_keys($opsNet), $plNet->keys()->all())) as $id) {
