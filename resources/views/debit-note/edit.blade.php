@@ -1,0 +1,21 @@
+@extends('layouts.layout')
+@section('content')
+@include('partials.mz-style')
+<div class="main-panel mz-panel">
+  <div class="content-wrapper">
+    <div class="mz cn">
+      <div class="mz-hero">
+        <div><h1>Confirm debit note {{ $debitNote->invoice_no }}</h1><p>Confirming posts the debit note and settles it with the credits below in the same step</p></div>
+        <div class="mz-right">@include('partials.back-link', ['url' => route('customer-debit-note.index')])</div>
+      </div>
+      @if(session('success'))<div class="mz-alert ok">{{ session('success') }}</div>@endif
+      @if(session('error'))<div class="mz-alert err">{{ session('error') }}</div>@endif
+      @if($errors->any())<div class="mz-alert err">@foreach($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
+      @include('debit-note._form', ['debitNote' => $debitNote])
+    </div>
+  </div>
+</div>
+@endsection
+@section('script')
+@stack('dn-scripts')
+@endsection

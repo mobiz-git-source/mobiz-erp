@@ -1,0 +1,30 @@
+<?php
+
+// (2026-11-18) server-side menu access (App\Http\Middleware\MenuAccess)
+return [
+    // off | log (allow, record what would be refused) | enforce (refuse with 403)
+    'mode' => env('MENU_ACCESS_MODE', 'log'),
+    // pages whose menu item still has an old address that redirects to them: page prefix => menu address
+    'aliases' => [],
+    // addresses used by several screens => the menus any one of which allows them
+    'shared' => [
+        // the deliverable window is on the Projects dashboard, Client Projects, My Work and Shoots
+        'pm/deliverables' => ['pm', 'pm/projects', 'pm/my-work', 'pm/shoots'],
+        'pm/cycles' => ['pm/projects'],
+        'pm/costs' => ['pm/projects'],
+        // (2026-11-20) allocation is opened from the Allocate buttons on these lists: whoever has one of the lists
+        // (or the allocation menu itself) can allocate, save and undo
+        'advance-receipt-allocation'   => ['advance-receipt-allocation', 'credit-note-customer', 'debit-note-customer', 'payment-collection-report', 'group-cheque-collection', 'payment-collection-new', 'payment-collection-new-filter'],
+        'advance-collection-new-store' => ['advance-receipt-allocation', 'credit-note-customer', 'debit-note-customer', 'payment-collection-report', 'group-cheque-collection', 'payment-collection-new', 'payment-collection-new-filter'],
+        'credit-allocation'            => ['advance-receipt-allocation', 'credit-note-customer', 'debit-note-customer', 'payment-collection-report', 'group-cheque-collection', 'payment-collection-new', 'payment-collection-new-filter'],
+        'accounts-payment-advance-allocation'       => ['accounts-payment-advance-allocation', 'accounts-payment', 'credit-note-supplier', 'debit-note-supplier'],
+        'accounts-payment/store-advance-allocation' => ['accounts-payment-advance-allocation', 'accounts-payment', 'credit-note-supplier', 'debit-note-supplier'],
+        'supplier-allocation'          => ['accounts-payment-advance-allocation', 'accounts-payment', 'credit-note-supplier', 'debit-note-supplier'],
+    ],
+    // never checked (and their sub-pages)
+    'exempt' => ['login', 'logout', 'password', 'profile', 'home', 'share', 's', 'storage', 'broadcasting', 'notifications', 'vat-alert',
+        // (2026-11-20) approvers open these from their notification; the screens themselves allow only the invoice's approver
+        'invoice/approvals',
+        // (2026-11-21) standard port / airport codes (reference data) used by the freight, ASN and export invoice screens
+        'std-locations'],
+];

@@ -1,0 +1,497 @@
+# Mobiz ERP help guide
+Written for the in-app assistant (2026-11-17). Each article starts with "## ". The "Keywords" line helps the
+assistant find it. Links are page addresses inside the ERP. Keep steps short and use the names shown on screen.
+Add or correct articles here; the assistant reads this file as it is (no restart needed after optimize:clear).
+
+## Create a new user
+Keywords: user, new user, add user, login, staff account, create user, employee login
+1. Open [Users](/user) and click **New**.
+2. Fill **Name**, **User Type**, **Role**, **App Role** (only for the mobile app), **Location**, **Department** and **Designation**.
+3. Enter the **User Name** (used to sign in) and the **Password** twice, then click **Submit**.
+4. Give the user the menus they need in [User Access](/user-access-list) (see "Give a user access to menus").
+A user only sees the menus ticked for them. A shop admin sees every menu that is switched on for the store.
+
+## Give a user access to menus (permissions)
+Keywords: access, permission, menu access, rights, cannot see menu, hide menu, user access, privileges
+1. Open [User Access](/user-access-list).
+2. Choose **User View** to tick menus for one user (Select User), or **Program View** to tick one menu for many users (Select Program).
+3. Tick the menus, or use **Select All / Deselect All**, then click **Save User Access**.
+4. The user signs out and in again (or refreshes) to see the new menus.
+If a menu is missing for everyone, it is not switched on for the store: ask Mobiz support.
+
+## Roles
+Keywords: role, roles, admin role, accounts role, sales role, approval role
+1. Open [Roles](/role) and click **New** (or edit a role).
+2. Enter the **Role Name** and tick what the role is: Is Admin, Is Accounts, Is Sales, Is Management, Is Production Manager, Is Operations Manager and so on. These decide approvals and some screens (for example only an admin can change rates or back-date).
+3. Click **Submit**, then pick the role on the user (Users > Edit).
+
+## Change a user's password / my own password
+Keywords: password, reset password, forgot password, change password
+- Your own: user menu (top right) > **My profile & password**.
+- Another user's (admin): open [Users](/user), use the password action on the user's row, enter it twice and click **Update Password**.
+There is no self-service "forgot password": an admin resets it.
+
+## Store settings (company details, logo, TRN, AI assistant)
+Keywords: store settings, company details, logo, TRN, VAT number, address, company name, store profile, AI assistant on off
+1. Open [Store settings](/profile-update).
+2. Update the company name, address, contact and WhatsApp numbers, TRN, VAT %, logo, and **AI assistant** (Yes shows this assistant to all users of the store).
+3. Click **Submit**.
+Prints and emails use these details.
+
+## Entering dates (date boxes and the calendar)
+Keywords: date box, calendar, date picker, date format, enter date, type date
+1. Date boxes show dates in the company's date format (for example 27-Nov-2026), set in **Store settings**.
+2. To pick a date, click the **calendar icon** on the right of the box (or press **Alt + Down**). The calendar is your browser's usual one.
+3. To type a date, click the date and type it any common way, then press **Enter** or **Tab**: `27` (this month), `2711` (27 November this year), `27/11/2026`, `27-11-26`, `27 nov`. **Arrow up / down** moves one day.
+4. If what you type is not a date, or is outside the allowed range, the box goes back to the last good date.
+
+## Searching in drop-down lists
+- Any drop-down with 12 or more choices (products, customers, accounts, units…) opens with a **search box** when you click it. Type any part of the name, several words in any order, to narrow the list. Use ↑ ↓ and Enter to pick, or Esc to close.
+- With the keyboard, tab to the list and press Space or Alt+↓ to open the search. Typing a letter still jumps to the first match, as before.
+- On phones and tablets the device's own list is used.
+
+## Store email settings (to email documents)
+Keywords: email setup, smtp, send email, email settings, mail server, outlook, gmail
+1. Admin: user menu (top right) > **Store email settings**.
+2. Enter the From address and name, the mail server (SMTP), port, security, username and password. Common settings are listed on the page.
+3. Save, then use **Send test** to check.
+After that the **Email** button on prints (for example credit notes) sends from this address.
+
+## Email or WhatsApp a document to a customer
+Keywords: share, email invoice, whatsapp invoice, send to customer, send credit note, share link
+1. Open the print of the document (for example a credit note > Print).
+2. Click **Email**: the customer's email is filled in; edit the message and **Send email**. The email has a "View / print" button.
+3. Or click **WhatsApp** and choose WhatsApp app, Copy message (then paste in your open WhatsApp Web) or WhatsApp Web.
+The link works for 30 days without signing in; the customer can print it or save it as PDF.
+
+## Sales order dashboard and orders to pick
+Keywords: sales order dashboard, open sales orders, pending sales order, sales order status, orders to pick, create pick list, order fill rate
+1. [Sales order dashboard](/sales-order-dashboard): every open order by stage — **waiting for a pick list**, **on a pick list**, **delivered, to invoice**, **part invoiced** — with the value still to invoice (click a stage to go to the page that moves it on), the age of open orders, orders per day, delivered and invoiced % of the ordered quantity, by salesman, the customers with most open and the oldest open orders. Choose the dates and a salesman at the top.
+2. [Orders to pick](/sales-order-pending): confirmed orders not on a pick list yet. Filter by salesman or search, tick the orders (the total of the ticked ones shows), then **Create pick list**. Pick lists already made are in [Pick lists](/picklist-report).
+
+## Create a customer
+Keywords: customer, new customer, add customer, business partner, client, credit customer, cash customer
+1. Open [Customers](/customer) and click **New customer**.
+2. Fill **Customer Name**, contact, address, **Bill Type** (Cash, Credit, Bill to bill), **Country**, **Province**, **Receivable GL** and **Sales Executive**.
+3. For credit customers enter **Credit Limit** and **Credit Days** and attach the trade licence, VAT certificate and credit application. Whether these three documents are mandatory is a company setting (admin site > company > Setup, key `credit_documents_required`: yes / no); without the key they are mandatory.
+4. Save. A new credit customer, or a change of bill type / credit limit / credit days, waits in [Bill type & credit approvals](/customer-credit-approvals) until it is approved.
+Many customers at once: **Upload** on the New customer page: download the template, fill one customer per row, choose or drop the file. Nothing is saved if a row has an error; the rows to fix are listed.
+
+## Customer list: filter and Excel
+Keywords: customer list, filter customers, salesman customers, sales executive customers, export customers, customer excel
+In [Customers](/customer) filter by bill type (chips), customer group, **sales executive** (the customer's own, or the one its route is assigned to; or "No sales executive") and the search box. **Export** downloads the customers exactly as filtered, with route, sales executive, credit terms, groups and accounts.
+
+## Customer groups
+Keywords: customer group, group, group statement, which group, add customer to group
+1. Open [Customer groups](/customer-group) and click **New group**.
+2. Click **Customers** on the group to add customers (several at once) or remove them.
+3. The search on the group list finds a group by its name or by a customer in it. The customer list also shows each customer's groups and has a group filter.
+Groups are used for group statements (SOA) and group receipts.
+
+## Create a supplier
+Keywords: supplier, vendor, new supplier, add supplier
+1. Open the Suppliers menu and click **New** ([New Supplier](/supplier/create)).
+2. Fill the name, contact, TRN, address, supplier group and payable GL, then save.
+If it says there is no supplier group, create one first (Supplier group > Create).
+
+## Create a product / item
+Keywords: product, item, new product, add item, stock item, sku, barcode, product type
+1. Open Products and click **New** ([New Product](/product/create)).
+2. Fill the code, name, **Product Type** (Finished, Raw-Materials, Semi-Finished, By-Product, Consumables, Service, Asset), category, sub category, brand, unit, tax and prices.
+3. Save. For many products use the Excel upload with the template on the same page.
+The product type must exist in [Product setup](/product-setup), which also holds its inventory and COGS GL accounts.
+
+Edit a product: administrators get the full **Edit**. Other users with the Products menu get **User Edit**, which changes the code, names, product type, the **picture** and the unit barcodes; categories, tax, GL accounts and prices are shown read-only there.
+
+## Product setup (product types and their GL accounts)
+Keywords: product setup, product type, inventory GL, COGS GL, product type not listing
+1. Open [Product setup](/product-setup) and click **New** (or edit a type).
+2. Pick the type, tick what it tracks (inventory, COGS, sellable) and choose its **Inventory GL** and **COGS GL**.
+If a product type does not appear on the product form, it is missing here.
+
+## Purchase cycle: purchase order, GRN, purchase invoice
+Keywords: purchase, purchase order, PO, GRN, goods receipt, purchase invoice, supplier invoice, buy, confirm purchase
+1. **Purchase order**: [New purchase order](/purchase-order/create) - supplier, items, quantities and rates, then save. Print or share it from the list.
+2. **Goods received (GRN)**: [Add GRN](/purchase-grn/create) against the PO when the goods arrive.
+3. **Supplier invoice**: [New purchase invoice](/warehouse-purchase/create). It is saved as Active (draft).
+4. **Confirm** it in [Purchases to confirm](/warehouse-purchase/pending): confirming posts the stock and the accounts.
+Returns: [Add Purchase Return](/warehouse-purchase-return/create), then confirm.
+Payroll deductions on a purchase (employee fines and the like) follow the line's quantity and rate; click an amount to change it. They can be less than the line (the company bears the rest) but never more: saving or confirming with more is refused.
+
+## Pay a supplier
+Keywords: payment, pay supplier, supplier payment, payment voucher, cheque payment, bank payment
+1. Open [Payments](/accounts-payment) and click **New** ([New payment](/accounts-payment/create)).
+2. Choose the supplier, the payment mode (cash, bank transfer, cheque) and the bank, then tick the bills to pay and the amounts.
+3. Save. A cheque payment goes to the PDC list as a post-dated cheque until it is cleared.
+Expense payments without a supplier: [New expense payment](/payment/create). Petty cash: [New petty cash](/petty-cash/create).
+
+## Sales: quotation, sales order, invoice
+Keywords: sales, sale, invoice, sales order, quotation, proforma, sell, billing customer, tax invoice
+1. Optional quotation: [New sales quotation](/sales-quotation/create).
+2. Sales order: [New Sales Order](/sales-order-create) - customer, items, quantities.
+3. The order goes through the sales flow (schedule / confirm / deliver) and becomes the tax invoice. Pending steps are under the Sales menus (for example Sales order pending, Sale to confirm).
+4. Other income invoices (services, rent): [New Invoice](/other-invoice/create).
+Invoices whose cost is above the selling price wait in [Invoice Approvals](/invoice/approvals).
+
+## Export invoice / invoice in another currency (USD)
+Keywords: export, export invoice, zero rated, zero-rated, foreign currency, usd, dollar, currency, exchange rate, exporter, importer, incoterms, port of loading, shipping details
+1. On the sales order ([New Sales Order](/sales-order-create)) choose the **Currency** (e.g. USD) and its **Rate** (AED for 1 USD; filled from Currency setup, can be changed). Enter the prices in that currency.
+2. On [Sale to confirm](/sale-to-confirm) the currency and rate come from the order. For an export choose **No Vat** and fill **Export & shipping details**: date of supply, mode of transport, port of loading / exit, destination port, Incoterms (shown for a customer outside the UAE, a foreign currency or Invoice Type "Export").
+3. The print is the UAE export tax invoice: Supplier (Exporter) / Recipient (Importer), VAT 0% zero-rated export, the totals in USD and the VAT and total in AED with the rate.
+The books are in AED: the ledger, customer balance, VAT return and all reports use the AED amounts at the invoice's rate; the USD figures are kept for the print. A foreign-currency invoice cannot be edited: cancel it and invoice again.
+
+## POS sale
+Keywords: pos, point of sale, counter, cash sale, shop sale, open counter, close counter
+1. Open the counter: [New counter](/pos/counter/new).
+2. Sell from [New POS Sale](/pos-sales/create).
+3. At the end of the shift close the counter: [Close counter](/pos/counter/close).
+Card sales go to the Card Clearing account until the card settlement is recorded in [Card Reconciliation](/card-reconciliation).
+
+## Receive money from a customer (receipt)
+Keywords: receipt, collection, receive payment, customer payment, collect money, cheque received, advance
+1. Open [Receipts](/group-cheque-collection) and click **New receipt** ([New receipt](/payment-collection-new)).
+2. Choose the customer (or a customer group), the mode (cash, bank, card, cheque) and the amount.
+3. Tick the invoices it pays, or leave it as an advance, then save.
+A cheque receipt goes to the PDC list until it is cleared. Advances and credit notes are set against invoices in [Allocate advances & credits](/advance-receipt-allocation).
+**Foreign-currency (USD) invoice paid in full at a different rate:** enter the AED actually received and tick **Paid in full - close exchange difference** on that invoice. The receipt posts the exchange loss (received less) or gain (received more) itself, under the same receipt number, up to 5% of the invoice. Without the tick, a payment within 5% of the balance is refused (so a few AED are not left open); a real part payment (more than 5% short) is allowed. The exchange gain / loss account must be marked once (ask your accountant / Mobiz support).
+
+## Cancelled receipt: which invoices it had settled
+Keywords: cancelled receipt, receipt cancel, reversed receipt, cheque returned, allocation, which invoices, receipt view
+When a receipt is cancelled (for example a cheque returned to the customer and a new receipt made), the cancel releases the invoices it had settled. To see what it had settled, open it from [Receipts](/group-cheque-collection) (**View** is shown for cancelled receipts too). The page says it is cancelled, with the reversal number, date, who cancelled it and the reason, and lists the invoices and amounts it had settled before the cancel. Those invoices are open again, or settled by the new receipt.
+
+## Post-dated cheques (PDC): clear, bounce, change date
+Keywords: pdc, post dated cheque, cheque clear, bounce, return cheque, cheque date, change cheque date, deposit cheque
+1. Open the [PDC list](/pdc/list). Search by document no, cheque no, clear no or party.
+2. **Clear** when the bank credits it (the cleared date cannot be before the cheque date).
+3. If the party changed the cheque date, click **Date** first, enter the new date and the reason. The receipt / payment voucher gets the new date too and the old one stays in the cheque's history.
+4. **Bounce** or **Return** when the cheque comes back; redeposit later with Clear.
+The [PDC Dashboard](/pdc/) shows what is due.
+Cheques of a cancelled receipt or payment are not listed (the cancel takes an uncleared cheque off the PDC list); to replace a returned cheque, cancel its receipt and make a new receipt.
+
+## Credit note / debit note
+Keywords: credit note, debit note, return, discount after invoice, cn, dn, supplier credit note
+1. Customer credit note: [New customer credit note](/credit-note-customer/create). Supplier: [New supplier credit note](/credit-note-supplier/create). Debit notes are under the same menus.
+2. Choose the party, the account, amount and VAT. It is saved as a draft.
+3. Confirm it to post. An open credit is set against invoices with **Allocate**.
+4. Print it; from the print you can Email or WhatsApp it.
+
+## Statement of account (SOA)
+Keywords: soa, statement, statement of account, customer statement, ledger, outstanding, group statement
+1. Open [Statement of accounts](/soa-report).
+2. Choose a customer or a customer group, the period and **Outstanding** or **All**, then show it.
+3. Print it, save it as a **PDF** (works on phones too; long statements are split into A4 pages with the headings repeated) or export to Excel (the group Excel is one sheet, ready to send to the customer).
+4. **Email** or **WhatsApp** sends the customer a link to the statement as it is now (the link works for 30 days). WhatsApp: the app, WhatsApp Web, or copy the message.
+Supplier statements: [SOA supplier](/soa-report-supplier).
+
+## Ageing (who owes what, how old)
+Keywords: ageing, aging, overdue, outstanding by days, receivables, payables, send ageing, share ageing, whatsapp ageing, email ageing
+- Customers: [Customer ageing](/aging-report) and [Ageing summary](/customer-outstanding).
+- Suppliers: [Supplier ageing](/aging-report-supplier). Employees: [Employee ageing](/aging-report-employee).
+- **Age buckets:** each company has its own buckets, the same in customer, supplier and employee ageing, the Ageing summary, the one-customer page and the ageing strip on invoice approval. The default is 0-30, 31-60, 61-90, 91-120, 120+. To change them, ask Mobiz support (System setup key `aging_buckets`, the cut-off days, e.g. `15,30,60,90,180`).
+- **Excel (Invoices view):** the first sheet, *By customer*, is laid out like the PDF: each customer's heading (salesman, credit), their invoices, and a total, with a grand total at the end. Use the [1] [2] buttons on the left of Excel to fold it to customer totals only. The *Invoice list* sheet has one row per invoice for filtering or pivots, and *Summary by customer* has one row per customer.
+- **Send one customer their ageing:** in [Customer ageing](/aging-report) click the share icon beside the customer's name. Their open invoices (days, amount, paid, open) and the age buckets open as an A4 page with Print, PDF, **Email** and **WhatsApp** (app, WhatsApp Web, or copy the message). The customer gets a link to the page as it is now (30 days).
+
+## Journal entry
+Keywords: journal, journal entry, jv, manual entry, adjustment entry, gl entry
+1. Open [New journal entry](/journal-entry-create).
+2. Add the lines: account, debit or credit, narration. Debits must equal credits.
+3. Save: it posts to the GL at once. List: [Journal entries](/journal-entry-index).
+
+## Chart of accounts (COA)
+Keywords: chart of accounts, coa, account head, gl account, new account, ledger account, group account
+1. Open [Chart of accounts](/account-heads) and click **New**.
+2. Enter code, name, type (Asset, Liability, Equity, Revenue, Expense) and **Classification**: Group (holds other accounts) or Normal (you post to it). A Normal account belongs to a group and takes its type.
+3. Special roles are tick-boxes on the account's edit page: Bank, PDC receivable / payable, Card clearing, Rebate, Bank charges, Cost of goods purchase, Round off, Sales / purchase discount, advances, salary advance clearing, inventory write-off, customer / supplier group. Most can be on one account per store.
+If a screen says "Missing GL Link: X", tick X on the right account.
+
+## Banks and cash accounts
+Keywords: bank, add bank, cash account, bank master, default bank, default cash
+1. Open [Banks](/bank-master-index) and click **New** ([New bank](/bank-master-create)).
+2. Choose the type (BANK or CASH), the GL account, account details, and **Default** (Yes) for the main bank and the main cash.
+Receipts, payments, payroll and PDC take the default cash / bank from here.
+
+## Bank reconciliation
+Keywords: bank reconciliation, bank statement, reconcile, match bank
+1. Open [Bank reconciliation](/bank-reconciliation/) and click **New**.
+2. Upload the bank statement, match the lines to the system entries, then complete it.
+Report: [Bank Reconciliation Report](/reconciliation/report).
+
+## VAT return
+Keywords: vat, vat return, tax return, fta, vat summary, input vat, output vat, vat summary excel, vat summary pdf, vat approval
+1. Open [UAE VAT Summary](/vat/summary) and choose the period.
+2. Check the sales and purchase details ([sales details](/vat/sales-details), [purchase details](/vat/purchase-details)).
+3. Use the figures for the FTA return; [VAT returns](/vat-returns) keeps the filed periods.
+4. In a return, click the documents link on a line (sales, purchases, returns) to list its documents with date, number, reference, party, TRN, narration, taxable, VAT and total. Search covers the narration too, and **Excel (CSV)** includes it. Click a document to see its items.
+5. Before filing, send the return to the admin for approval: in the return click **Summary Excel** or **Summary PDF**. Both have the return figures, the count and totals of each line, and every document behind each line (Excel: one sheet per line). The PDF has Prepared by / Approved by lines for signing. If documents changed after the figures were saved, the report says so: press **Recalculate** first.
+6. **Export to Excel / PDF** on the [UAE VAT Summary](/vat/summary) page gives the same report for the chosen dates, without a return.
+
+## Financial reports
+Keywords: profit and loss, p&l, balance sheet, trial balance, cash flow, reports, day book, ledger report, comparison, weekly, monthly, quarterly, half yearly, yearly, graph, trend
+- Profit & loss: [P&L report](/pl-report) (layouts in [P&L builder](/pl-builder)); month comparison [here](/pl-report/compare).
+- [Balance sheet](/balance-sheet), [Cash flow statement](/cash-flow-statement) (worked out automatically from cash and bank movements), [Ledger](/ledger), [Day book](/day-book-statement).
+- **Period comparison** ([Ledger](/ledger), [Cash flow statement](/cash-flow-statement), [Profit & loss](/profit-loss), [Sales summary](/sales-summary), [Purchase summary](/purchase-summary), [Expense report](/expense-report), [Customer ledger](/ledger-report-customer), [Supplier ledger](/ledger-report-supplier)): choose **Weekly, Monthly, Quarterly, Half-yearly or Yearly** to split the selected date range. You get a graph and a table with each period's figures, the change against the previous period (amount and %), and the highest and lowest periods. Quarters, halves and years follow your financial year start. A period marked **part** is cut by the date range, so it is not a full week / month. Click a period (bar or row) to open just that period. **Excel** downloads the table. The page remembers the split you chose.
+
+## Group company and fund transfers
+Keywords: group, group company, fund transfer, inter-company, intercompany, fund allocation, re-allocation, group bank, due from, due to
+A group is a company of its own (its own login, users and books) that sees its member companies. Mobiz creates it and links the members (admin site › Stores › Group); the menus Group › … are ticked for it in admin › Menu (a group's Menu page shows only the Group section; **Show the other sections** for the rest). New menus ticked there work at once.
+1. **Group setup** (group login): for each company, choose or create its inter-company account with every other company, and its bank charges account. Save.
+2. **New fund transfer**: date, type (Allocation: group bank → company · Return: company → group bank · Re-allocation: company → company), the two banks, the amount and rates (1 for AED banks), purpose. Save for approval.
+3. **Approve**: another group user with Group › Approve fund transfers opens it and presses **Approve and post**. Both companies get their entries at once: sender Dr inter-company / Cr bank; receiver Dr bank / Cr inter-company. The person who entered it cannot approve it; they can withdraw it while it waits.
+4. A posted transfer can be **cancelled** (approvers): reversing entries in both companies on the cancel date, with the reason.
+5. [Inter-company balances](/group/balances) shows who owes whom at a date; the two companies' books should always add up to zero. The [group dashboard](/group) shows every bank of the group and its companies and the funds out with each company.
+Fund transfers do not touch invoices, outstanding lists or ageing; they are not purchase settlements.
+
+## Inter-company invoices become purchases (with approval)
+Keywords: inter-company invoice, intercompany purchase, group company invoice, invoice to sister company, approve inter-company, purchase from group company
+1. Once, in the group login: Consolidated reports › Inter-company trade › **Who is who**: for each company choose the customer and supplier that stand for the other company, and in the last column the date from which its invoices go across. Save.
+2. The selling company invoices as usual (to that customer). Once the invoice is confirmed it waits in the buying company under [Inter-company invoices](/ic-invoices) › **To approve**.
+3. In the buying company an approver (menu "Approve inter-company invoices", or the company admin) opens it, checks each of the seller's products against **your product** and **your unit** (matched by earlier approvals, barcode, code or name; choose where empty) and clicks **Approve**. A purchase is created, pending, from the supplier that stands for the seller, dated as the invoice, with its number as reference.
+4. Confirm that purchase in the usual purchase confirmation (warehouse, stock, posting) — the link is on the invoice.
+Or **Reject** with a reason (the seller then corrects it with a credit note). A rejected invoice can be looked at again. Nothing is posted in the selling company from here.
+
+## Group consolidated reports
+Keywords: consolidated, consolidation, group p&l, group profit and loss, group balance sheet, group trial balance, group cash flow, fund flow, chart mapping, eliminations
+In the group login: Group › [Consolidated reports](/group/reports/pl). Each report has a column per company (the group company first), and the group total; **Excel** downloads it; click a section to fold it.
+1. **Profit & loss** (from – to) and **Balance sheet** (as of a date): each company's accounts sit in the same sections as in its own statements. Profit up to the date is shown in equity.
+2. **Trial balance** (as of a date): net balance per line and company, with group debit and credit.
+3. **Cash flow** (from – to): operating, investing and financing per company, worked out as in each company's own cash flow; fund transfers appear as Inter-company funding.
+4. **Fund flow**: bank balances of every company at the start and end; what the group allocated, got back and re-allocated (posted fund transfers) and what each member owes the group; and the sources and uses of funds per company.
+5. **Chart mapping**: the companies keep their own charts. Accounts with the same name are added together; to add up accounts with different names (e.g. "Salaries" and "Staff salaries"), give them the same group line and save. Leave it empty to use the account's own name.
+6. **Inter-company trade**: once, in **Who is who**, choose in each company's books the customer and the supplier that are the other company (suggested by name; check and save). The page then shows, per seller → buyer, what the seller sold and the buyer bought (before VAT, less returns) and what each shows as owed, with the differences to check.
+Eliminations column: the inter-company accounts used by fund transfers; sales between the companies (out of revenue and, by the same amount, out of cost of sales); what they owe each other for goods and services (out of receivables and payables; if the two sides differ, the difference shows in equity as "to check"). The trial balance takes out only the fund-transfer accounts. If the balance sheet says it is out of balance, look in the trial balance for **Not classified** accounts or at Inter-company balances.
+Menus: Mobiz ticks Group › Consolidated … in admin › Menu for the group company; then give users access in User Access.
+
+## Sales and purchase summary
+Keywords: sales summary, purchase summary, product wise sales, customer wise sales, supplier wise purchase, category sales, sales by month, sales comparison
+1. Open [Sales summary](/sales-summary) or [Purchase summary](/purchase-summary) (the button at the top switches between them).
+2. Choose the dates and **Show**: by product (one row per product and unit), by customer / supplier, by category, or document lines. **More filters**: salesman, customer group, product type, category, sub-category.
+3. The tiles give the total (with VAT), the number of invoices and the average, customers / suppliers and products.
+4. **Period comparison** splits the dates weekly, monthly, quarterly, half-yearly or yearly, with a graph and the change from the previous period. The same split gives the period columns of the table below (untick **Period columns** for totals only).
+5. In the table choose **Amount, Taxable, VAT or Quantity**, search, and click a column title to sort. **Share** is each row's part of the total.
+6. **Excel** downloads the table and a sheet per period; **Print** prints the page.
+Figures are confirmed documents after the invoice discount; returns are not deducted.
+
+## Stock adjustment and stock take
+Keywords: stock adjustment, stock take, physical count, add stock, remove stock, damaged, expiry, write off
+1. Adjustment: [New warehouse stock adjustment](/warehouse-stock-adjustment/create). A positive quantity adds stock, a negative one removes it.
+2. Stock take: [Warehouse stock take](/warehouse-stock-tacke) - create it, count (scan labels with the app), then complete it to post the differences.
+Stock reports: [Current stock](/current-stock-report), [Stock movement](/stock-movement-report).
+
+## Productivity report and labour productivity summary
+- [Productivity report](/reports/productivity) shows labour present, labour hours and cost against output in KG. **Show** picks the layout: *Day by day* (each date, work center and shift), *Per work center*, or **Summary by period**.
+- **Summary by period** is the labour productivity summary. The rows are *Avg no. of labour / batch, Labour hours, Labour cost, Labour hour rate, Output (KG)* and *Labour cost / KG*. The columns are the **average** over the date range, then each day, week, month or year (choose under **Columns**), each followed by its **% to avg**.
+- Pick one work center, or all of them together. Leave Shift on *All shifts* to include every shift, and every batch is counted.
+- In the average column, hours, cost and output are averaged over the periods that had work; the rates are worked out from the whole range's totals.
+- Green % means better than average: fewer labour per batch, a lower hour rate or cost per KG, or more output. Red means worse.
+- Daily columns are limited to 62 days. **Excel** and **Print** give the same layout.
+
+## Material request (raw materials for production orders)
+Keywords: material request, transfer request, product transfer request, raw material request, request materials, issue materials to production, production order materials, combine orders
+1. Open [Materials by production order](/material-request/orders): every open production order with how much of its raw materials is requested and issued. Tick one or more orders and click **Request materials of selected orders** (or **Request pending** on one order). You can also start from [Material Requests](/material-request/list) › **New** and choose the orders there.
+2. Orders that are closed, or whose **produced quantity has reached the order quantity**, are treated as closed and are not listed.
+3. One request goes to one production location: orders of another location are greyed out once you pick one. The **To** location is filled in; choose the **From** store, the **Work center** and the **Shift**.
+4. The table lists the raw materials of **every production step** of the selected orders (their BOMs and the BOMs of their semi-finished items), **one line per material**: the same item for several orders is requested once. Click **for 2 orders / 3 steps** under a material to see the split. When saved, the quantity is split over the orders, oldest first, each up to its pending quantity.
+5. Enter the quantities (or **Request all pending**), then **Save as draft** or **Submit request**. A submitted request counts as already requested.
+6. **Quantity check** (System setup › `material_request_pending_check`): **yes** = a material can never be more than pending and only the orders' materials can be requested; **no** (while BOMs are being corrected) = more than pending is allowed (shown in amber) and **Add material** adds any raw material.
+7. The store confirms it in [Material Requests to Confirm](/material-request/draft-list): pick the batches and approve (the stock moves to production) or reject (the quantity becomes pending again). The store can send less than requested, never more.
+
+## Stock transfer between warehouses or branches
+Keywords: stock transfer, move stock, transfer warehouse, branch transfer, inter branch
+- Between warehouses: [New stock transfer](/product-transfer/create).
+- Between branches: [New inter-branch stock transfer](/inter-branch-stock-transfer/create).
+
+## Opening balances (when starting on the system)
+Keywords: opening balance, opening stock, start system, migrate, opening pdc, opening supplier
+- Customers' opening invoices / balances: opening customer screens; suppliers: [New supplier opening balance](/opening-balance-supplier/create).
+- Opening PDCs: [customer](/opening-pdc-customer/create) and [supplier](/opening-pdc-supplier/create).
+- Opening stock: [Warehouse opening stock](/warehouse-opening-stock/create). Employees: [New employee opening balance](/employee-opening-balance/create).
+
+## Payroll
+Keywords: payroll, salary, wps, payslip, run payroll, salary calculation, leave, increment, final settlement
+1. Set each employee's salary in [New Payroll](/payroll-create) (and allowances, increments later in [Add Increments](/payroll-increment-create)).
+2. Each month: [Create Payroll Calculation](/payroll-calculation-create), check it in [Payroll calculation](/payroll-calculation-index), confirm it and export the WPS file.
+3. Leaving staff: [Final settlement](/final-settlement-create). Loans to employees: [New loan](/loan-create).
+4. Cancel an approved leave (e.g. unpaid leave to be taken as annual leave instead): [Leave applications](/payroll-leave/application), status Approved, **Cancel leave**, give the reason. Only while no payroll covering its dates has been calculated; its dates are then free for a new application. Annual leave goes through its own settlement.
+
+## Fixed assets and depreciation
+Keywords: asset, fixed asset, depreciation, dispose asset, sell asset
+1. Asset categories with their GLs: [Asset types](/asset-type).
+2. Add an asset: [New asset](/assets-create). Run depreciation monthly: [Run depreciation](/depreciation-create).
+3. Sell or dispose from [Fixed assets](/assets-index).
+
+## Production
+Keywords: production, bom, bill of materials, production order, manufacture, recipe
+1. Define the recipe: [New BOM](/bom/create).
+2. Plan: [New Production Order](/production-order/create) or the [production plan](/production-plan).
+3. Record what was produced: [New Production](/production/create). Productions whose component cost moved too much wait in [Production Approvals](/production/approvals).
+4. Component batches: under each component's quantity, click the batch line to choose the lots and quantities. The chosen batches are kept with the production (also while it waits for approval, and back on the form if it is rejected) and the view's **Stock Consumption** tab marks them **selected**; components without a choice use the oldest batch first.
+
+## Projects: how it works (overview)
+Keywords: project flow, how projects work, project process, project overview, how does project management work, agency, content, deliverables flow, retainer flow
+1. **Set up once** in [Project settings](/pm/settings): the deliverable types (Video, Image, Reel...) and the workflow stages each goes through (for example Concept > Script > Shoot > Edit > Client review > Approved > Posted).
+2. **Create the client project**: [Client projects](/pm/projects) > **New project** - client, type (monthly package or one-off job), the package (how many of each deliverable per month), fees, team, how the client approves (link or WhatsApp), and milestones for a one-off job.
+3. **Plan the month**: on the project, **Plan a month** creates that month's deliverables from the package. Give each a due / post date and an assignee. **Add deliverable** for extras; **Update month** tops up to the package numbers.
+4. **Client approves the plan**: **Send calendar link** or **Calendar by WhatsApp**; the client approves or comments per item without logging in.
+5. **Team does the work** from [My Work](/pm/my-work), moving each deliverable through its stages with comments and time. Videos to film are booked in [Shoots](/pm/shoots); marking a shoot done moves its videos on.
+6. **Client approves the finished items** by link or WhatsApp, item by item.
+7. **Publish**: [Social publishing](/pm/social) schedules or posts to the client's Facebook / Instagram (connect their accounts once).
+8. **Bill**: [Billing](/pm/billing) lists monthly fees, extras and milestones due; **Create draft invoice** makes the invoice drafts for accounts.
+9. **Keep track** on the [Projects dashboard](/pm/): active clients, items stuck longer than their stage's target, waiting on clients, shoots in the next 14 days, team workload, recent activity.
+
+**Who sees what:** each Projects screen is its own menu (Projects Dashboard, Client Projects, My Work, Shoots, Project Billing, Social Publishing, Project Settings). Give each person only what they need in [User Access](/user-access-list) - for example a team member: My Work and Shoots; an account manager: also Client Projects; accounts: Project Billing.
+
+## Projects: create a client project
+Keywords: project, new project, client project, package, retainer, project management, pm
+1. Open [Client projects](/pm/projects) and click **New project**.
+2. Fill the client, project type (monthly package or one-off job), the package (how many of each deliverable type per month), fees, team and approval channel (link or WhatsApp). Add milestones with **+ Milestone** for one-off jobs.
+3. Save. The project page shows the board of deliverables.
+Deliverable types and their workflow stages are set in [Project settings](/pm/settings).
+
+## Projects: plan a month / create the schedule
+Keywords: schedule, plan month, project schedule, content calendar, deliverables, calendar, create schedule after project, monthly plan
+1. Open the project from [Client projects](/pm/projects).
+2. Click **Plan a month**, pick the **Month**, check how many of each deliverable type (filled from the package) and click **Create the month**. This creates the month's deliverables.
+3. Give each deliverable a **Due date** / **Post date** and an assignee (open it from the Board, List or Calendar view). Use **Add deliverable** for extra items and **Update month** to add more up to the package numbers (it never deletes).
+4. Send the plan to the client for approval: **Send calendar link** (or **Calendar by WhatsApp**).
+5. The team works from [My Work](/pm/my-work); videos that need filming are booked in [Shoots](/pm/shoots).
+
+## Projects: shoots, approvals, billing, social posts
+Keywords: shoot, shooting, crew, approval, client approval, billing project, invoice project, social media, post, instagram, facebook
+- Shoots: [Shoots](/pm/shoots) > **New shoot**: date, location, crew and the videos it covers. Marking it done moves those videos on.
+- Client approvals go out by link or WhatsApp from the project page; the client approves or comments per item.
+- Billing: [Billing](/pm/billing) lists monthly fees, extras and milestones to invoice; **Create draft invoice** makes job invoice drafts.
+- Social: [Social publishing](/pm/social) > **New post**: schedule or publish to the client's Facebook / Instagram (connect the accounts there first).
+
+## Warehouse (WMS): receiving, CBM, damage, storage billing
+Keywords: wms, warehouse management, asn, receive, receiving, grn, cbm, volume, dimensions, length width height, damage, damaged, damage photo, storage charge, w/m, weight or measure, tariff, gdn, delivery
+1. Receive against the ASN. Enter dimensions in **cm** (or switch **Dimensions in** to **m**): Unit CBM = L x W x H fills itself; the line under the table shows the total CBM being received. Unit weight and gross weight (kg) are on each line.
+2. Damaged goods: set the damage quantity, choose the **Damage reason** (required; "Other" needs remarks) and attach **photos** (up to 8; on a phone the camera opens). The GRN shows the reason and the photos.
+3. Reports (WMS > Reports): **CBM in / out / on hand** (per day, with cumulative CBM-days), Stock on hand, Inbound / outbound, GRN and Deliveries (GDN) all show CBM; GDN uses the CBM of the cartons actually picked.
+4. Storage is billed per lot on what stayed in the warehouse each day (CBM-days, free days, monthly average, slabs). Tariff basis **W/M** charges the higher of the CBM and the tonnes (1,000 kg = 1 CBM).
+
+## Page says "No access"
+Keywords: no access, access denied, 403, cannot open page, not allowed, permission
+The page belongs to a menu you have not been given. Ask your admin to tick that menu for you in [User Access](/user-access-list); it applies within 5 minutes.
+
+## Leads (CRM)
+Keywords: lead, leads, crm, enquiry, prospect, follow up
+1. [New lead](/leads/create): company, contacts and the first activity. Leads from Meta forms and WhatsApp come in automatically.
+2. Follow them up from the [Leads list](/leads-list) and the leads dashboard.
+3. Website enquiries (the form on www.mobiz.ae) also arrive automatically, for the company set as WEBSITE_LEAD_STORE_ID: a lead with lead type "Website", the contact, and a "Website enquiry" activity with a follow-up for the next day. Each one is also emailed (WEBSITE_LEAD_EMAIL) and kept in the website_leads table.
+
+## Approvals and notifications
+Keywords: approval, approve, pending approval, notification, bell, alert
+- Waiting items appear in the bell (top right) and as a pop-up at the bottom right; click one to open it.
+- Who is told about what: [Notification rules](/notification-rule).
+
+## Van stock request: approve, load, cancel
+Keywords: van request, van stock request, load van, van loading, stock to van, cancel van request, product transfer, vs number
+1. The salesman requests stock from the app (or the office makes a Product Transfer).
+2. Approve it in [Van requests pending](/vanrequest-pending): set the approved quantities and the warehouse. Nothing moves yet.
+3. The salesman confirms the load in the app (or **Confirm** on the Product Transfer list): the goods go into the van in the line's own unit and, for companies that keep inventory, leave the warehouse at the same moment (chosen batch first, then the oldest).
+4. To cancel: on a pending request use **Cancel request** on the approval screen; on an approved or loaded one open it from [Approved](/vanrequest-approved) / [Confirmed](/vanrequest-confirm) and use **Cancel request** (reason required). A loaded request gives the goods back from the van to the same warehouse batches, only if the van still holds them all - otherwise make a van offload request.
+
+## Day close (van sales)
+Keywords: day close, salesman day close, van, route, settlement, salesman cash
+1. The salesman closes the day from the app; it waits in pending day close approval.
+2. Accounts checks cash, cheques and expenses and approves it. Salesman expenses are approved in [Expenses to approve](/pending-expense).
+
+## Company documents and expiry
+Keywords: documents, document expiry, trade licence expiry, expired documents, renew document, document type, dms, tenancy, insurance
+1. Open [Documents](/documents-index). The top shows how many are expired, expiring in the next 30 days, valid, without expiry date, and renewed (history); click one to list only those. **Renew next** lists the most urgent.
+2. **Add type** adds a document type (Trade licence, Tenancy contract, Insurance…) on the spot; click a type to list its documents.
+3. **New document** adds one with its reference, issue and expiry dates; **Attach** adds the files.
+4. When a document has expired, click **Renew** (it moves to history), then add the new document with its new dates.
+Expired documents and those expiring in the next 30 days also show on the dashboard under **Needs attention**.
+
+## Expense receipts: attach a document or picture later
+Keywords: expense receipt, expense document, expense picture, attach receipt, expense image missing, add documents
+1. Open the expense: from [Expenses to approve](/pending-expense) (pending) or from the [Expense report](/expense-report) (any status, also approved).
+2. In **Documents**, choose the files (pictures, PDF, Word, Excel; up to 10 at a time, 10 MB each) and press **Add documents**.
+3. Attaching a document does not change the amount, the approval or the accounts, so it works on approved expenses too.
+4. To find expenses that still have no receipt: in the [Expense report](/expense-report) set **Documents** to "Without documents". Those rows also show a "no document" mark.
+
+## "Missing GL Link" or a screen refuses to save
+Keywords: missing gl link, error, cannot save, gl not found, setup missing
+"Missing GL Link: X" means the account for X is not set. Most are tick-boxes on the account in the chart of accounts (Card clearing, Rebate, PDC receivable ...). Inventory GLs are in Product setup; the default cash and bank are in Banks; trade debtors / creditors are in the system setup (ask Mobiz support). If you are not sure, ask Mobiz support with the exact message.
+
+## Discounts: percentage or amount
+Keywords: discount, discount percentage, discount amount, discount type, percent discount
+Every sales screen, print and the mobile app show the discount the same way:
+- A **percentage** discount shows the percent and what it comes to: "Discount (10%): 25.38". While entering, the line under the discount box shows "10% of 253.75 = 25.38".
+- An **amount** discount shows the amount; while entering, the line shows what percent of the total it is ("= 9.98% of 253.75").
+Choose **Percentage** or **Amount** in Discount type, then type the value (10 for 10%, or the amount).
+
+## Freight: ports and airports
+Keywords: freight, port of loading, port of discharge, place of receipt, place of delivery, UN/LOCODE, IATA, airport code, port code
+On a shipment, the four place boxes (place of receipt, port of loading, port of discharge, place of delivery) suggest standard codes as you type:
+- **Sea FCL / LCL**: sea ports by UN/LOCODE, e.g. type `jebel` or `AEJEA` → "Jebel Ali, AE (AEJEA)". Shanghai's sea port is CNSGH (CNSHA is now Shanghai Hongqiao airport).
+- **Air / Courier**: airports by IATA code, e.g. `DXB` or `dubai` → "Dubai International Airport, AE (DXB)".
+- **Road**: your own port list.
+Type at least 2 letters: a code, a name, a city or a country, and pick from the list. If you type and move on without picking, an exact code (e.g. `aejea`) or an exact name (e.g. `jebel ali`) is changed to the standard value by itself; anything else stays as typed and the box turns amber ("not a standard code"), which is fine for an inland place.
+The same suggestions are on:
+- **ASN** (create / edit): each container row now has Shipping line, Port of loading, Port of discharge and ETA; ports suggest sea ports and airports together. An ASN created from a freight shipment takes these (and the container type, when its name matches the size, e.g. 40HC) from the shipment.
+- **Export invoice** (sale confirmation, export details): Port of loading / exit and Destination port follow Mode of transport (Air → airports, Sea → sea ports, Road → none).
+Customs documents keep the company port list, since customs declarations use their own port codes.
+
+**Freight invoice**: when a shipment is billed (shipment → Bill → job order → Invoices → New), the printed invoice shows a block per shipment: job no, customer reference, HBL / MBL (HAWB / MAWB for air), shipping line or airline, vessel / voyage or flight, ports, ETD / ETA, bill of entry and cargo (containers, packages, weight, CBM). Warehouse invoices print as before.
+
+## Sales invoice print layout (classic or modern)
+Keywords: invoice print, print format, invoice layout, print with logo, modern invoice, classic invoice, tax invoice print
+The sales invoice print (**Print** on a sales / POS invoice, page vanrsale/…/print_logo) has two layouts:
+- **Classic**: the original layout. Every company uses it unless set otherwise.
+- **Modern**: a standard tax invoice layout: logo, company name, address and TRN at the top; customer name, address and TRN, and the invoice number, date, reference and PO in two boxes; per line the unit price, taxable amount, VAT % and VAT; totals before VAT, VAT and total payable; amount in words and bank details. Export / foreign-currency lines, discount, round off and QR show when they apply. The "Goods received in good condition" signature line shows only when the invoice has stock items, so service invoices (software, cloud, support) don't have it.
+The layout is set per company by Mobiz support: admin site > company > Setup, key `sales_invoice_print_format` = `modern` (leave it out, or `classic`, for the original layout).
+
+## POS sale: new or edited product not in the list
+Keywords: pos sale, product not showing, new product, product list refresh, edited product, pos create
+Products of type **Expense** or **Asset** are not listed in POS or sales orders: they are what the company buys or owns. A charge you bill to customers, such as shipping or documentation charges, is set up as a **Service** with a revenue account and the 5% tax. Keep a separate Expense item for the same charge when you pay it to a supplier.
+
+On [POS sale](/pos-sales/create) the product list refreshes by itself when you come back to the tab (for example after adding or editing a product in another tab), at most every 15 seconds. To refresh straight away, press the ↻ button next to **Product** in the item table. Lines already entered keep their product, unit, rate and quantity; new lines use the latest list. If the refresh fails, the reason shows next to the button.
+
+## Production orders list (active / closed)
+Keywords: production order list, active production orders, closed production orders, open order, close order
+[Active production orders](/production-order/list/active) and [closed production orders](/production-order/list/deactive) show 100 orders per page, newest first. Search by production no or product, or pick a date range. **Close** moves an order to the closed list; **Open** brings a closed one back.
+
+## Journal report: find an entry by reference
+Keywords: journal report, reference no, find journal, voucher reference, search reference
+In the journal report, click **Search Reference No**. It shows the 30 most recent references; type part of a reference number or narration to find older ones (still newest first). Pick one to show its lines.
+
+## Employee punch detail (attendance machine)
+Keywords: punch detail, attendance, punches, attlog, biometric, machine punches, employee punches
+The punch detail of an employee shows one date range at a time, the last 31 days by default. Change **From** / **To** and click **Show** for another period. Each punch shows the time, the name on the machine and the machine.
+
+## Sales commission: New is greyed out
+Keywords: sales commission, commission calculation, new commission, waiting for approval
+**New** on [Sales Commission](/sales-commission) is greyed out while a calculation is **Waiting for Approval**. Approve or reject that one first, then New is available again.
+
+## Approve or reject an invoice from the mobile app
+Keywords: invoice approval, approve invoice mobile, approval app, awaiting approval, manager approval, push notification, reject invoice app
+When an invoice needs approval (cost above price, discount above VAT, credit limit / days, scrap sale), the chosen approver gets a push notification in the Mobiz app as well as the bell on the web. Tap it, or open **Invoice Approvals** in the app: it shows the reason, the customer's credit, totals and the lines (loss lines in red). **Approve** needs remarks and posts the invoice; **Reject** needs a reason and cancels the invoice (stock and sales order lines are released). It is the same approval as the web page [Invoice approvals](/invoice/approvals): whichever is used first counts. The person who made the invoice is told in the app and on the web.
+
+## Cheque & Cash Requests (Rentbiz)
+Keywords: cheque request, cash request, landlord, tenancy contract, rent cheques, tenant cheques, ejari, rent instalment, rentbiz
+[Cheque & Cash Requests](/rent-requests) keeps the cheques and cash payments of tenancy contracts and makes the monthly requests to the landlord.
+1. **New contract**: tenant, building, unit (and optional contract dates, remarks), then one line per cheque (cheque no, date, amount, bank, details such as "Rent - 2nd instalment"). **Add line** copies the previous line (date, amount, bank, details) with the next cheque number. For Ejari / VAT / deposit paid in cash or by transfer choose **Cash deposit** or **Bank transfer**. Each contract gets its own number (RC-00001 ...). Or **Import Excel** with the columns of your contracts sheet (template in the import window); lines already entered are skipped and imported lines are grouped into contracts by tenant + building + unit.
+   The **Contracts** tab lists every contract; **View / edit** opens it. Lines already sent to the landlord are locked (shown with their request and Sl.No), and then tenant, building and unit cannot be changed either; the other lines can be changed, added or removed. A contract can be deleted only while none of its lines is sent.
+2. Pick the month. **Generate requests** makes the Cheques Request and the Cash Request of every line of that month not sent yet: the first time batch 1 (CHQ-NOV-26/1, CSH-NOV-26/1), lines added later for the same month go into batch 2, 3 ...
+3. Sl.No is per month: the month's first request starts at 1 (cheques first, then the cash lines); a later request of the same month continues after the last Sl.No of that month. **Settings** holds the landlord's name shown on the requests.
+4. **Print** (A4 landscape, with signature lines) or **Excel** each request for the landlord.
+5. A line in a request is locked. If the last request was generated by mistake and not given to the landlord, **Undo** it: its lines wait again and the Sl.No are given back.
+When importing your old sheet, fill **Already sent to the landlord up to** with the last date already sent from Excel: those lines are kept as "sent before" and are not requested again.
+
+## Product Setup: accounts each product type needs
+Keywords: product setup, product type, inventory gl, cogs gl, missing gl link, purchase not confirmed, missing account, finished, raw materials
+[Product Setup](/product-setup) sets the accounts used when products of each type are bought and sold:
+- **Inventory Required = Yes**: the **Inventory GL** is needed (purchases go into stock).
+- **COGS Required = Yes**: the **Cogs GL** is needed.
+- A goods type (Finished, Semi-Finished, Raw-Materials, By-Product, Consumables) with **Inventory Required = No**: the **Cogs GL** is needed, because its purchases are posted straight to it (bought and sold on without being kept in stock).
+The setup cannot be saved with a needed account missing, and the list has a **Setup check** column: a type marked in red has an account missing or deleted, and purchases / sales of its products are refused (with the reason) until it is set.
+
+## Subscription ended: signed out of the ERP
+Keywords: subscription expired, access paused, no access, signed out, renewal, allow access
+When a company's subscription end date has passed and **Allow access** is No (Mobiz admin site), its users are taken to the "Access paused" page and signed out, on their next page and not only at login (users already signed in are included, within 5 minutes). Once Mobiz renews the subscription or sets Allow access to Yes, users can sign in again straight away. With Allow access Yes, users see the expired alert at login and then carry on.
+
+## Login: too many wrong passwords
+Keywords: login, wrong password, too many attempts, locked, try again
+After 5 wrong passwords for the same e-mail within a minute, the login page asks to wait a minute before trying again. A correct login clears the count. Forgotten passwords: use **Forgot password** on the login page.

@@ -1,0 +1,437 @@
+a.btnsmall{
+    padding:7px;
+} 
+.btnsmall i{
+    margin-left: .5rem;
+    font-size: 1rem;
+    line-height: 1;
+}
+.createtable{
+    flex: 100%;
+    max-width: 100%;
+}
+.form-sample{}
+.form-group label {
+    text-align:end;
+}
+.submitbutton{
+}
+.submit i{
+    margin-left: .5rem;
+    font-size: 1rem;
+    line-height: 1;
+}
+button.restoexel{}
+
+@media (max-width: 332px){
+    button.restoexel{
+        padding:4px;
+    }
+}
+
+.head{
+    color: brown;
+}
+
+.card .card-title {
+    color: #2a701d;
+    margin-bottom: 1.2rem;
+    text-transform: capitalize;
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+/* ================================================= */
+/* MODERN UI ENHANCEMENTS                            */
+/* ================================================= */
+
+/* Navbar */
+nav.navbar {
+    border-bottom: 1px solid #f0f0f0;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+
+/* Sidebar active link */
+.nav-item.active > .nav-link {
+    background: linear-gradient(90deg, rgba(75,73,172,0.08), transparent);
+    border-left: 3px solid #4B49AC;
+    color: #4B49AC !important;
+}
+
+.nav-item > .nav-link:hover {
+    background: rgba(75,73,172,0.05);
+    color: #4B49AC !important;
+    transition: all 0.2s ease;
+}
+
+/* Cards */
+.card {
+    border: none !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06) !important;
+    border-radius: 12px !important;
+}
+.card-body {
+    padding: 1.5rem !important;
+}
+
+/* Table */
+.table thead th {
+    background: #f8f8fc;
+    color: #4B49AC;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 2px solid #e8e8f0;
+    border-top: none;
+}
+.table tbody tr:hover {
+    background: #f8f8fc;
+    transition: background 0.15s ease;
+}
+.table td, .table th {
+    border-color: #f0f0f0 !important;
+    vertical-align: middle !important;
+}
+
+/* Buttons */
+.btn {
+    border-radius: 8px !important;
+    font-size: 13px !important;
+    padding: 6px 16px !important;
+    transition: all 0.2s ease !important;
+}
+.btn-primary {
+    background: #4B49AC !important;
+    border-color: #4B49AC !important;
+}
+.btn-primary:hover {
+    background: #3C3489 !important;
+    border-color: #3C3489 !important;
+}
+.btn-success:hover {
+    opacity: 0.88;
+}
+.btn-danger:hover {
+    opacity: 0.88;
+}
+
+/* Badges */
+.badge {
+    border-radius: 20px !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.02em !important;
+    padding: 5px 10px !important;
+}
+
+/* Form controls */
+.form-control {
+    border-radius: 8px !important;
+    border: 1px solid #e0e0e0 !important;
+    font-size: 13px !important;
+    transition: border-color 0.2s ease !important;
+}
+.form-control:focus {
+    border-color: #4B49AC !important;
+    box-shadow: 0 0 0 3px rgba(75,73,172,0.1) !important;
+}
+
+/* DataTable controls */
+.dataTables_wrapper .dataTables_filter input {
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    padding: 4px 12px;
+    font-size: 13px;
+    margin-left: 6px;
+}
+.dataTables_wrapper .dataTables_filter input:focus {
+    border-color: #4B49AC;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(75,73,172,0.1);
+}
+.dataTables_wrapper .dataTables_length select {
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 13px;
+    margin: 0 4px;
+}
+.dataTables_wrapper .dataTables_info {
+    font-size: 12px;
+    color: #888;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button {
+    border-radius: 6px !important;
+    font-size: 13px !important;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button.current {
+    background: #4B49AC !important;
+    border-color: #4B49AC !important;
+    color: #fff !important;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button:hover {
+    background: #f0f0f8 !important;
+    border-color: #e0e0e0 !important;
+    color: #4B49AC !important;
+}
+
+/* Modal */
+.modal-content {
+    border-radius: 12px !important;
+    border: none !important;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.12) !important;
+}
+.modal-header {
+    border-bottom: 1px solid #f0f0f0 !important;
+    padding: 1.2rem 1.5rem !important;
+}
+.modal-footer {
+    border-top: 1px solid #f0f0f0 !important;
+    padding: 1rem 1.5rem !important;
+}
+
+/* Select2 */
+.select2-container--bootstrap .select2-selection {
+    border-radius: 8px !important;
+    border: 1px solid #e0e0e0 !important;
+    font-size: 13px !important;
+}
+.select2-container--bootstrap .select2-selection--single {
+    height: 38px !important;
+    line-height: 36px !important;
+}
+
+/* ================================================= */
+/* ADDITIONAL ENHANCEMENTS                           */
+/* ================================================= */
+
+/* Page transition — smooth load feel */
+.content-wrapper {
+    animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Sidebar logo area */
+.sidebar .sidebar-brand-wrapper {
+    border-bottom: 1px solid #f0f0f0;
+    padding-bottom: 10px;
+}
+
+/* Sidebar scrollbar thin */
+.sidebar {
+    scrollbar-width: thin;
+    scrollbar-color: #e0e0e0 transparent;
+}
+.sidebar::-webkit-scrollbar {
+    width: 4px;
+}
+.sidebar::-webkit-scrollbar-thumb {
+    background: #e0e0e0;
+    border-radius: 4px;
+}
+
+/* Card title left accent bar */
+.card .card-title {
+    padding-left: 10px;
+    border-left: 3px solid #4B49AC;
+    border-radius: 0;
+    color: #2a2a6e !important;
+}
+
+/* Input group */
+.input-group .form-control {
+    border-right: none !important;
+}
+.input-group-text {
+    border-radius: 0 8px 8px 0 !important;
+    border: 1px solid #e0e0e0 !important;
+    background: #f8f8fc !important;
+    color: #4B49AC !important;
+}
+
+/* Alert modernize */
+.alert {
+    border-radius: 10px !important;
+    border: none !important;
+    font-size: 13px !important;
+}
+.alert-success {
+    background: #edfaf4 !important;
+    color: #1a7a4a !important;
+}
+.alert-danger {
+    background: #fef0f0 !important;
+    color: #a32d2d !important;
+}
+.alert-warning {
+    background: #fffbea !important;
+    color: #856404 !important;
+}
+.alert-info {
+    background: #eef5ff !important;
+    color: #1a4a8a !important;
+}
+
+/* Breadcrumb */
+.breadcrumb {
+    background: transparent !important;
+    padding: 0 !important;
+    font-size: 12px !important;
+}
+.breadcrumb-item.active {
+    color: #4B49AC !important;
+}
+.breadcrumb-item + .breadcrumb-item::before {
+    color: #bbb !important;
+}
+
+/* Page heading area */
+.card-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Table action buttons tighter */
+.btn-sm {
+    padding: 4px 10px !important;
+    font-size: 12px !important;
+}
+
+/* Stat/summary cards */
+.summary-card {
+    border-radius: 12px !important;
+    padding: 1.2rem !important;
+    border: none !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06) !important;
+}
+
+/* Dropdown menu */
+.dropdown-menu {
+    border-radius: 10px !important;
+    border: 1px solid #f0f0f0 !important;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.1) !important;
+    font-size: 13px !important;
+    padding: 6px !important;
+}
+.dropdown-item {
+    border-radius: 6px !important;
+    padding: 8px 12px !important;
+    transition: background 0.15s ease !important;
+}
+.dropdown-item:hover {
+    background: #f0f0f8 !important;
+    color: #4B49AC !important;
+}
+
+/* Scrollbar global thin */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #e0e0e0 transparent;
+}
+*::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+*::-webkit-scrollbar-thumb {
+    background: #d0d0e0;
+    border-radius: 4px;
+}
+
+/* Table pagination spacing */
+.dataTables_wrapper {
+    padding: 0 4px;
+}
+.dataTables_wrapper .row:first-child {
+    margin-bottom: 12px;
+}
+.dataTables_wrapper .row:last-child {
+    margin-top: 12px;
+}
+
+/* Textarea */
+textarea.form-control {
+    min-height: 90px !important;
+    resize: vertical !important;
+}
+
+/* Label styling */
+.form-group label {
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #555 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.03em !important;
+    margin-bottom: 5px !important;
+}
+
+/* Notification badge pulse */
+@keyframes badgePulse {
+    0%   { box-shadow: 0 0 0 0 rgba(220,53,69,0.4); }
+    70%  { box-shadow: 0 0 0 6px rgba(220,53,69,0); }
+    100% { box-shadow: 0 0 0 0 rgba(220,53,69,0); }
+}
+#notificationCount {
+    animation: badgePulse 2s infinite;
+}
+
+/* Heading new icon */
+.newicon {
+    color: #4B49AC !important;
+    transition: transform 0.2s ease, color 0.2s ease;
+    display: inline-block;
+}
+.newicon:hover {
+    color: #3C3489 !important;
+    transform: scale(1.1);
+}
+
+/* Back icon */
+.backicon {
+    font-size: 28px;
+    color: #4B49AC !important;
+    transition: transform 0.2s ease;
+    display: inline-block;
+}
+.backicon:hover {
+    transform: translateX(-3px);
+    color: #3C3489 !important;
+}
+
+/* ================================================= */
+/* LAYOUT GAP FIX                                    */
+/* ================================================= */
+/* .col-lg-12/.col-xl-12 etc. carry Bootstrap's default 15px left/right
+   padding, normally cancelled out by a wrapping .row's negative margin.
+   Every page in this app puts col-lg-12 directly under .content-wrapper
+   with no .row around it, so that 15px shows up as a real visible gap on
+   both sides (sidebar->card on the left, card->browser edge on the right)
+   instead of being invisible like it's supposed to be. */
+.content-wrapper > [class*="col-"] {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+/* ================================================= */
+/* FILL SHORT PAGES ALL THE WAY DOWN                 */
+/* ================================================= */
+/* .content-wrapper's own #F5F7FF canvas color (style.css) is correct
+   and should stay — the problem is it only grows to fit its content,
+   so on short pages the plain white <body> shows below it, making it
+   look like the canvas stops short. Just stretch the wrapper chain to
+   always fill at least the viewport below the fixed 60px navbar. */
+/* ================================================= */
+/* MATCH CANVAS COLOR TO CARD WHITE                  */
+/* ================================================= */
+/* .main-panel (theme CSS) already correctly stretches .content-wrapper
+   to fill the full viewport height below the 60px navbar — that part
+   was never broken. The "grey" is really .content-wrapper's own pale
+   #F5F7FF canvas color (_variables.scss) showing past the last card,
+   which reads as grey next to the pure white cards. Just make the
+   canvas itself white so it's seamless everywhere, not just tall. */
+.content-wrapper {
+  background-color: #fff !important;
+}

@@ -1,0 +1,236 @@
+@extends('layouts.layout')
+
+@section('content')
+<style>
+    table tbody tr td {
+        padding: 2px 4px !important;
+        line-height: 1.5 !important;
+    }
+
+    table tbody tr {
+        margin: 0 !important;
+    }
+
+    .text-end {
+        text-align: right; /* Corrected from left to right */
+    }
+
+    .mt-3 {
+        margin-top: 1rem;
+    }
+</style>
+
+<div class="main-panel">
+    <div class="content-wrapper">
+        <div class="col-lg-12 grid-margin stretch-card">
+            <div class="card">
+                <div class="card-body">
+                    
+                    <div class="row">
+                        <div class="col-6">
+                            <h4 class="card-title">Summary</h4>
+                        </div>
+                    </div>
+
+                    {{-- Filter Form --}}
+                    @php
+                        $currentMonth = date('Y-m');
+                        $selectedMonth = request('month', $currentMonth);
+                    @endphp
+
+                    <form action="{{ route('attendance-summary-calculate') }}" method="GET" class="mb-3">
+                        <div class="row">
+                            <div class="col-md-3">
+                                <label>Select Month</label>
+                                <input type="month" name="month" class="form-control" value="{{ $selectedMonth }}">
+                            </div>
+
+                            <div class="col-md-3">
+                                <label>Supplier</label>
+                                <select class="form-control" name="suplier_id">
+                                    <option value="0" {{ request('suplier_id') == '0' ? 'selected' : '' }}>Employee</option>
+                                    @foreach($suplier as $supli)
+                                        <option value="{{ $supli->id }}" {{ request('suplier_id') == $supli->id ? 'selected' : '' }}>
+                                            {{ $supli->name }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="col-md-4 mt-4">
+                                <button type="submit" class="btn btn-primary">Calculate</button>
+                            </div>
+                        </div>
+                    </form>
+
+                    {{-- Period Banner --}}
+                    @if(isset($from) && isset($to))
+                    <div class="alert alert-info py-2 px-3 mb-3" style="font-size:0.92em;">
+                        <i class="mdi mdi-calendar-range me-1"></i>
+                        <strong>OT / Attendance Period:</strong>
+                        {{ \Carbon\Carbon::parse($from)->format('d M Y') }} &ndash; {{ \Carbon\Carbon::parse($to)->format('d M Y') }}
+                        @if(isset($salaryDay))
+                            &nbsp;<span class="text-muted">(Salary date: {{ $salaryDay == 31 ? 'Last day of month' : $salaryDay }})</span>
+                        @endif
+                        @if(isset($formulaFrom) && $formulaFrom !== $from)
+                            &nbsp;<span class="badge bg-warning text-dark" title="Period start was adjusted because records up to {{ \Carbon\Carbon::parse($from)->subDay()->format('d M Y') }} are already confirmed.">
+                                ⚠ Adjusted: prior period confirmed up to {{ \Carbon\Carbon::parse($from)->subDay()->format('d M Y') }}
+                            </span>
+                        @endif
+                    </div>
+                    @endif
+
+                    {{-- Alert Messages --}}
+                    @if(session('success'))
+                        <div class="alert alert-success">{{ session('success') }}</div>
+                    @endif
+
+                    @if(session('error'))
+                        <div class="alert alert-danger">{{ session('error') }}</div>
+                    @endif
+
+                    {{-- Confirm Form --}}
+                    <form method="POST" action="{{ route('attendance.confirm') }}">
+                        @csrf
+
+                        {{-- Pass exact calculated period dates — confirm() trusts these --}}
+                        <input type="hidden" name="from_date" value="{{ $from }}">
+                        <input type="hidden" name="to_date" value="{{ $to }}">
+                        <input type="hidden" name="month" value="{{ $selectedMonth }}">
+                        <input type="hidden" name="salary_day" value="{{ $salaryDay ?? 25 }}">
+
+                        {{-- Idempotency token: fresh UUID per calculate() call, prevents double-confirm on retry/back-button --}}
+                        <input type="hidden" name="idempotency_token" value="{{ \Illuminate\Support\Str::uuid() }}">
+                        <input type="hidden" name="vat_toggle" value="{{ $vat_toggle ?? 0 }}">
+                        {{-- One field for the whole list: per-employee inputs exceeded PHP max_input_vars and dropped the tail --}}
+                        <input type="hidden" name="selected_csv" value="{{ collect($data)->pluck('payroll_id')->implode(',') }}">
+
+                        <div class="text-end mb-2">
+                            <a href="{{ route('attendance.detail.all', ['from' => $from, 'to' => $to]) }}" class="btn btn-info btn-sm">View All Details</a>
+                        </div>
+                        <div class="text-end mb-2">
+                            <button type="submit" class="btn btn-success">Confirm</button>
+                        </div>
+
+                      @php
+    $data = collect($data)->sortBy(function ($row) {
+        $employee = $row->employee;
+        $supplierName = ($employee->type == 'Leased' && $employee->supplier) ? $employee->supplier->name : '';
+        $employeeName = $employee->name ?? '';
+        return $supplierName . ' ' . $employeeName;
+    });
+@endphp
+
+                        <div class="table-responsive">
+                            <table class="table table-bordered mt-4">
+                                <thead>
+                                    <tr>
+                                        <th>S.No</th>
+                                        <th>Supplier</th>
+                                        <th>Employee Name</th>
+                                        <th>Total Overtime Hours</th>
+                                        <th>Total Salary</th>
+                                         <th>Deduction</th>
+                                          <th>Allowance</th>
+                                         <th>Net Salary</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                              <tbody>
+    @php 
+        $totalSalary = 0; 
+        $totalDedeuction = 0; 
+        $totalAllowance = 0; 
+    @endphp
+    @foreach($data as $row)
+        @php 
+            $employee = $row->employee; 
+            $totalSalary += $row->total_net_salary;
+
+            // Per employee totals — status Confirm/Draft only ('Posted' = already
+            // processed). Date filter is an UPPER bound only (<=$to), not a range —
+            // a Confirm/Draft row dated before $from is still unpaid and must still
+            // be swept in here, or it's silently skipped forever (the same bug
+            // already fixed on the regular payroll side). $to is inclusive since a
+            // deduction dated exactly on period-end still belongs to this period.
+            $deductionRows = \App\Models\PayrollDeduction::where('payroll_id', $row->payroll_id)
+                ->where('date', '<=', $to)
+                ->whereIn('status', ['Confirm', 'Draft'])
+                ->get(['id', 'amount']);
+            $deductionTotal = $deductionRows->sum('amount');
+            // Exact source row ids that made up $deductionTotal — carried through as
+            // a hidden input so confirm() can mark these precise rows Posted and
+            // update any linked loan EMI, instead of just recording a lump sum with
+            // no traceable source.
+            $deductionSourceIds = $deductionRows->pluck('id')->implode(',');
+
+            $allowanceRows = \App\Models\PayrollOneTimeAllowance::where('payroll_id', $row->payroll_id)
+                ->where('date', '<=', $to)
+                ->whereIn('status', ['Confirm', 'Draft'])
+                ->whereNull('deleted_at')
+                ->get(['id', 'amount']);
+            $allowanceTotal = $allowanceRows->sum('amount');
+            $allowanceSourceIds = $allowanceRows->pluck('id')->implode(',');
+
+            // Grand totals
+            $totalDedeuction += $deductionTotal;
+            $totalAllowance += $allowanceTotal;
+        @endphp
+        <tr>
+            <td>{{ $loop->iteration }}</td>
+            <td>
+                {{ $employee->type == 'Leased' && $employee->supplier ? $employee->supplier->name : 'Employee' }}
+            </td>
+            <td>{{ $employee->name ?? 'N/A' }}</td>
+            <td style="text-align: right;">{{ $row->total_ot_hours }}</td>
+            <td style="text-align: right;">{{ number_format($row->total_net_salary,$currencyDecimals ?? 2) }}</td>
+            <td style="text-align: right;">{{ number_format($deductionTotal,$currencyDecimals ?? 2) }}</td>
+            <td style="text-align: right;">{{ number_format($allowanceTotal,$currencyDecimals ?? 2) }}</td>
+            <td style="text-align: right;" >{{ number_format(($row->total_net_salary + $allowanceTotal) - $deductionTotal,$currencyDecimals ?? 2) }}</td>
+            <td>
+                @php
+                    // Use this employee's own fromDate (day after their last confirmed date)
+                    // so the detail page only shows records that haven't been confirmed yet.
+                    // $employeeFromDates is keyed by employee_id = payroll_id in payroll_master.
+                    $empFrom = $employeeFromDates[$row->payroll_id] ?? $from;
+                @endphp
+                <a href="{{ route('attendance.detail', ['id' => $row->payroll_id, 'from' => $empFrom, 'to' => $to]) }}" class="btn btn-info btn-sm">View</a>
+            </td>
+        </tr>
+    @endforeach
+</tbody>
+<tfoot>
+    <tr>
+        <th colspan="4" class="text-right">Total</th>
+        <th style="text-align: right;">{{ number_format($totalSalary, $currencyDecimals ??2) }}</th>
+        <th style="text-align: right;">{{ number_format($totalDedeuction,$currencyDecimals ?? 2) }}</th>
+        <th style="text-align: right;">{{ number_format($totalAllowance,$currencyDecimals ?? 2) }}</th>
+        <th style="text-align: right;">{{ number_format(($totalSalary + $totalAllowance) - $totalDedeuction,$currencyDecimals ?? 2) }}</th>
+        <th></th>
+    </tr>
+</tfoot>
+
+                            </table>
+                        </div>
+                    </form>
+
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+@endsection
+
+@section('script')
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const selectAll = document.getElementById('select-all');
+        if(selectAll){
+            const checkboxes = document.querySelectorAll('.checkbox-item');
+            selectAll.addEventListener('change', function () {
+                checkboxes.forEach(cb => cb.checked = selectAll.checked);
+            });
+        }
+    });
+</script>
+@endsection

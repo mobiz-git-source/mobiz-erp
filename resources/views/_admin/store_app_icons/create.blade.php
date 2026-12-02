@@ -1,0 +1,98 @@
+@extends('admin::layouts.layout')
+@section('content')
+<style>
+  .required:after {
+    content:" *";
+    color: red;
+  }
+</style>
+<div class="main-panel">
+<div class="content-wrapper">
+<div class="col-12 grid-margin createtable">
+              <div class="card">
+                <div class="card-body">
+           
+                  
+                        <div class="row">
+                        <div class="col-md-6">
+                                 <h4 class="card-title">Add Store App Icon</h4>
+                        </div>
+                           <div class="col-md-6 heading">
+                          
+                        </div>
+                        <div class="col-md-6">
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                    <br>
+                   </div>
+                
+                  <div class="col-xl-12 col-md-12 col-sm-12 col-12">
+           
+          @if ($errors->any())
+          <div class="alert alert-danger">
+            <ul>
+              @foreach ($errors->all() as $error)
+              <li>{{ $error }}</li>
+              @endforeach
+            </ul>
+          </div><br />
+          @endif
+          
+        </div>
+                  <form class="form-sample"  action="{{ route('admin.store_app_icons.store') }}" method="post" enctype="multipart/form-data"  >
+                          {{csrf_field()}}
+                          <input type="hidden" class="form-control"  name="store_id" value="{{$storeId}}"   />
+
+             
+                         <div class="col-md-12">
+                        <div class="form-group row">
+                          <label class="col-sm-2 col-form-label required">Icon </label>
+                          <div class="col-sm-9">
+                        <select class="form-control form-control-lg" id="app_icons_id" name="app_icons_id">
+                          @foreach($appIcon as $icon)
+                      <option value="{{$icon->id}}">{{$icon->name}}</option>
+                   @endforeach
+                       </select>
+                          </div>
+                        </div>
+                      </div>
+                       
+
+          
+             
+                           
+
+             
+          
+     
+
+                      </div>
+
+                
+                <div class="submitbutton">
+                    <button type="submit" class="btn btn-primary mb-2 submit">Submit<i class="fas fa-save"></i>
+
+
+</button>
+                    </div>
+                    
+                    
+                    
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
+            </div>
+               
+@endsection
+@section('script')
+<script>
+    $(document).ready( function () {
+    $('#username').val('');
+    $('#password').val('');
+} );
+</script>
+@endsection

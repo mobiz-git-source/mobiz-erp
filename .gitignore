@@ -1,0 +1,36 @@
+# --- secrets: never in git ---
+.env
+.env.*
+!.env.example
+auth.json
+*.pem
+*.key
+storage/fcm-key.json
+# --- installed or built, made again by composer / npm ---
+/vendor/
+/node_modules/
+/public/build/
+/public/hot
+/public/storage
+/bootstrap/cache/*.php
+# --- data on this server only: uploads, logs, sessions, caches, archives ---
+/public/uploads/
+/storage/**
+!/storage/**/
+!/storage/**/.gitignore
+*.log
+*.sql
+*.zip
+*.tgz
+*.tar.gz
+*.bak
+# --- editors / tools ---
+/.idea
+/.vscode
+/.fleet
+.phpunit.result.cache
+Homestead.json
+Homestead.yaml
+npm-debug.log
+yarn-error.log
+.DS_Store

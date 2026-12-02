@@ -1,0 +1,450 @@
+@extends('layouts.layout')
+@section('content')
+{{-- (2026-11-16) modern shell (partials.mz-skin); form and scripts unchanged --}}
+@include('partials.mz-style')
+@include('partials.mz-skin')
+<style>
+    #componentTable th,
+    #componentTable td {
+        vertical-align: middle;
+        padding: 6px 8px;
+    }
+    .remove-btn {
+        width: 100%;
+        padding: 5px 10px;
+        font-size: 14px;
+    }
+</style>
+<div class="main-panel mz-panel">
+  <div class="content-wrapper">
+    <div class="mz mz-skin">
+      <div class="mz-hero"><div><h1>Edit stock transfer</h1></div><div class="mz-right">@include('partials.back-link', ['url' => url('product-transfer/list')])</div></div>
+      <div class="mz-card">
+        <div class="skin-body">
+                    
+                    
+                  <div class="col-xl-12 col-md-12 col-sm-12 col-12">
+           
+           @if ($errors->any())
+           <div class="alert alert-danger">
+             <ul>
+               @foreach ($errors->all() as $error)
+               <li>{{ $error }}</li>
+               @endforeach
+             </ul>
+           </div><br />
+           @endif 
+            @error('select_from_location')
+    <span class="text-danger">{{ $message }}</span>
+@enderror
+           
+         </div>
+                 <form class="form-sample" action="{{ route('product-transfer.update', $bom->id) }}" method="POST">
+    @csrf
+    @method('POST')
+
+       <input type="hidden" name="idempotency_token" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+
+                  
+<div class="row">
+ <!-- From Location -->
+<div class="col-md-4">
+    <div class="form-group">
+        <label class="col-form-label required">Select From Location</label>
+        <select class="form-control" name="select_from_location" id="select_from_location">
+            <option value="">Select Location</option>
+            @foreach($fromLocations as $from)
+                <option value="{{ $from->id }}" {{ $bom->warehouse_id == $from->id ? 'selected' : '' }}>
+                    {{ $from->name }}
+                </option>
+            @endforeach
+        </select>
+    </div>
+</div>
+
+<!-- To Location -->
+<div class="col-md-4">
+    <div class="form-group">
+        <label class="col-form-label required">Select To Location</label>
+        <select class="form-control" name="select_to_location" id="select_to_location">
+            <option value="">Select Location</option>
+            @foreach($toLocations as $to)
+                <option value="{{ $to->id }}" {{ $bom->van_id == $to->id ? 'selected' : '' }}>
+                    {{ $to->name }}
+                </option>
+            @endforeach
+        </select>
+    </div>
+</div>
+
+<!-- Date -->
+<div class="col-md-4">
+    <div class="form-group">
+        <label class="col-form-label required">Date</label>
+        <input type="date" class="form-control in_date" name="in_date" 
+               value="{{ old('in_date', $bom->in_date ? \Carbon\Carbon::parse($bom->in_date)->format('Y-m-d') : '') }}">
+    </div>
+</div>
+
+
+         <div class="col-md-12">
+        <div class="form-group">
+            <label class="col-form-label required">Narration</label>
+            <input type="text" class="form-control " name="narration" value="{{ $bom->narration }}" >
+        </div>
+    </div> 
+</div>
+
+                        <div  id="components" >
+                                       <table class="table table-striped mt-3" id="componentTable" width="100%">
+    <thead>
+        <tr>
+            <th>No</th>
+            <th>Product</th>
+            <th>Unit</th>
+            <th>Batch</th>
+            <th>Expiry</th>
+            <th>Stock</th>
+            <th>Qty</th>
+            <th>Action</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach($bom->detail as $key => $detail)
+            <tr>
+                <td class="serial-no">{{ $loop->iteration }}</td>
+                <td>
+                    <select class="form-control select2" name="product_id[]">
+                        <option value="">Select Product</option>
+                        @foreach($products as $product)
+                            <option value="{{ $product->id }}" {{ $detail->item_id == $product->id ? 'selected' : '' }}>
+                                {{ $product->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </td>
+                <td>
+                    <select class="form-control" name="unit[]">
+                        <option value="">Select Unit</option>
+                        @foreach($units as $unit)
+                            <option value="{{ $unit->id }}" {{ $detail->unit_id == $unit->id ? 'selected' : '' }}>
+                                {{ $unit->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </td>
+                <td>
+                    <input type="text" class="form-control batch_code" name="batch_code[]" value="{{ $detail->batch_code }}">
+                </td>
+                <td>
+                    <input type="date" class="form-control expiry" name="expiry[]" value="{{ $detail->expiry }}">
+                </td>
+                <td class="stock-cell">0</td>
+                <td>
+                    <input type="text" class="form-control quantity" name="quantity[]" value="{{ $detail->quantity }}" style="border:none;">
+                </td>
+                <td>
+                    <button type="button" class="btn btn-danger removeRowBtn btn-sm">Remove</button>
+                </td>
+            </tr>
+        @endforeach
+    </tbody>
+</table>
+         <!-- Add New Row Button (aligned left) -->
+<div class="row">
+    <div class="col-md-12">
+        <div class="form-group mt-3">
+            <button type="button" class="btn btn-primary" id="addComponentRowBtn">
+                <i class="mdi mdi-plus"></i> Add New Row
+            </button>
+        </div>
+    </div>
+</div>
+                                    </div>
+                     
+
+            
+
+                        <!-- Submit Button -->
+                       <div class="row">
+    <div class="col-md-12 text-end">
+        <button type="submit" class="btn btn-success mt-3">
+            <i class="fas fa-save"></i> Submit
+        </button>
+    </div>
+</div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- Batch-wise Stock Modal -->
+<div class="modal fade" id="stockModal" tabindex="-1" role="dialog" aria-labelledby="stockModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Batch-wise Stock</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body" id="stockModalBody">
+        <!-- Stock table will be loaded here -->
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+@endsection
+@section('script')
+
+<script>
+    $(document).ready(function() {
+        function initializeSelect2() {
+            $('.select2').select2({
+                placeholder: 'Select a product',
+                allowClear: true,
+                width: '100%' 
+            });
+        }
+        initializeSelect2();
+});
+
+$(document).ready(function() {
+    $('#componentTable').on('change', 'select[name="product_id[]"]', function() {
+        let productId = $(this).val();
+        let row = $(this).closest('tr');
+const batchInput = row.find('.batch_code');
+        // Clear the Unit dropdown
+        row.find('select[name="unit[]"]').html('<option value="">Select Unit</option>');
+
+        if (productId) {
+            // AJAX request to fetch units based on the selected product
+            $.ajax({
+                url: '{{ route("get-units", ":productId") }}'.replace(':productId', productId),  // Route to the controller function
+                type: 'GET',
+                success: function(response) {
+                    if (response.units.length > 0) {
+                        response.units.forEach(function(unit) {
+                            row.find('select[name="unit[]"]').append(`<option value="${unit.id}">${unit.name}</option>`);
+                        });
+                    }
+                       if (response.batch_code_required === 'YES') {
+             
+                    batchInput.prop('required', true);
+                    batchInput.attr('placeholder', 'Required');
+                } else {
+                
+                    batchInput.prop('required', false);
+                    batchInput.attr('placeholder', 'Optional');
+                }
+                },
+                error: function() {
+                    alert('Failed to load units.');
+                }
+            });
+        }
+    });
+
+  // Function to update serial numbers dynamically
+function updateSerialNumbers() {
+    $('#componentTable tbody tr').each(function(index) {
+        $(this).find('.serial').text(index + 1);
+    });
+}
+
+// Add new row functionality
+$('#addComponentRowBtn').on('click', function() {
+    let newRow = `
+        <tr>
+            <td class="serial"></td>
+            <td>
+                <select class="form-control select2" name="product_id[]">
+                    <option value="">Select Product</option>
+                    @foreach($products as $product)
+                        <option value="{{ $product->id }}">{{ $product->name }}</option>
+                    @endforeach
+                </select>
+            </td>
+            <td>
+                <select class="form-control" name="unit[]">
+                    <option value="">Select Unit</option>
+                </select>
+            </td>
+            <td><input type="text" class="form-control batch_code" name="batch_code[]" readonly></td>
+            <td><input type="text" class="form-control expiry" name="expiry[]" readonly></td>
+            <td class="stock-cell">0</td>
+            <td><input type="text" name="quantity[]" class="form-control quantity"></td>
+            <td><button type="button" class="btn btn-danger removeRowBtn btn-sm">Remove</button></td>
+        </tr>
+    `;
+    $('#componentTable tbody').append(newRow);
+
+    // Reinitialize Select2 for the new row
+    $('#componentTable tbody tr:last-child .select2').select2({
+        placeholder: '-- Select Product --',
+        allowClear: true
+    });
+
+    // Update serial numbers after adding row
+    updateSerialNumbers();
+});
+
+// Remove row
+$('#componentTable').on('click', '.removeRowBtn', function() {
+    $(this).closest('tr').remove();
+    updateSerialNumbers(); // Reorder serial numbers
+});
+
+// Run on page load (for existing rows)
+updateSerialNumbers();
+
+});
+
+</script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0/dist/js/select2.min.js"></script>
+<script>
+    $(document).ready(function() {
+        $('select[name="product_id[]"]').select2({
+            placeholder: 'Select a product',
+            allowClear: true
+        });
+
+        
+    });
+    $(document).ready(function () {
+    $('#transfer_type').change(function () {
+        let type = $(this).val(); // Get the selected type
+
+        // AJAX Request
+        $.ajax({
+            url: '{{ route("get-units-type") }}', // Use route directly
+            method: 'GET',                  // HTTP method
+            data: { type: type },           // Send type as a query parameter
+            success: function (response) {
+                // Populate From Location
+                let fromOptions = '<option value="">Select Location</option>';
+                response.from.forEach(function (location) {
+                    fromOptions += `<option value="${location.id}">${location.name}</option>`;
+                });
+                $('#select_from_location').html(fromOptions);
+
+                // Populate To Location
+                let toOptions = '<option value="">Select Location</option>';
+                response.to.forEach(function (location) {
+                    toOptions += `<option value="${location.id}">${location.name}</option>`;
+                });
+                $('#select_to_location').html(toOptions);
+            },
+            error: function (xhr, status, error) {
+                console.error('Error:', error); // Log error in console
+                alert('Failed to load locations. Please try again.'); // User-friendly error message
+            }
+        });
+    });
+
+    // Trigger change event on page load to load initial options
+    // $('#transfer_type').trigger('change');
+});
+
+</script>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const fromSelect = document.getElementById('select_from_location');
+        const toSelect = document.getElementById('select_to_location');
+
+        function validateDifferentLocations() {
+            if (fromSelect.value === toSelect.value) {
+                alert('From Location and To Location cannot be the same.');
+                toSelect.value = ''; // or reset to default option if you have one
+                return false;
+            }
+            return true;
+        }
+
+        // Validate on change
+        fromSelect.addEventListener('change', validateDifferentLocations);
+        toSelect.addEventListener('change', validateDifferentLocations);
+
+        // If using form submission, add validation there too
+        document.querySelector('form').addEventListener('submit', function (e) {
+            if (!validateDifferentLocations()) {
+                e.preventDefault(); // prevent form submission
+            }
+        });
+    });
+</script>
+<script>
+$(document).on('change', 'select[name="unit[]"]', function () {
+
+    const row = $(this).closest('tr');
+    const productId = row.find('select[name="product_id[]"]').val();
+    const unit = $(this).val();
+    const fromSelect = $('#select_from_location').val();
+
+    if (!productId || !unit) return;
+
+    $.ajax({
+        url: "{{ url('get-stock-batchwise') }}",
+        method: 'POST',
+        data: {
+            product_id: productId,
+            unit: unit,
+            fromSelect: fromSelect,
+            _token: '{{ csrf_token() }}'
+        },
+        success: function (response) {
+            let html = `<table class="table table-bordered table-hover">
+                          <thead>
+                            <tr><th>Batch Code</th><th>Expiry</th><th>Available Qty</th></tr>
+                          </thead><tbody>`;
+
+            if (response.stock && response.stock.length) {
+                response.stock.forEach(row => {
+                    html += `<tr class="select-stock-row" 
+                                 data-batch="${row.batch_code}" 
+                                 data-expiry="${row.expiry}" 
+                                 data-qty="${row.qty}">
+                                <td>${row.batch_code}</td>
+                                <td>${row.expiry}</td>
+                                <td>${row.qty}</td>
+                            </tr>`;
+                });
+            } else {
+                html += `<tr><td colspan="3">No stock found</td></tr>`;
+            }
+
+            html += `</tbody></table>`;
+            $('#stockModalBody').html(html);
+
+            // Store the current row globally to use later
+            window.currentStockRow = row;
+
+            $('#stockModal').modal('show');
+        },
+        error: function () {
+            alert("Failed to load stock data.");
+        }
+    });
+});
+
+
+$(document).on('click', '.select-stock-row', function () {
+    const batch = $(this).data('batch');
+    const expiry = $(this).data('expiry');
+    const qty = $(this).data('qty');
+
+    if (window.currentStockRow) {
+        window.currentStockRow.find('input.batch_code').val(batch);
+        window.currentStockRow.find('input.expiry').val(expiry);
+        window.currentStockRow.find('.stock-cell').text(qty);
+    }
+window.currentStockRow.find('input.quantity').focus();
+    $('#stockModal').modal('hide');
+});
+</script>
+
+@endsection
