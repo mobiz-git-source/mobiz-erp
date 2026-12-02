@@ -1,0 +1,29 @@
+# (2026-12-02) Deploy to the server whenever main changes (a pull request merged), or by hand: Actions > Deploy > Run workflow.
+# The server's key only runs /usr/local/bin/mobizerp-deploy (git pull, file owner, clear caches); see scripts/setup-auto-deploy.sh.
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy to 68.183.92.8
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$KNOWN" ]; then
+            echo "::warning::Not set up yet: add the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS secrets (scripts/setup-auto-deploy.sh). Nothing deployed."
+            exit 0
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          PORT=$(sed -n 's/^\[[^]]*\]:\([0-9]*\) .*/\1/p' ~/.ssh/known_hosts | head -1)
+          ssh -p "${PORT:-22}" -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@68.183.92.8 deploy
