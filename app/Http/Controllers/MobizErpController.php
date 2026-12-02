@@ -138323,12 +138323,32 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
     $d = "(CASE WHEN `date` REGEXP '^[0-9]{4}-' THEN STR_TO_DATE(LEFT(`date`, 10), '%Y-%m-%d') ELSE STR_TO_DATE(LEFT(`date`, 10), '%d-%m-%Y') END)";
     $res['dateExpr'] = $d;
 
-    // every line of every journal in the period that touches cash
-    $groupsWithCash = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('account_id', $cashIds)->whereNotNull('group_no')->select('group_no');
-    $lines = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('group_no', $groupsWithCash)
-        ->groupBy('group_no', 'account_id')
-        ->selectRaw('group_no, account_id, COALESCE(SUM(dr), 0) AS dr, COALESCE(SUM(cr), 0) AS cr, MAX(COALESCE(is_reversed, 0)) AS rv, MAX(COALESCE(is_reversal_entry, 0)) AS re' . ($withDaily ? ", MIN($d) AS jd" : ''))
-        ->get()->groupBy('group_no');
+    $full = !empty($opt['fullLines']);
+    if ($full) {
+        // (2026-12-02) fund flow: almost every entry touches working capital, so picking "the entries that touch the funds"
+        // first saved nothing and cost a second pass over the ledger. One pass over the period instead, read as a stream in
+        // journal order (one journal in memory at a time); lines without a journal group come one per account and day.
+        $q = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])
+            ->groupBy('group_no', 'account_id')->groupByRaw("(CASE WHEN group_no IS NULL THEN $d END)")
+            ->selectRaw("group_no, account_id, COALESCE(SUM(dr), 0) AS dr, COALESCE(SUM(cr), 0) AS cr, MAX(COALESCE(is_reversed, 0)) AS rv, MAX(COALESCE(is_reversal_entry, 0)) AS re, MIN($d) AS jd")
+            ->orderBy('group_no');
+        $lines = (function () use ($q) {
+            $g = null; $buf = [];
+            foreach ($q->cursor() as $r) {
+                if ($r->group_no === null) { yield null => collect([$r]); continue; }
+                if ($buf && (string) $r->group_no !== (string) $g) { yield $g => collect($buf); $buf = []; }
+                $g = $r->group_no; $buf[] = $r;
+            }
+            if ($buf) yield $g => collect($buf);
+        })();
+    } else {
+        // every line of every journal in the period that touches cash
+        $groupsWithCash = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('account_id', $cashIds)->whereNotNull('group_no')->select('group_no');
+        $lines = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('group_no', $groupsWithCash)
+            ->groupBy('group_no', 'account_id')
+            ->selectRaw('group_no, account_id, COALESCE(SUM(dr), 0) AS dr, COALESCE(SUM(cr), 0) AS cr, MAX(COALESCE(is_reversed, 0)) AS rv, MAX(COALESCE(is_reversal_entry, 0)) AS re' . ($withDaily ? ", MIN($d) AS jd" : ''))
+            ->get()->groupBy('group_no');
+    }
     $daily = [];   // (2026-11-25) per day, for the period split: [Y-m-d => [Operating, Investing, Financing, Unallocated]]
     $accDaily = [];   // [Y-m-d => [account id => ['in' => +, 'out' => -]]]
     $addDay = function ($day, $k, $v) use (&$daily) {
@@ -138341,13 +138361,27 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
     $unallocated = 0.0; $transfers = 0; $journals = 0; $detail = [];
     $reversed = 0.0; $reversedCount = 0;
     foreach ($lines as $g => $ls) {
+        if ($full && $g === null) {
+            // a line without a journal group: its other side cannot be found (the fund flow's "no journal group")
+            foreach ($ls as $l) {
+                if (!isset($cashSet[(int) $l->account_id])) continue;
+                $n = (float) $l->dr - (float) $l->cr;
+                if (abs($n) <= $eps) continue;
+                $unallocated += $n;
+                if ($withDaily) { $addDay($l->jd, 'Unallocated', $n); $addDay($l->jd, $n >= 0 ? 'in' : 'out', $n); $addDay($l->jd, 'move', $n); }
+            }
+            continue;
+        }
         $cash = 0.0; $other = []; $cashAccs = []; $isRev = false;
         foreach ($ls as $l) {
             $net = (float) $l->dr - (float) $l->cr;
-            if (isset($cashSet[(int) $l->account_id])) { $cash += $net; if (abs($net) > $eps) $cashAccs[] = (int) $l->account_id; if ((int) $l->rv || (int) $l->re) $isRev = true; }
+            if (isset($cashSet[(int) $l->account_id])) {
+                $cash += $net; if (abs($net) > $eps) $cashAccs[] = (int) $l->account_id; if ((int) $l->rv || (int) $l->re) $isRev = true;
+                if ($full && $withDaily) $addDay($l->jd, 'move', $net);   // the funds' own balance, by day (fund flow period split)
+            }
             elseif (abs($net) > $eps) $other[(int) $l->account_id] = -$net;      // cash effect of this line (cr - dr)
         }
-        if (!empty($opt['fullLines'])) {
+        if ($full) {
             // (2026-12-02) fund flow: every line on the other side counts in full (a sale's revenue and its cost of goods
             // both show, not just the margin); what does not add up (an unbalanced entry) goes to "no journal group"
             if (!$cashAccs || !$other) { $transfers++; continue; }       // only between working capital accounts
@@ -138413,10 +138447,10 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
             }
         }
     }
-    // cash lines without a journal group (old entries): their other side cannot be found
+    // cash lines without a journal group (old entries): their other side cannot be found (fund flow: already done above)
     $noGroup = $base()->whereRaw("$d BETWEEN ? AND ?", [$from, $to])->whereIn('account_id', $cashIds)->whereNull('group_no');
-    $unallocated += (float) (clone $noGroup)->selectRaw('COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS n')->value('n');
-    if ($withDaily) {
+    if (!$full) $unallocated += (float) (clone $noGroup)->selectRaw('COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS n')->value('n');
+    if ($withDaily && !$full) {
         foreach ((clone $noGroup)->groupByRaw($d)->selectRaw("$d AS jd, COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS n")->get() as $x) {
             $addDay($x->jd, 'Unallocated', (float) $x->n);
             $addDay($x->jd, (float) $x->n >= 0 ? 'in' : 'out', (float) $x->n);

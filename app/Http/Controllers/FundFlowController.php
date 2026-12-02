@@ -66,8 +66,8 @@ class FundFlowController extends Controller
     }
 
     /**
-     * The engine, a month at a time (a year of a big company is too many entries to hold at once).
-     * Returns the cashFlow_build() result with sections / unallocated / reversed / counts / detail summed over the months.
+     * The engine over the whole period in one pass (2026-12-02: it ran a month at a time, which read the ledger twice per
+     * month; the engine now streams the entries, one journal in memory at a time).
      */
     private function build(int $storeId, string $from, string $to, $want, bool $hideRev, array $stages, array $wcIds, bool $withDaily = false): array
     {
@@ -76,10 +76,8 @@ class FundFlowController extends Controller
             'emptyError' => 'No working capital account found: the balance sheet has no Current assets or Current liabilities. Check the account types in the chart of accounts.'];
         $acc = []; $res = null; $detail = []; $daily = [];
         $sum = ['unallocated' => 0.0, 'reversed' => 0.0, 'reversedCount' => 0, 'journals' => 0, 'transfers' => 0];
-        for ($s = Carbon::parse($from); $s->toDateString() <= $to; $s = $s->copy()->addMonthNoOverflow()->startOfMonth()) {
-            $e = $s->copy()->endOfMonth()->toDateString();
-            if ($e > $to) $e = $to;
-            $r = $mz->fundFlow_engine($storeId, $s->toDateString(), $e, $want, $hideRev, $opt, $withDaily);
+        foreach ([[$from, $to]] as [$s, $e]) {
+            $r = $mz->fundFlow_engine($storeId, $s, $e, $want, $hideRev, $opt, $withDaily);
             if ($r['error']) return $r;
             $res = $r;
             foreach (array_keys($sum) as $k) $sum[$k] += $r[$k];
@@ -115,7 +113,7 @@ class FundFlowController extends Controller
         $data = ['from' => $from, 'to' => $to, 'hideRev' => $hideRev, 'error' => null, 'currencyDecimals' => 2];
         try {
             [$stages, $wcIds] = $this->accounts($storeId);
-            $ff = $this->build($storeId, $from, $to, null, $hideRev, $stages, $wcIds);
+            $ff = $this->build($storeId, $from, $to, null, $hideRev, $stages, $wcIds, true);
             $data['currencyDecimals'] = $ff['currencyDecimals'] ?? 2;
             if (!empty($ff['error'])) return view('account-fund_flows.index', ['error' => $ff['error']] + $data);
             $eps = $ff['eps'];
@@ -131,8 +129,13 @@ class FundFlowController extends Controller
                 $opsBy[$l]['net'] = ($opsBy[$l]['net'] ?? 0) + $r['net'];
             }
             $plIds = array_keys(array_filter($stages, fn ($a) => $a['st'] === 'pl'));
-            $plNet = $plIds ? $base()->whereIn('account_id', $plIds)->whereRaw("$d BETWEEN ? AND ?", [$from, $to])
-                ->groupBy('account_id')->selectRaw('account_id, COALESCE(SUM(cr), 0) - COALESCE(SUM(dr), 0) AS n')->pluck('n', 'account_id') : collect();
+            // (2026-12-02) one pass for the P&L of the period and the working capital at start and end (was three)
+            $agg = $base()->whereIn('account_id', array_values(array_unique(array_merge($plIds, $wcIds))) ?: [0])->whereRaw("$d <= ?", [$to])
+                ->groupBy('account_id')
+                ->selectRaw("account_id, COALESCE(SUM(CASE WHEN $d < ? THEN COALESCE(dr, 0) - COALESCE(cr, 0) END), 0) AS o, COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS c, COALESCE(SUM(CASE WHEN $d >= ? THEN COALESCE(cr, 0) - COALESCE(dr, 0) END), 0) AS p", [$from, $from])
+                ->get()->keyBy('account_id');
+            $plSet = array_flip($plIds);
+            $plNet = $agg->filter(fn ($x, $id) => isset($plSet[$id]) && abs((float) $x->p) > $eps)->map(fn ($x) => (float) $x->p);
             $netProfit = (float) $plNet->sum();
             $opsNet = [];
             foreach ($S['Operations']['rows'] as $r) $opsNet[$r['id']] = $r['net'];
@@ -174,16 +177,16 @@ class FundFlowController extends Controller
             $netIncrease = $totSrc - $totApp;   // = ffo + assets + loans + capital + other + rest
 
             // ---- schedule of changes in working capital ----
-            $bal = fn ($op, $day) => $base()->whereIn('account_id', $wcIds)->whereRaw("$d $op ?", [$day])
-                ->groupBy('account_id')->selectRaw('account_id, COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS b')->pluck('b', 'account_id');
-            $o = $bal('<', $from); $c = $bal('<=', $to);
+            $o = $agg->map(fn ($x) => (float) $x->o); $c = $agg->map(fn ($x) => (float) $x->c);
             $wc = ['current_assets' => [], 'current_liabilities' => []];
+            $opening = 0.0;
             foreach ($wcIds as $id) {
                 $stage = ($stages[$id]['stage'] ?? '') === 'current_liabilities' ? 'current_liabilities' : 'current_assets';
                 $credit = $stage === 'current_liabilities';
                 $ob = (float) ($names[$id]->opening_balance ?? 0);   // as the balance sheet does: debit side for assets, credit side for liabilities
                 $open = (float) ($o[$id] ?? 0) + ($credit ? -$ob : $ob);
                 $close = (float) ($c[$id] ?? 0) + ($credit ? -$ob : $ob);
+                $opening += $open;
                 if (abs($open) <= $eps && abs($close) <= $eps) continue;
                 $sg = $credit ? -1 : 1;   // liabilities shown as credit balances
                 $wc[$stage][] = ['id' => $id, 'code' => $names[$id]->Code ?? '', 'name' => $nm($id), 'open' => $sg * $open, 'close' => $sg * $close,
@@ -195,6 +198,8 @@ class FundFlowController extends Controller
             $wcOpen = $tot('current_assets', 'open') - $tot('current_liabilities', 'open');
             $wcClose = $tot('current_assets', 'close') - $tot('current_liabilities', 'close');
             $wcChange = $wcClose - $wcOpen;
+            // the period comparison below the tiles asks for the same period next: keep what it needs for 10 minutes
+            $this->remember($storeId, $from, $to, $hideRev, ['daily' => $ff['daily'], 'opening' => $opening, 'dec' => $ff['currencyDecimals']]);
 
             return view('account-fund_flows.index', $data + [
                 'sections' => $S, 'opsBy' => $opsBy, 'ffo' => $ffo, 'netProfit' => $netProfit, 'adjust' => $adjust,
@@ -209,6 +214,16 @@ class FundFlowController extends Controller
         }
     }
 
+    private function cacheKey(int $storeId, string $from, string $to, bool $hideRev): string
+    {
+        return "fundflow:split:$storeId:$from:$to:" . ($hideRev ? 1 : 0);
+    }
+
+    private function remember(int $storeId, string $from, string $to, bool $hideRev, array $v): void
+    {
+        try { \Illuminate\Support\Facades\Cache::put($this->cacheKey($storeId, $from, $to, $hideRev), $v, now()->addMinutes(10)); } catch (\Throwable $e) {}
+    }
+
     /**
      * (2026-12-02) period comparison: fund-flow-statement/split?from_date=&to_date=&split=week|month|quarter|half|year
      * Per period: working capital at start, funds from operations, non-current assets, loans, capital, other, net
@@ -221,24 +236,26 @@ class FundFlowController extends Controller
             [$from, $to, $hideRev] = $this->period($request);
             $mz = app(MobizErpController::class);
             $buckets = $mz->fundFlow_buckets($from, $to, (string) $request->query('split', 'month'));
-            [$stages, $wcIds] = $this->accounts($storeId);
-            $ff = $this->build($storeId, $from, $to, null, $hideRev, $stages, $wcIds, true);
-            if (!empty($ff['error'])) return response()->json(['success' => false, 'error' => $ff['error']], 422);
-            $d = $ff['dateExpr']; $base = $ff['base']; $dec = $ff['currencyDecimals'];
-            $hasOb = \Illuminate\Support\Facades\Schema::hasColumn('account_heads', 'opening_balance');
-            $ob = 0.0;
-            if ($hasOb) {
-                foreach (DB::table('account_heads')->whereIn('id', $wcIds ?: [0])->get(['id', 'opening_balance']) as $h) {
-                    $ob += (($stages[$h->id]['stage'] ?? '') === 'current_liabilities' ? -1 : 1) * (float) $h->opening_balance;
+            // (2026-12-02) the statement page just worked this out for the same period: reuse it (10 minutes)
+            $cached = null;
+            try { $cached = \Illuminate\Support\Facades\Cache::get($this->cacheKey($storeId, $from, $to, $hideRev)); } catch (\Throwable $e) {}
+            if (is_array($cached) && isset($cached['daily'], $cached['opening'], $cached['dec'])) {
+                ['daily' => $daily, 'opening' => $opening, 'dec' => $dec] = $cached;
+            } else {
+                [$stages, $wcIds] = $this->accounts($storeId);
+                $ff = $this->build($storeId, $from, $to, null, $hideRev, $stages, $wcIds, true);
+                if (!empty($ff['error'])) return response()->json(['success' => false, 'error' => $ff['error']], 422);
+                $d = $ff['dateExpr']; $base = $ff['base']; $dec = $ff['currencyDecimals'];
+                $ob = 0.0;
+                if (\Illuminate\Support\Facades\Schema::hasColumn('account_heads', 'opening_balance')) {
+                    foreach (DB::table('account_heads')->whereIn('id', $wcIds ?: [0])->get(['id', 'opening_balance']) as $h) {
+                        $ob += (($stages[$h->id]['stage'] ?? '') === 'current_liabilities' ? -1 : 1) * (float) $h->opening_balance;
+                    }
                 }
-            }
-            $opening = $ob + (float) $base()->whereIn('account_id', $wcIds)->whereRaw("$d < ?", [$from])
-                ->selectRaw('COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS b')->value('b');
-            $daily = $ff['daily'];
-            foreach ($base()->whereIn('account_id', $wcIds)->whereRaw("$d BETWEEN ? AND ?", [$from, $to])
-                ->groupByRaw($d)->selectRaw("$d AS jd, COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS n")->get() as $x) {
-                $day = substr((string) $x->jd, 0, 10);
-                if ($day !== '') $daily[$day]['move'] = ($daily[$day]['move'] ?? 0) + (float) $x->n;
+                $opening = $ob + (float) $base()->whereIn('account_id', $wcIds)->whereRaw("$d < ?", [$from])
+                    ->selectRaw('COALESCE(SUM(dr), 0) - COALESCE(SUM(cr), 0) AS b')->value('b');
+                $daily = $ff['daily'];   // with 'move': the working capital accounts' own change, by day (from the engine)
+                $this->remember($storeId, $from, $to, $hideRev, ['daily' => $daily, 'opening' => $opening, 'dec' => $dec]);
             }
             $buckets = $mz->fundFlow_fill($buckets, $daily, array_merge(self::SECTIONS, ['Unallocated', 'move']));
             $run = $opening;
