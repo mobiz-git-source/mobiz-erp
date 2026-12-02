@@ -45,20 +45,21 @@
               color:var(--ink) !important; transition:border-color .12s, box-shadow .12s; }
   .pdd-tile:hover { border-color:#c7d2fe; box-shadow:0 6px 18px -10px rgba(55,48,163,.35); }
   .pdd-ic { flex:none; width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:19px; }
-  .pdd-tile .t { min-width:0; flex:1; }
-  .pdd-tile .l { display:block; font-size:.64rem; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
-  .pdd-tile .v { display:flex; align-items:baseline; gap:8px; margin-top:2px; }
-  .pdd-tile .v b { font-size:1.2rem; line-height:1.2; }
-  .pdd-tile .v small { font-size:.8rem; color:#374151; font-weight:600; }
-  .pdd-tile .s { font-size:.72rem; color:var(--muted); margin-top:3px; }
-  .pdd-tile .s .r { color:#3730a3; font-weight:700; } .pdd-tile .s .p { color:#6366f1; font-weight:700; }
+  .pdd-tile .pdd-tx { min-width:0; flex:1; }
+  .pdd-tile .pdd-tx > span { display:block; }
+  .pdd-tile .pdd-lb { display:block; font-size:.64rem; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+  .pdd-tile .pdd-vl { display:flex !important; display:flex; align-items:baseline; gap:8px; margin-top:2px; }
+  .pdd-tile .pdd-vl b { font-size:1.2rem; line-height:1.2; }
+  .pdd-tile .pdd-vl small { font-size:.8rem; color:#374151; font-weight:600; }
+  .pdd-tile .pdd-sb { font-size:.72rem; color:var(--muted); margin-top:3px; }
+  .pdd-tile .pdd-sb .pdd-r { color:#3730a3; font-weight:700; } .pdd-tile .pdd-sb .pdd-p { color:#6366f1; font-weight:700; }
   .pdd-tile.pending .pdd-ic  { background:var(--mz-info-soft); color:var(--mz-info); }
   .pdd-tile.cleared .pdd-ic  { background:var(--good-soft); color:var(--good); }
   .pdd-tile.bounced .pdd-ic  { background:var(--bad-soft); color:var(--bad); }
   .pdd-tile.returned .pdd-ic { background:var(--mz-neutral-soft); color:var(--mz-neutral); }
   .pdd-tile.due .pdd-ic      { background:var(--amber-soft); color:var(--amber); }
   .pdd-tile.overdue .pdd-ic  { background:var(--bad-soft); color:var(--bad); }
-  .pdd-tile.bounced .v b, .pdd-tile.overdue .v b { color:var(--bad); }
+  .pdd-tile.bounced .pdd-vl b, .pdd-tile.overdue .pdd-vl b { color:var(--bad); }
   .pdd-tile.zero { opacity:.7; }
 
   .pdd-grid { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); gap:10px; align-items:start; }
@@ -68,26 +69,26 @@
   .pdd-leg { display:inline-flex; align-items:center; gap:12px; font-size:.72rem; color:var(--muted); font-weight:600; }
   .pdd-dot { display:inline-block; width:9px; height:9px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
   .pdd-bank { margin-bottom:12px; } .pdd-bank:last-child { margin-bottom:0; }
-  .pdd-bank .h { display:flex; justify-content:space-between; gap:10px; font-size:.82rem; font-weight:700; margin-bottom:5px; }
-  .pdd-bank .h span:last-child { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pdd-bank .pdd-bh { display:flex; justify-content:space-between; gap:10px; font-size:.82rem; font-weight:700; margin-bottom:5px; }
+  .pdd-bank .pdd-bh span:last-child { font-variant-numeric:tabular-nums; white-space:nowrap; }
   .pdd-track { display:flex; height:9px; border-radius:6px; overflow:hidden; background:#f1f2f7; }
-  .pdd-track .pe { background:var(--mz-info); } .pdd-track .bo { background:var(--bad); }
+  .pdd-track .pdd-pe { background:var(--mz-info); } .pdd-track .pdd-bo { background:var(--bad); }
   .pdd-split { display:flex; height:28px; border-radius:8px; overflow:hidden; background:#f1f2f7; margin-bottom:8px; }
   .pdd-split div { display:flex; align-items:center; justify-content:center; font-size:.72rem; font-weight:800; }
-  .pdd-split .rc { background:var(--pdd-rc); color:#fff; } .pdd-split .py { background:var(--pdd-py); color:#312e81; }
+  .pdd-split .pdd-rc { background:var(--pdd-rc); color:#fff; } .pdd-split .pdd-py { background:var(--pdd-py); color:#312e81; }
   .pdd-split-l { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:.78rem; color:#374151; }
   .pdd-split-l b { font-variant-numeric:tabular-nums; }
 
   .pdd-ev { display:flex; gap:10px; padding:9px 14px; border-bottom:1px solid #f1f2f6; font-size:.82rem; }
   .pdd-ev:last-child { border-bottom:0; }
-  .pdd-ev .dot { flex:none; width:8px; height:8px; border-radius:50%; margin-top:6px; background:var(--mz-neutral); }
-  .pdd-ev .dot.cleared { background:var(--good); } .pdd-ev .dot.bounced { background:var(--bad); }
-  .pdd-ev .dot.returned { background:var(--mz-neutral); } .pdd-ev .dot.reversed { background:var(--amber); }
-  .pdd-ev .main { flex:1; min-width:0; line-height:1.4; }
-  .pdd-ev .ref { color:var(--accent) !important; font-weight:700; }
-  .pdd-ev .ref:hover { text-decoration:underline; }
-  .pdd-ev .amt { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .pdd-ev .meta { font-size:.72rem; color:var(--muted); margin-top:1px; overflow-wrap:anywhere; }
+  .pdd-ev .pdd-evd { flex:none; width:8px; height:8px; border-radius:50%; margin-top:6px; background:var(--mz-neutral); }
+  .pdd-ev .pdd-evd.cleared { background:var(--good); } .pdd-ev .pdd-evd.bounced { background:var(--bad); }
+  .pdd-ev .pdd-evd.returned { background:var(--mz-neutral); } .pdd-ev .pdd-evd.reversed { background:var(--amber); }
+  .pdd-ev .pdd-evm { flex:1; min-width:0; line-height:1.4; }
+  .pdd-ev .pdd-ref { color:var(--accent) !important; font-weight:700; }
+  .pdd-ev .pdd-ref:hover { text-decoration:underline; }
+  .pdd-ev .pdd-amt { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pdd-ev .pdd-meta { font-size:.72rem; color:var(--muted); margin-top:1px; overflow-wrap:anywhere; }
   .pill.d-Receipt { background:#eef0ff; color:#3730a3; } .pill.d-Payment { background:var(--mz-neutral-soft); color:var(--mz-neutral); }
   .pill.e-cleared { background:var(--good-soft); color:var(--good); } .pill.e-bounced { background:var(--bad-soft); color:var(--bad); }
   .pill.e-returned { background:var(--mz-neutral-soft); color:var(--mz-neutral); } .pill.e-reversed { background:var(--amber-soft); color:var(--amber); }
@@ -123,11 +124,11 @@
         @foreach ($tiles as $t)
           <a href="{{ $t['href'] }}" class="pdd-tile {{ $t['key'] }} {{ $t['value'] ? '' : 'zero' }}">
             <span class="pdd-ic"><i class="mdi {{ $t['icon'] }}"></i></span>
-            <span class="t">
-              <span class="l">{{ $t['label'] }}</span>
-              <span class="v"><b>{{ $t['value'] }}</b>@if ($t['amount'] !== null)<small>{{ $m($t['amount']) }}</small>@endif</span>
-              <span class="s d-block">
-                @if ($t['split'])<span class="r">{{ $t['split'][0] }} {{ $t['split'][0] == 1 ? 'receipt' : 'receipts' }}</span> · <span class="p">{{ $t['split'][1] }} {{ $t['split'][1] == 1 ? 'payment' : 'payments' }}</span>@endif
+            <span class="pdd-tx">
+              <span class="pdd-lb">{{ $t['label'] }}</span>
+              <span class="pdd-vl"><b>{{ $t['value'] }}</b>@if ($t['amount'] !== null)<small>{{ $m($t['amount']) }}</small>@endif</span>
+              <span class="pdd-sb">
+                @if ($t['split'])<span class="pdd-r">{{ $t['split'][0] }} {{ $t['split'][0] == 1 ? 'receipt' : 'receipts' }}</span> · <span class="pdd-p">{{ $t['split'][1] }} {{ $t['split'][1] == 1 ? 'payment' : 'payments' }}</span>@endif
                 @if ($t['split'] && $t['note']) · @endif{{ $t['note'] }}
               </span>
             </span>
@@ -149,10 +150,10 @@
                 @php $maxTotal = $bankExposure->map(fn ($b) => $b['pending'] + $b['bounced'])->max() ?: 1; @endphp
                 @foreach ($bankExposure as $bankId => $amounts)
                   <div class="pdd-bank">
-                    <div class="h"><span>{{ $bankNames[$bankId] ?? ('Bank #' . $bankId) }}</span><span>{{ $m($amounts['pending'] + $amounts['bounced']) }}</span></div>
+                    <div class="pdd-bh"><span>{{ $bankNames[$bankId] ?? ('Bank #' . $bankId) }}</span><span>{{ $m($amounts['pending'] + $amounts['bounced']) }}</span></div>
                     <div class="pdd-track" title="Pending {{ $m($amounts['pending']) }} · Bounced {{ $m($amounts['bounced']) }}">
-                      <div class="pe" style="width: {{ ($amounts['pending'] / $maxTotal) * 100 }}%"></div>
-                      <div class="bo" style="width: {{ ($amounts['bounced'] / $maxTotal) * 100 }}%"></div>
+                      <div class="pdd-pe" style="width: {{ ($amounts['pending'] / $maxTotal) * 100 }}%"></div>
+                      <div class="pdd-bo" style="width: {{ ($amounts['bounced'] / $maxTotal) * 100 }}%"></div>
                     </div>
                   </div>
                 @endforeach
@@ -164,8 +165,8 @@
             <div class="mz-card-h"><h3>Receipts vs payments</h3><small>live portfolio</small></div>
             <div class="pdd-body">
               <div class="pdd-split">
-                <div class="rc" style="width: {{ $rPct }}%">{{ $rPct >= 12 ? round($rPct) . '%' : '' }}</div>
-                <div class="py" style="width: {{ $pPct }}%">{{ $pPct >= 12 ? round($pPct) . '%' : '' }}</div>
+                <div class="pdd-rc" style="width: {{ $rPct }}%">{{ $rPct >= 12 ? round($rPct) . '%' : '' }}</div>
+                <div class="pdd-py" style="width: {{ $pPct }}%">{{ $pPct >= 12 ? round($pPct) . '%' : '' }}</div>
               </div>
               <div class="pdd-split-l">
                 <span><span class="pdd-dot" style="background:var(--pdd-rc)"></span>Receipts <b>{{ $m($portfolio['receipt'] ?? 0) }}</b></span>
@@ -182,13 +183,13 @@
           @else
             @foreach ($recentEvents as $ev)
               <div class="pdd-ev">
-                <span class="dot {{ $ev['event_type'] }}"></span>
-                <div class="main">
-                  <a class="ref" href="{{ route('pdc.index', ['doc_search' => $ev['reference_no']]) }}">{{ $ev['reference_no'] }}</a>
+                <span class="pdd-evd {{ $ev['event_type'] }}"></span>
+                <div class="pdd-evm">
+                  <a class="pdd-ref" href="{{ route('pdc.index', ['doc_search' => $ev['reference_no']]) }}">{{ $ev['reference_no'] }}</a>
                   <span class="pill d-{{ $ev['direction'] }}">{{ $ev['direction'] }}</span>
                   <span class="pill e-{{ $ev['event_type'] }}">{{ ucfirst($ev['event_type']) }}</span>
-                  @if ($ev['amount'])<span class="amt">{{ $m($ev['amount']) }}</span>@endif
-                  <div class="meta">
+                  @if ($ev['amount'])<span class="pdd-amt">{{ $m($ev['amount']) }}</span>@endif
+                  <div class="pdd-meta">
                     {{ $ev['event_date'] }}@if ($ev['by']) · by {{ $ev['by'] }}@endif @if ($ev['reason']) · {{ $ev['reason'] }}@endif
                   </div>
                 </div>
