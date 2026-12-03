@@ -138364,14 +138364,18 @@ private function cashFlow_build(int $storeId, string $from, string $to, $want = 
         // (2026-12-02) fund flow: almost every entry touches working capital, so picking "the entries that touch the funds"
         // first saved nothing and cost a second pass over the ledger. One pass over the period instead, read as a stream in
         // journal order (one journal in memory at a time); lines without a journal group come one per account and day.
-        $q = $inPeriod($base())
-            ->groupBy('group_no', 'account_id')->groupByRaw("(CASE WHEN group_no IS NULL THEN $d END)")
-            ->selectRaw("group_no, account_id, COALESCE(SUM(dr), 0) AS dr, COALESCE(SUM(cr), 0) AS cr, MAX(COALESCE(is_reversed, 0)) AS rv, MAX(COALESCE(is_reversal_entry, 0)) AS re, MIN($d) AS jd")
-            ->orderBy('group_no');
-        $lines = (function () use ($q) {
+        // (2026-12-03) grouped and ordered by (group_no, account_id) only, so MySQL can read the ledger in index order
+        // (idx_at_ff_cover: store_id, deleted_at, group_no, account_id, date, dr, cr, is_reversed, is_reversal_entry)
+        // without a temporary table; a year of a big company took ~4 s that way. Lines without a group: a small query of their own.
+        $sel = "COALESCE(SUM(dr), 0) AS dr, COALESCE(SUM(cr), 0) AS cr, MAX(COALESCE(is_reversed, 0)) AS rv, MAX(COALESCE(is_reversal_entry, 0)) AS re, MIN($d) AS jd";
+        $qNone = $inPeriod($base())->whereNull('group_no')->groupBy('account_id')->groupByRaw($d)->selectRaw("account_id, $sel");
+        $q = $inPeriod($base())->whereNotNull('group_no')
+            ->groupBy('group_no', 'account_id')->selectRaw("group_no, account_id, $sel")
+            ->orderBy('group_no')->orderBy('account_id');
+        $lines = (function () use ($q, $qNone) {
+            foreach ($qNone->get() as $r) { $r->group_no = null; yield null => collect([$r]); }
             $g = null; $buf = [];
             foreach ($q->cursor() as $r) {
-                if ($r->group_no === null) { yield null => collect([$r]); continue; }
                 if ($buf && (string) $r->group_no !== (string) $g) { yield $g => collect($buf); $buf = []; }
                 $g = $r->group_no; $buf[] = $r;
             }
