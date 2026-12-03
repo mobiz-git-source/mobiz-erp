@@ -19,6 +19,7 @@
   $n = fn ($v) => rtrim(rtrim(number_format((float) $v, 3, '.', ','), '0'), '.');
 @endphp
 <style>
+  .mz-alert.warn { background:var(--amber-soft, #fff7e6); border-color:#f3dfb5; color:#92400e; }
   .mr-grid { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:12px; padding:14px 16px; }
   @media (max-width: 1100px) { .mr-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
   .mr-grid label, .mr-ol label.h { display:block; font-size:.66rem; font-weight:800; color:var(--muted, #6b7280); text-transform:uppercase; letter-spacing:.05em; margin-bottom:4px; }
@@ -85,6 +86,19 @@
         @endif
         @if (session('error'))
           <div class="mz-alert err" style="margin:14px 16px 0">{{ session('error') }}</div>
+        @endif
+        @if (!empty($goneOrders))
+          {{-- (2026-12-03) why an edited draft shows no materials --}}
+          <div class="mz-alert warn" style="margin:14px 16px 0">
+            <b><i class="mdi mdi-alert-outline"></i>
+              @if (count($goneOrders) === 1)
+                Production order {{ $goneOrders[0]['no'] }} is {{ $goneOrders[0]['why'] }},
+              @else
+                Production orders @foreach ($goneOrders as $g){{ $g['no'] }} ({{ $g['why'] }}){{ $loop->last ? '' : ', ' }}@endforeach are no longer open,
+              @endif
+              so {{ count($goneOrders) === 1 ? 'its' : 'their' }} raw materials are not shown and this draft cannot be saved for {{ count($goneOrders) === 1 ? 'it' : 'them' }}.</b>
+            <div style="margin-top:3px">Choose an open production order below, or delete this draft from the material request list. To use it again, reopen the production order first.</div>
+          </div>
         @endif
         {{-- (2026-11-29) the quantity check (System setup) is a Mobiz admin setting: not explained to users here --}}
 

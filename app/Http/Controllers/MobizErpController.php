@@ -53794,7 +53794,25 @@ public function materialRequest_draftIndex(Request $request)
                 return redirect()->route('material-request.view', $mr->id)->with('error', 'Only a draft can be edited (this one is ' . $mr->status . ').');
             }
             $lines = $mr->details->map(fn ($d) => ['product_id' => (int) $d->product_id, 'unit_id' => (int) $d->unit_id, 'qty' => (float) $d->requested_quantity])->values()->all();
-            return view('material-request.form', $this->materialRequest_formData() + ['mr' => $mr, 'lines' => $lines, 'preOrders' => $this->materialRequest_ordersOf($mr)]);
+            $data = $this->materialRequest_formData();
+            $pre = $this->materialRequest_ordersOf($mr);
+            // (2026-12-03) an order of this draft that is no longer open (closed, fully produced or deleted) is not in the
+            // picker, so its materials do not show: say which one and why, instead of an empty page
+            $openIds = $data['orders']->pluck('id')->map(fn ($v) => (int) $v)->all();
+            $goneIds = array_values(array_diff($pre, $openIds));
+            $gone = [];
+            if ($goneIds) {
+                foreach (DB::table('production_order_master')->whereIn('id', $goneIds)->get(['id', 'invoice_no', 'close_status', 'quantity', 'produced_qty', 'deleted_at']) as $o) {
+                    $why = $o->deleted_at ? 'deleted'
+                        : ((int) $o->close_status ? 'closed'
+                        : ((float) $o->quantity > 0 && (float) $o->produced_qty >= (float) $o->quantity ? 'fully produced' : 'no longer open'));
+                    $gone[] = ['no' => $o->invoice_no ?: ('#' . $o->id), 'why' => $why];
+                }
+                foreach (array_diff($goneIds, DB::table('production_order_master')->whereIn('id', $goneIds)->pluck('id')->map(fn ($v) => (int) $v)->all()) as $missing) {
+                    $gone[] = ['no' => '#' . $missing, 'why' => 'deleted'];
+                }
+            }
+            return view('material-request.form', $data + ['mr' => $mr, 'lines' => $lines, 'preOrders' => array_values(array_intersect($pre, $openIds)), 'goneOrders' => $gone]);
         } catch (\Exception $e) {
             return redirect()->back()->with('error', 'Error: ' . $e->getMessage());
         }
