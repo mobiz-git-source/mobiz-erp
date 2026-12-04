@@ -521,6 +521,7 @@
         </div>
     </div>
 </div>
+    <p class="text-muted small mb-2">After linking, press <b>Update</b> to save the supplier: the link is kept only when the supplier is saved. A linked supplier and customer can then be offset in <a href="{{ route('party-offset.create') }}">Party Offset</a>.</p>
     
     <!-- Hidden input for linked customer ID -->
     <div id="linkedCustomerIds">
@@ -553,6 +554,12 @@
 @endsection
 
 @section('script')
+<script>
+  // (2026-12-04) supplier/{id}/edit#customer-list (from Party Offset or the supplier list): open the Link To Customer tab
+  document.addEventListener('DOMContentLoaded', function () {
+    if (location.hash === '#customer-list' && window.jQuery) { jQuery('#customer-list-tab').tab('show'); var t = document.getElementById('customer-list-tab'); if (t) t.scrollIntoView({ block: 'center' }); }
+  });
+</script>
 <script src="{{url('front-end/assets/js/jquery-3.3.1.js')}}"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@4.6.0/dist/js/bootstrap.bundle.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/intl-tel-input/17.0.8/css/intlTelInput.css" />

@@ -10522,8 +10522,10 @@ $currencyDecimals = $this->currencyDecimals();
             ->get();
 
         $branches = Branch::where('store_id', Auth::user()->store_id)->get();
+        // (2026-12-04) for "Link a customer to a supplier" on the page
+        $suppliers = Supplier::Store()->whereNull('deleted_at')->orderBy('name')->get(['id', 'name']);
 
-        return view('party-offset.create', compact('links', 'branches'));
+        return view('party-offset.create', compact('links', 'branches', 'suppliers'));
     }
 
     public function partyOffset_invoicesForLink($supplierCustomerId)
@@ -141946,8 +141948,9 @@ public function supplierMaster_invoice_no(){
 public function supplierMaster_index()
 {
     try {
-        $customer = Supplier::with('route', 'province', 'priceGroup', 'payble', 'receivable', 'country', 'salesman')->Store()
-        ->whereNull('deleted_at')->get();
+        // (2026-12-04) + the linked customer (party offset), shown on the list
+        $customer = Supplier::with('province', 'payble', 'country', 'linkedCustomers:id,name')->Store()
+        ->whereNull('deleted_at')->orderBy('name')->get();
         
         // Get store settings
         $storeId = Auth::user()->store_id;

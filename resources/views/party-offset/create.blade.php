@@ -4,10 +4,16 @@
 @include('partials.mz-style')
 @include('partials.mz-skin')
 
+<style>
+  .po-link { margin-top:8px; padding:8px 10px; border:1px dashed #c7d2fe; border-radius:10px; background:#f8f9ff; font-size:.78rem; color:#475569; }
+  .po-link-row { display:flex; gap:6px; align-items:center; margin:5px 0 3px; }
+  .po-link-row select { flex:1; min-width:0; }
+  .po-link small { color:#64748b; }
+</style>
 <div class="main-panel mz-panel">
   <div class="content-wrapper">
     <div class="mz mz-skin">
-      <div class="mz-hero"><div><h1>New Party Offset</h1></div><div class="mz-right"></div></div>
+      <div class="mz-hero"><div><h1>New Party Offset</h1></div><div class="mz-right"><a class="mz-hb" href="{{ route('supplier.index') }}"><i class="mdi mdi-truck-outline"></i> Suppliers</a></div></div>
       <div class="mz-card">
         <div class="skin-body">
                     
@@ -45,6 +51,19 @@
                                             </option>
                                         @endforeach
                                     </select>
+                                    {{-- (2026-12-04) a supplier and customer that are not linked yet: link them on the supplier --}}
+                                    <div class="po-link">
+                                        <span>{{ $links->isEmpty() ? 'No supplier is linked to a customer yet.' : 'Not in the list?' }} Link a customer to a supplier:</span>
+                                        <div class="po-link-row">
+                                            <select id="poSupplier" class="form-control form-control-sm">
+                                                <option value="">Choose the supplier…</option>
+                                                @foreach($suppliers as $sup)<option value="{{ $sup->id }}">{{ $sup->name }}</option>@endforeach
+                                            </select>
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="poLinkBtn" disabled><i class="mdi mdi-link-variant"></i> Link customer</button>
+                                            <button type="button" class="btn btn-sm btn-light" onclick="location.reload()" title="After linking and saving the supplier, reload this list"><i class="mdi mdi-refresh"></i></button>
+                                        </div>
+                                        <small>Opens the supplier in a new tab on <b>Link To Customer</b>: choose the customer, <b>Link Customer</b>, then <b>Update</b>. Come back and reload.</small>
+                                    </div>
                                 </div>
                             </div>
                             <div class="col-md-3">
@@ -152,6 +171,14 @@ function formatCurrency(value) {
     if (isNaN(value) || value === null) return '0.' + '0'.repeat(currencyDecimals);
     return value.toFixed(currencyDecimals);
 }
+(function () {
+  var sel = document.getElementById('poSupplier'), btn = document.getElementById('poLinkBtn');
+  if (!sel || !btn) return;
+  sel.addEventListener('change', function () { btn.disabled = !sel.value; });
+  btn.addEventListener('click', function () {
+    if (sel.value) window.open(@json(url('supplier')) + '/' + sel.value + '/edit#customer-list', '_blank');
+  });
+})();
 document.getElementById('supplier_customer_id').addEventListener('change', function () {
     var linkId = this.value;
     var apBody = document.getElementById('ap-invoice-body');
