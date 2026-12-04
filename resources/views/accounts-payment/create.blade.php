@@ -766,11 +766,8 @@ document.getElementById('accountspayment').addEventListener('submit', function (
                     // "clicked before the button's own data was ready"
                     // pattern that caused the id=undefined bug fixed
                     // earlier.
-                    if (Object.keys(window.oldAllocations || {}).length > 0) {
-                        setTimeout(function () {
-                            $('.allocation-btn').trigger('click');
-                        }, 150);
-                    }
+                    // (2026-12-04) no extra click: choosing the party (the change just above) now loads its
+                    // documents itself, and that load restores window.oldAllocations
                 }
                 // FIX: removed a redundant, nested second $.ajax call here
                 // that only fired when type === 'Employee' -- it hit the
@@ -843,6 +840,9 @@ $(document).on('change', '.gl_id', function() {
     allocationBtn.html(`
         <button type="button" class="btn btn-primary allocation-btn" data-id="${selectedId}" data-type="${selectedType}">Allocation</button>
     `);
+    // (2026-12-04) choosing the supplier / customer / employee loads its open documents straight away (it waited
+    // for a click on Allocation; the button stays, to load them again)
+    if (selectedId) allocationBtn.find('button.allocation-btn').trigger('click');
     }
     else{
           $('.allocation-btn').empty();
@@ -899,10 +899,14 @@ if (type === 'Supplier') {
 } else if (type === 'Employee') {
     url = '{{ url("/get-employee-invoices") }}/';
 }
+        // (2026-12-04) only the latest load may fill the table (choosing another party quickly, or a restore, must
+        // not leave the rows of two loads one after the other)
+        const allocSeq = (window._allocSeq = (window._allocSeq || 0) + 1);
         $.ajax({
             url: url + id,
             type: 'GET',
             success: function (data) {
+              if (allocSeq !== window._allocSeq) return;
               console.log(data); 
 
                 // NEW: total outstanding across EVERY invoice just loaded,
