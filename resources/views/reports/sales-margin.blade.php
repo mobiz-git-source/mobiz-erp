@@ -99,7 +99,9 @@
                         <label>Report Type</label>
                         <select name="report_type" class="form-control" id="reportType">
                             <option value="detail" {{ request('report_type', 'detail') == 'detail' ? 'selected' : '' }}>Detail</option>
-                            <option value="summary" {{ request('report_type') == 'summary' ? 'selected' : '' }}>Summary</option>
+                            <option value="summary" {{ request('report_type') == 'summary' ? 'selected' : '' }}>Summary by product</option>
+                            <option value="customer" {{ request('report_type') == 'customer' ? 'selected' : '' }}>Summary by customer</option>
+                            <option value="salesman" {{ request('report_type') == 'salesman' ? 'selected' : '' }}>Summary by sales executive</option>
                         </select>
                     </div>
 
@@ -222,31 +224,39 @@
             <div class="table-responsive">
                 <table id="salesMarginTable" class="table table-bordered table-hover" style="font-size:13px">
                   <thead class="thead-dark">
+    @php
+        // (2026-12-04) by customer / by sales executive: one row per customer / salesman, no unit or quantity
+        $rt = in_array(request('report_type'), ['summary', 'customer', 'salesman'], true) ? request('report_type') : 'detail';
+        $byParty = in_array($rt, ['customer', 'salesman'], true);
+    @endphp
     <tr>
-        @if(request('report_type', 'detail') == 'detail')
+        @if($rt == 'detail')
             <th>Date</th>
             <th>Invoice No</th>
         @endif
-        <th>Product</th>
-        <th class="">Unit</th>
+        <th>{{ ['customer' => 'Customer', 'salesman' => 'Sales executive'][$rt] ?? 'Product' }}</th>
+        @unless($byParty)<th class="">Unit</th><th class="text-right">Qty</th>@endunless
         <th class="text-right">Revenue</th>
         <th class="text-right">COGS</th>
         <th class="text-right">Margin</th>
         <th class="text-right">Margin %</th>
-        <th class="text-right" title="COGS ÷ Quantity Sold — per-unit weighted average cost">Wtd Avg COGS/Unit</th>
-        <th class="text-right" title="Wtd Avg COGS/Unit × Qty — total recalculated COGS">Wtd Avg COGS</th>
-        <th title="Production or purchase reference used for Wtd Avg COGS">Cost Reference</th>
+        @unless($byParty)<th class="text-right" title="Recalculated cost per unit: the production or purchase cost in effect on each sale's date; in a summary, weighted by the quantity of each sale">Wtd Avg COGS/Unit</th>@endunless
+        <th class="text-right" title="Recalculated COGS: each line's quantity × the cost in effect on its sale date, added up">Wtd Avg COGS</th>
+        <th title="Posted COGS source, and what the recalculation used">Cost Reference</th>
     </tr>
 </thead>
 <tbody>
     @forelse($salesMargins as $margin)
     <tr class="{{ $margin->margin < 0 ? 'table-danger' : '' }}">
-        @if(request('report_type', 'detail') == 'detail')
+        @if($rt == 'detail')
             <td>{{ \Carbon\Carbon::parse($margin->in_date)->format('d-M-Y') }}</td>
             <td>{{ $margin->invoice_no }}</td>
         @endif
         <td>{{ $margin->product_name }}</td>
+        @unless($byParty)
          <td class="">{{ $margin->unit ?? 'N/A' }}</td>
+         <td class="text-right">{{ rtrim(rtrim(number_format((float) ($margin->quantity ?? 0), 3), '0'), '.') }}</td>
+        @endunless
         <td class="text-right">{{ number_format($margin->sales_revenue, $currencyDecimals ?? 2) }}</td>
         <td class="text-right">{{ number_format($margin->cogs, $currencyDecimals ?? 2) }}</td>
         <td class="text-right {{ $margin->margin < 0 ? 'text-danger font-weight-bold' : '' }}">
@@ -255,9 +265,11 @@
         <td class="text-right {{ ($margin->margin_pct !== null && $margin->margin_pct < 0) ? 'text-danger font-weight-bold' : '' }}">
             {{ $margin->margin_pct !== null ? $margin->margin_pct . '%' : 'N/A' }}
         </td>
+        @unless($byParty)
         <td class="text-right">
             {{ $margin->weighted_avg_cogs !== null ? number_format($margin->weighted_avg_cogs, 4) : 'N/A' }}
         </td>
+        @endunless
         <td class="text-right">
             {{ $margin->weighted_avg_cogs_total !== null ? number_format($margin->weighted_avg_cogs_total, $currencyDecimals ?? 2) : 'N/A' }}
         </td>
@@ -265,7 +277,7 @@
     </tr>
     @empty
     <tr>
-        <td colspan="{{ request('report_type', 'detail') == 'detail' ? 10 : 8 }}" class="text-center text-muted">No data found for the selected filters.</td>
+        <td colspan="{{ $rt == 'detail' ? 12 : ($byParty ? 7 : 10) }}" class="text-center text-muted">No data found for the selected filters.</td>
     </tr>
     @endforelse
 </tbody>

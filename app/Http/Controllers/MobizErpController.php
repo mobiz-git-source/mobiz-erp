@@ -96221,7 +96221,9 @@ public function production_qcPrint($id)
                 ['path' => $request->url(), 'query' => $request->query()]
             );
             unset($allRows);
-            $salesMargins = $service->attachWeightedAvgCogs(collect($paginator->items()), Auth::user()->store_id);
+            $salesMargins = $service->finishRows(collect($paginator->items()), (int) Auth::user()->store_id, (string) $request->get('report_type', 'detail'),
+                $request->from_date, $request->to_date, $request->search, $request->customer_id ? (int) $request->customer_id : null,
+                $groupCustomerIds, $request->sales_executive_id ? (int) $request->sales_executive_id : null);
         }
 
         $currencyDecimals = $this->production_currencyDecimals();
