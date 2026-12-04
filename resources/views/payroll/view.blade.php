@@ -88,13 +88,10 @@
 <div class="main-panel mz-panel">
   <div class="content-wrapper">
     <div class="mz mz-skin">
-      <div class="mz-hero"><div><h1>Employee Details</h1></div><div class="mz-right"></div></div>
+      <div class="mz-hero"><div><h1>Employee Details</h1></div><div class="mz-right">@include('partials.back-link', ['url' => route('payroll.index')])</div></div>
       <div class="mz-card">
         <div class="skin-body view-wrap">
 
-                    <a href="{{ route('payroll.index') }}" class="back-fab" title="Back to Payroll List">
-                        <i class="mdi mdi-arrow-left"></i>
-                    </a>
 
                     
 
