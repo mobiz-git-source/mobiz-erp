@@ -99208,6 +99208,8 @@ private function tradeSum_filters(Request $r, string $kind): array
         'product_id' => $int('product_id'), 'product_type' => $int('product_type'),
         'party_id' => $int('party_id') ?? $int($kind === 'purchase' ? 'supplier_id' : 'customer_id'),
         'user_id' => $kind === 'sales' ? $int('user_id') : null, 'group_id' => $kind === 'sales' ? $int('group_id') : null,
+        // (2026-12-04) sales only: customers with no salesman on the sale date (the "No sales executive" row)
+        'no_route' => $kind === 'sales' && (string) $r->input('user_id') === 'none',
         'category_id' => $int('category_id'), 'subcategory_id' => $int('subcategory_id'),
     ];
 }
@@ -99221,7 +99223,7 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
     $sid = (int) Auth::user()->store_id;
     $h = $c['head'];
     $needProduct = $withProduct || $f['category_id'] || $f['subcategory_id'];
-    $needParty = $withParty || $f['user_id'];
+    $needParty = $withParty || $f['user_id'] || !empty($f['no_route']);
     $q = DB::table($h)
         ->where("$h.store_id", $sid)
         ->where("$h.status", $c['status'][0], $c['status'][1])
@@ -99233,6 +99235,12 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
     }
     if ($needParty) $q->leftJoin($c['party'], $c['party'] . '.id', '=', "$h." . $c['partyCol']);
     if ($f['user_id']) $this->vanSaleReport_whereSalesmanHeldRoute($q, $f['user_id']);
+    if (!empty($f['no_route'])) {
+        $q->whereNotExists(function ($sub) use ($h) {
+            $sub->select(DB::raw(1))->from('route_assign')->whereColumn('route_assign.route_id', 'customers.route_id')
+                ->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('route_assign', "$h.in_date"));
+        });
+    }
     if ($withLines || $needProduct || $f['product_id'] || $f['product_type']) {
         $q->join($c['line'] . ' as d', 'd.' . $c['fk'], '=', "$h.id")->whereNull('d.deleted_at');
         if ($needProduct) $q->leftJoin('products as p', 'p.id', '=', 'd.item_id');
@@ -99431,7 +99439,10 @@ private function tradeSum_data(Request $request, string $kind)
                 unset($x);
             } elseif ($f['view'] === 'salesman') {
                 $names = $ids ? DB::table('users')->whereIn('id', $ids)->pluck('name', 'id') : collect();
-                foreach ($rows as &$x) $x['label'] = $x['id'] === 0 ? 'No sales executive (customer without a route)' : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : 'User ' . $x['id']);
+                foreach ($rows as &$x) {
+                    $x['label'] = $x['id'] === 0 ? 'No sales executive (customer without a route)' : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : 'User ' . $x['id']);
+                    $x['drill'] = $x['id'] === 0 ? 'none' : (string) $x['id'];   // (2026-12-04) click: this salesman's customers
+                }
                 unset($x);
             } else {
                 $names = $ids ? DB::table('category')->whereIn('id', $ids)->pluck('name', 'id') : collect();
