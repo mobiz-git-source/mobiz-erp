@@ -6,7 +6,7 @@
 @php
   $isSales = $c['kind'] === 'sales';
   $P = $c['partyLabel'];
-  $views = ['product' => 'By product', 'party' => 'By ' . strtolower($P), 'category' => 'By category', 'detail' => 'Document lines'];
+  $views = ['product' => 'By product', 'party' => 'By ' . strtolower($P)] + ($isSales ? ['salesman' => 'By sales executive'] : []) + ['category' => 'By category', 'detail' => 'Document lines'];
   $base = array_filter([
       'from_date' => $f['from'], 'to_date' => $f['to'], 'view' => $f['view'], 'product_id' => $f['product_id'], 'product_type' => $f['product_type'],
       'party_id' => $f['party_id'], 'user_id' => $f['user_id'], 'group_id' => $f['group_id'], 'category_id' => $f['category_id'], 'subcategory_id' => $f['subcategory_id'],
@@ -224,7 +224,7 @@
       h += '</tbody><tfoot><tr><td class="l" colspan="5">Total</td>' + tot.map((v, i) => '<td>' + (i === 3 ? qf.format(v) : nf.format(v)) + '</td>').join('') + '</tr></tfoot>';
     } else {
       const B = data.buckets, cols = showCols && B.length > 1;
-      const name = { product: 'Product', party: PARTY, category: 'Category' }[data.view];
+      const name = { product: 'Product', party: PARTY, salesman: 'Sales executive', category: 'Category' }[data.view];
       const grand = rows.reduce((s, r) => s + r.t[measure], 0);
       const max = rows.reduce((m, r) => Math.max(m, Math.abs(r.t[measure])), 0) || 1;
       h = '<thead><tr><th class="l st" data-s="label">' + name + arrow('label') + '</th>' + (data.view === 'product' ? '<th class="l">Unit</th>' : '')

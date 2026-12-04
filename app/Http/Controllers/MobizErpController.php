@@ -99199,7 +99199,8 @@ private function tradeSum_filters(Request $r, string $kind): array
     $to = $date($r->input('to_date'), date('Y-m-d'));
     if ($to < $from) [$from, $to] = [$to, $from];
     $view = (string) $r->input('view', ['product-wise' => 'product', 'customer-wise' => 'party', 'product-wise-detail' => 'detail'][(string) $r->input('filter_type')] ?? 'product');
-    if (!in_array($view, ['product', 'party', 'category', 'detail'], true)) $view = 'product';
+    // (2026-12-04) sales: also by sales executive
+    if (!in_array($view, $kind === 'sales' ? ['product', 'party', 'salesman', 'category', 'detail'] : ['product', 'party', 'category', 'detail'], true)) $view = 'product';
     $split = (string) $r->input('split', ['monthly' => 'month', 'quarterly' => 'quarter', 'half-yearly' => 'half', 'yearly' => 'year', 'weekly' => 'week'][(string) $r->input('split_type')] ?? 'month');
     $int = fn ($k) => (int) $r->input($k) > 0 ? (int) $r->input($k) : null;
     return [
@@ -99328,6 +99329,13 @@ private function tradeSum_data(Request $request, string $kind)
                 $q->groupBy('d.item_id', 'd.unit')->selectRaw('d.item_id AS k1, d.unit AS k2');
             } elseif ($f['view'] === 'party') {
                 $q->groupBy($pc)->selectRaw("$pc AS k1, NULL AS k2");
+            } elseif ($f['view'] === 'salesman') {
+                // (2026-12-04) each sale goes to whoever held the customer's route on the sale date (as the salesman
+                // filter and the dashboard); a customer without a route then: "No sales executive"
+                $q = $this->tradeSum_base($c, $f, true, false);
+                $q->leftJoin('route_assign as ra', function ($j) use ($h) {
+                    $j->on('ra.route_id', '=', 'customers.route_id')->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('ra', "$h.in_date"));
+                })->groupByRaw('COALESCE(ra.user_id, 0)')->selectRaw('COALESCE(ra.user_id, 0) AS k1, NULL AS k2');
             } else {
                 $q->groupBy('p.category_id')->selectRaw('COALESCE(p.category_id, 0) AS k1, NULL AS k2');
             }
@@ -99346,6 +99354,14 @@ private function tradeSum_data(Request $request, string $kind)
             }
             $byKey[$k]['c'][$bi] = $vals;
             foreach ($vals as $vi => $v) $byKey[$k]['t'][$vi] += $v;
+        }
+        if ($f['view'] === 'salesman') {
+            // (2026-12-04) the period totals from the lines themselves: a route shared by two salesmen on the same day
+            // gives its sales to both rows, but must not count twice in the totals and the graph
+            $bm = array_fill(0, $nb, [0, 0, 0, 0]);
+            foreach ($this->tradeSum_base($c, $f)->groupByRaw($case)->selectRaw("$case AS b, $measures")->get() as $x) {
+                $bm[(int) $x->b] = [$r($x->amount), $r($x->taxable), $r($x->vat), (float) $x->qty];
+            }
         }
 
         // documents and customers / suppliers per period (+ the whole period: ROLLUP). Without a line filter from the
@@ -99412,6 +99428,10 @@ private function tradeSum_data(Request $request, string $kind)
                     $x['label'] = isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : '(unknown)';
                     $x['sub'] = (string) ($sm[$x['id']] ?? '');
                 }
+                unset($x);
+            } elseif ($f['view'] === 'salesman') {
+                $names = $ids ? DB::table('users')->whereIn('id', $ids)->pluck('name', 'id') : collect();
+                foreach ($rows as &$x) $x['label'] = $x['id'] === 0 ? 'No sales executive (customer without a route)' : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : 'User ' . $x['id']);
                 unset($x);
             } else {
                 $names = $ids ? DB::table('category')->whereIn('id', $ids)->pluck('name', 'id') : collect();
