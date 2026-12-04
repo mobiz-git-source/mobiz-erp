@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * (2026-12-04) Minimum app version. With MOBILE_MIN_APP_VERSION set (e.g. 3.4.155), an app call whose app-version
- * header (or app_version field) is older gets HTTP 426 and "Please update the Mobiz app ..." - login included, so an
+ * header (or app_version field) is older gets success false, update_required true and "Please update the app ..." (HTTP 200) - login included, so an
  * old build is stopped at the door instead of failing screen by screen.
  *
  * MOBILE_MIN_APP_VERSION     empty = off (default)
@@ -36,13 +36,20 @@ class MobileMinVersion
         }
 
         $this->logOnce($request, $path, 'app ' . ($sent !== '' ? $sent : '(no version)') . ' is below ' . $min . ': refused', $sent);
+        // (2026-12-04) HTTP 200 (was 426): the old builds show a server message only on 200 + success false (as the
+        // sale-mismatch answer does); any other status shows a generic error. Both shapes the app reads are filled:
+        // success / messages (most calls) and status / message (login). data is an object, not a list (see
+        // GoodsOutApiController: the app reads data['...'] first).
+        $msg = 'This version of the Mobiz app is no longer supported. Please update the app to version ' . $min . ' or later.';
         return response()->json([
             'data' => new \stdClass(),
             'success' => false,
+            'status' => 'error',
+            'message' => $msg,
+            'messages' => [$msg],
             'update_required' => true,
             'min_version' => $min,
-            'messages' => ['This version of the Mobiz app is no longer supported. Please update the app to version ' . $min . ' or later.'],
-        ], 426);
+        ]);
     }
 
     private function logOnce(Request $request, string $path, string $what, string $sent): void
