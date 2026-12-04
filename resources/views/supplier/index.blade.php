@@ -9,8 +9,12 @@
     $linked = $customer->filter(fn ($x) => $x->linkedCustomers->isNotEmpty())->count();
 @endphp
 <style>
-  .sp-kpis { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin-bottom:10px; }
-  @media (max-width: 700px) { .sp-kpis { grid-template-columns:minmax(0, 1fr); } }
+  .sp-kpis { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:10px; }
+  @media (max-width: 900px) { .sp-kpis { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  .sp-f { text-align:left; cursor:pointer; font:inherit; color:inherit; transition:border-color .12s, box-shadow .12s; }
+  .sp-f:hover { border-color:#c7d2fe; }
+  .sp-f.on { border-color:var(--accent); box-shadow:0 0 0 2px rgba(79,70,229,.15); background:#f7f7ff; }
+  .sp-f.on b { color:#3730a3; }
   .sp-card { padding:4px 0 8px; }
   .sp-tbl td { vertical-align:top; }
   .sp-tbl .nm { font-weight:700; color:#111827; }
@@ -40,10 +44,12 @@
       @if(session('error'))<div class="mz-alert err">{{ session('error') }}</div>@endif
       @if(session('success'))<div class="mz-alert ok">{{ session('success') }}</div>@endif
 
+      {{-- (2026-12-04) the cards filter the list (click again, or All suppliers, to show all) --}}
       <div class="sp-kpis">
-        <div class="mz-kpi"><span>Suppliers</span><b>{{ $customer->count() }}</b></div>
-        <div class="mz-kpi"><span>Linked to a customer</span><b>{{ $linked }}</b><small>can be offset in Party Offset</small></div>
-        <div class="mz-kpi"><span>With a credit limit</span><b>{{ $customer->filter(fn ($x) => (float) $x->credit_limit > 0)->count() }}</b></div>
+        <button type="button" class="mz-kpi sp-f on" data-f="all"><span>All suppliers</span><b>{{ $customer->count() }}</b><small>show every supplier</small></button>
+        <button type="button" class="mz-kpi sp-f" data-f="linked"><span>Linked to a customer</span><b>{{ $linked }}</b><small>can be offset in Party Offset</small></button>
+        <button type="button" class="mz-kpi sp-f" data-f="unlinked"><span>Not linked</span><b>{{ $customer->count() - $linked }}</b><small>no customer account linked</small></button>
+        <button type="button" class="mz-kpi sp-f" data-f="credit"><span>With a credit limit</span><b>{{ $customer->filter(fn ($x) => (float) $x->credit_limit > 0)->count() }}</b><small>&nbsp;</small></button>
       </div>
 
       <div class="mz-card sp-card">
@@ -65,7 +71,7 @@
             <tbody>
               @foreach($customer as $key => $sup)
                 @php $lc = $sup->linkedCustomers->first(); @endphp
-                <tr id="{{ $sup->id }}">
+                <tr id="{{ $sup->id }}" data-linked="{{ $lc ? 1 : 0 }}" data-credit="{{ (float) $sup->credit_limit > 0 ? 1 : 0 }}">
                   <td class="no">{{ $key + 1 }}</td>
                   <td><span class="nm">{{ $sup->name }}</span>@if($sup->trn)<span class="sub">{{ $vatLabel }} {{ $sup->trn }}</span>@endif</td>
                   <td>{{ $sup->contact_number }}@if($sup->email)<span class="sub">{{ $sup->email }}</span>@endif</td>
@@ -104,7 +110,22 @@
 @section('script')
 <script>
   $(document).ready(function () {
-    $('#value-table').DataTable({ pageLength: 25, order: [], autoWidth: false, columnDefs: [{ orderable: false, targets: [8] }] });
+    var filter = 'all';
+    $.fn.dataTable.ext.search.push(function (settings, data, i) {
+      if (settings.nTable.id !== 'value-table' || filter === 'all') return true;
+      var tr = settings.aoData[i].nTr;
+      if (filter === 'linked') return tr.getAttribute('data-linked') === '1';
+      if (filter === 'unlinked') return tr.getAttribute('data-linked') === '0';
+      if (filter === 'credit') return tr.getAttribute('data-credit') === '1';
+      return true;
+    });
+    var dt = $('#value-table').DataTable({ pageLength: 25, order: [], autoWidth: false, columnDefs: [{ orderable: false, targets: [8] }] });
+    $('.sp-f').on('click', function () {
+      var f = $(this).data('f');
+      filter = (filter === f) ? 'all' : f;
+      $('.sp-f').removeClass('on').filter('[data-f="' + filter + '"]').addClass('on');
+      dt.draw();
+    });
   });
 </script>
 @endsection
