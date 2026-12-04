@@ -25,6 +25,12 @@ return [
     // with the date first found. true: only the new ones.
     'only_new' => env('RECONCILIATION_ONLY_NEW', false),
 
+    // (2026-12-04) a check that finds a difference is run again after this many seconds and reported only if the
+    // difference is still there: a document saved while the check was reading (04-Dec 14:00:03, receipt RV4563 of
+    // company 16: outstanding read before it, the ledger after it) showed as a false 1,000.00 receivables difference.
+    // 0 = no second look.
+    'recheck_seconds' => (int) env('RECONCILIATION_RECHECK_SECONDS', 20),
+
     // (2026-11-20) the date each company started accounting in the ERP. Invoices before it have no ledger posting (they went
     // into the opening balances) and are not checked. A company not listed: from its first ledger line.
     'accounting_start' => [
