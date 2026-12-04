@@ -174,6 +174,11 @@ function formatCurrency(value) {
 (function () {
   var sel = document.getElementById('poSupplier'), btn = document.getElementById('poLinkBtn');
   if (!sel || !btn) return;
+  // (2026-12-04) the box is for a pair not in the list: hidden once a linked supplier / customer is chosen
+  var pair = document.getElementById('supplier_customer_id'), box = document.querySelector('.po-link');
+  var sync = function () { if (box) box.style.display = pair && pair.value ? 'none' : ''; };
+  if (pair) pair.addEventListener('change', sync);
+  sync();
   sel.addEventListener('change', function () { btn.disabled = !sel.value; });
   btn.addEventListener('click', function () {
     if (sel.value) window.open(@json(url('supplier')) + '/' + sel.value + '/edit#customer-list', '_blank');
