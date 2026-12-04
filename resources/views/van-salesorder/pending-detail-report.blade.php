@@ -22,7 +22,9 @@
   .bo-tbl td.ck, .bo-tbl th.ck { width:34px; text-align:center; }
   .bo-tbl input[type=checkbox] { width:15px; height:15px; cursor:pointer; accent-color:var(--accent); vertical-align:middle; }
   .bo-tbl tr.picked td { background:#f5f6ff; }
-  .bo-tbl .so { font-weight:700; color:#3730a3; white-space:nowrap; }
+  .bo-tbl .so { font-weight:700; white-space:nowrap; }
+  .bo-tbl .so a { color:#3730a3 !important; }
+  .bo-tbl .so a:hover { text-decoration:underline; }
   .bo-tbl td.dt { white-space:nowrap; }
   .bo-tbl td.pend b { color:var(--amber); }
   .bo-foot { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; font-size:.78rem; color:var(--muted); }
@@ -112,6 +114,7 @@
 (function () {
   var URL_ROWS = @json(route('sales-backorders.rows'));
   var URL_CLOSE = @json(url('close')) + '/';
+  var URL_SO = @json(url('van-salesorder')) + '/';
   var st = { page: 1, per: 25, q: '', sort: '', dir: 'desc' };
   var sel = {};                       // ticked line id -> 1 (kept across pages and searches)
   var last = null, timer = null, seq = 0;
@@ -152,7 +155,7 @@
         var on = !!sel[r.id], pend = r.ordered - r.invoiced;
         return '<tr class="' + (on ? 'picked' : '') + '" data-id="' + r.id + '">'
           + '<td class="ck"><input type="checkbox" class="boCk" value="' + r.id + '"' + (on ? ' checked' : '') + ' aria-label="Select line"></td>'
-          + '<td class="so">' + esc(r.so_no) + '</td>'
+          + '<td class="so"><a href="' + URL_SO + r.so_id + '/view" target="_blank" rel="noopener" title="Open the sales order">' + esc(r.so_no) + '</a></td>'
           + '<td class="dt">' + esc(r.date_txt) + '</td>'
           + '<td>' + esc(r.customer) + '</td>'
           + '<td>' + esc(r.user) + '</td>'
