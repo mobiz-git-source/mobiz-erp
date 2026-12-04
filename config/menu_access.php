@@ -24,6 +24,9 @@ return [
         'supplier-allocation'          => ['accounts-payment-advance-allocation', 'accounts-payment', 'credit-note-supplier', 'debit-note-supplier'],
         // (2026-12-02) the fund flow statement opens from the cash flow statement: whoever has that menu has both
         'fund-flow-statement' => ['cash-flow-statement', 'fund-flow-statement'],
+        // (2026-12-04) "Sales orders to pick" is now the New pick list button on Pick Lists (one menu item for both)
+        'sales-order-pending' => ['picklists', 'picklist-report', 'sales-order-pending'],
+        'picklists' => ['picklists', 'picklist-report'],
     ],
     // never checked (and their sub-pages)
     'exempt' => ['login', 'logout', 'password', 'profile', 'home', 'share', 's', 'storage', 'broadcasting', 'notifications', 'vat-alert',

@@ -65,9 +65,10 @@ Keywords: share, email invoice, whatsapp invoice, send to customer, send credit 
 The link works for 30 days without signing in; the customer can print it or save it as PDF.
 
 ## Sales order dashboard and orders to pick
-Keywords: sales order dashboard, open sales orders, pending sales order, sales order status, orders to pick, create pick list, order fill rate
+Keywords: sales order dashboard, open sales orders, pending sales order, pick lists, picklist report, backorders, sales backorders, sales order status, orders to pick, create pick list, order fill rate
 1. [Sales order dashboard](/sales-order-dashboard): every open order by stage — **waiting for a pick list**, **on a pick list**, **delivered, to invoice**, **part invoiced** — with the value still to invoice (click a stage to go to the page that moves it on), the age of open orders, orders per day, delivered and invoiced % of the ordered quantity, by salesman, the customers with most open and the oldest open orders. Choose the dates and a salesman at the top.
-2. [Orders to pick](/sales-order-pending): confirmed orders not on a pick list yet. Filter by salesman or search, tick the orders (the total of the ticked ones shows), then **Create pick list**. Pick lists already made are in [Pick lists](/picklist-report).
+2. [Pick lists](/picklists): the pick lists of a period (choose user and dates; search by pick list, customer or SO), with **View**, **Print** and **Cancel**. **New pick list** opens [Orders to pick](/sales-order-pending): confirmed orders not on a pick list yet. Filter by salesman or search, tick the orders (the total of the ticked ones shows), then **Create pick list**.
+3. [Sales backorders](/sales-backorders): order lines already invoiced but not delivered in full. Tick the lines (on any page) and **Create pick list** for the remaining quantity; **Close SO** closes the whole order. Click an SO number to open the order.
 
 ## Create a customer
 Keywords: customer, new customer, add customer, business partner, client, credit customer, cash customer

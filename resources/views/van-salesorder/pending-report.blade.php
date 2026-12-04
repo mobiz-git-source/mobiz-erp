@@ -35,7 +35,7 @@
         <div><h1>Sales orders to pick</h1><p>Confirmed orders not on a pick list yet · tick them and create the pick list</p></div>
         <div class="mz-right">
           <a class="mz-hb" href="{{ url('sales-order-dashboard') }}"><i class="mdi mdi-view-dashboard-outline"></i> Dashboard</a>
-          <a class="mz-hb" href="{{ url('picklist-report') }}"><i class="mdi mdi-clipboard-list-outline"></i> Pick lists</a>
+          <a class="mz-hb" href="{{ url('picklists') }}"><i class="mdi mdi-clipboard-list-outline"></i> Pick lists</a>
         </div>
       </div>
       @if(session('success'))<div class="mz-alert ok">{{ session('success') }}</div>@endif
