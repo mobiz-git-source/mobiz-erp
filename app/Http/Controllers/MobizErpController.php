@@ -33955,7 +33955,13 @@ public function sales_delivery_note(Request $request)
             // (2026-11-26 d) one lean query: each open order with its pick-list / delivery-note flags and the value still
             // to invoice worked out by the database (indexes idx_pld_so_del, idx_dn_so_cov, idx_godd_open_cov); names are
             // read afterwards only for the orders and customers shown
+            // (2026-12-04) only orders with something left to invoice: on company 16, 12,234 of the 15,343 orders with
+            // close_status 0 were fully invoiced (never closed) and were read and checked for nothing. Index-only check
+            // on idx_godd_open_cov (goods_out_id, deleted_at, quantity, invoiced_quantity, amount).
             $open = $base()->where('o.status', 1)->where('o.close_status', 0)
+                ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('goods_out_order_detail as dx')->whereColumn('dx.goods_out_id', 'o.id')
+                    ->whereNull('dx.deleted_at')->where('dx.quantity', '>', 0)->where('dx.amount', '>', 0)
+                    ->whereRaw('COALESCE(dx.invoiced_quantity, 0) < dx.quantity'))
                 ->select('o.id', 'o.invoice_no', 'o.in_date', 'o.grand_total', 'o.user_id', 'o.customer_id', 'o.convert_to_picklist')
                 ->selectRaw('EXISTS(SELECT 1 FROM pick_list_detail p WHERE p.so_id = o.id AND p.deleted_at IS NULL) AS has_pl')
                 ->selectRaw('EXISTS(SELECT 1 FROM delivery_note dn WHERE dn.so_id = o.id AND dn.status = 1 AND dn.convert_to_sale = 0 AND dn.deleted_at IS NULL) AS dn_open')
