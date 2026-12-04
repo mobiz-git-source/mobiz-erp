@@ -53449,7 +53449,10 @@ public function materialRequest_draftIndex(Request $request)
         $out = [];
         $pidsAll = [];
         $raws = [];
-        foreach ($orders as $o) { $raws[$o->id] = $this->materialRequest_explode($o); foreach ($raws[$o->id] as $r) $pidsAll[(int) $r[3]] = true; }
+        // (2026-12-04) every order's lines in one query (was one query per order, 0.5 s each on company 16)
+        $det = $orderIds ? DB::table('production_order_detail')->whereIn('bom_master', $orderIds)->whereNull('deleted_at')
+            ->get(['bom_master', 'bom_product_id', 'bom_unit', 'bom_actual_quantity', 'bom_quantity'])->groupBy('bom_master') : collect();
+        foreach ($orders as $o) { $raws[$o->id] = $this->materialRequest_explode($o, $det[$o->id] ?? collect()); foreach ($raws[$o->id] as $r) $pidsAll[(int) $r[3]] = true; }
         $fac = $this->materialRequest_factors(array_keys($pidsAll));
         $names = $pidsAll ? DB::table('products')->whereIn('id', array_keys($pidsAll))->get(['id', 'name', 'code'])->keyBy('id') : collect();
         foreach ($orders as $o) {
