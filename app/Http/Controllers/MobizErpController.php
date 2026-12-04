@@ -56523,6 +56523,8 @@ public function payroll_create(Request $request)
     $monthEnd   = $monthCarbon->copy()->endOfMonth();
     
     $hoursPerDay = $setup->hours_per_day ?? 8;
+    // (2026-12-04) "How" lines shown under each salary line on the page
+    $fmtH = fn ($v) => number_format((float) $v, $currencyDecimals ?? 2);
     $weekHolidays = json_decode($setup->weekly_holiday, true) ?? [];
 
     // 🔹 Validate Commission requirement
@@ -56741,6 +56743,7 @@ public function payroll_create(Request $request)
     }
 
     foreach ($employees as $emp) {
+        $basicHow = [];
         $salary = $emp->salary->first();
         $fullSalary = $salary?->basic_amount ?? 0;
         $basicComponentId = $salary?->basic_component_id ?? null;
@@ -56938,11 +56941,21 @@ public function payroll_create(Request $request)
                             'detail' => 'Attendance-based (' . number_format($totalWorked, $currencyDecimals) . ' hrs), rate change applied',
                             'source_type' => null,
                             'source_id' => null,
+                            'how' => [
+                                ['Attendance pay', $fmtH($attSalary) . ' for ' . number_format($worked, 2) . ' normal + ' . number_format($otWorked, 2) . ' OT hrs (confirmed attendance)'],
+                                ['Rate change', 'the pay rate changed in the period: each part of the period is split at the basic / allowance mix that applied then'],
+                                ['This allowance', $fmtH($portion)],
+                            ],
                         ];
                         $allowanceTotal += $portion;
                     }
                 } elseif ($salaryStructureTotal > 0) {
                     $proratedSalary = round(($basic / $salaryStructureTotal) * $attSalary, $currencyDecimals);
+                    $basicHow = [
+                        ['Attendance pay', $fmtH($attSalary) . ' for ' . number_format($worked, 2) . ' normal + ' . number_format($otWorked, 2) . ' OT hrs (confirmed attendance, ' . $empFromDate->format('d M') . ' – ' . $empToDate->format('d M Y') . ')'],
+                        ['Salary structure', $fmtH($salaryStructureTotal) . ' a month: basic ' . $fmtH($basic) . ' + allowances ' . $fmtH($fixedAllowances->sum('amount'))],
+                        ['Basic', $fmtH($basic) . ' ÷ ' . $fmtH($salaryStructureTotal) . ' × ' . $fmtH($attSalary) . ' = ' . $fmtH($proratedSalary)],
+                    ];
 
                     foreach ($fixedAllowances as $row) {
                         $portion = round(($row->amount / $salaryStructureTotal) * $attSalary, $currencyDecimals);
@@ -56950,7 +56963,13 @@ public function payroll_create(Request $request)
                             'id' => $row->allowanceMaster?->id ?? 0,
                             'name' => $row->allowanceMaster?->name ?? 'Allowance',
                             'amount' => $portion,
-                            'detail' => 'Attendance-based (' . number_format($totalWorked, $currencyDecimals) . ' hrs)'
+                            'detail' => 'Attendance-based (' . number_format($totalWorked, $currencyDecimals) . ' hrs)',
+                            'how' => [
+                                ['Attendance pay', $fmtH($attSalary) . ' for ' . number_format($worked, 2) . ' normal + ' . number_format($otWorked, 2) . ' OT hrs (confirmed attendance)'],
+                                ['Salary structure', $fmtH($salaryStructureTotal) . ' a month: basic ' . $fmtH($basic) . ' + allowances ' . $fmtH($fixedAllowances->sum('amount'))],
+                                ['This allowance', $fmtH($row->amount) . ' a month = ' . ($salaryStructureTotal > 0 ? round($row->amount / $salaryStructureTotal * 100, 2) : 0) . '% of the structure'],
+                                ['Amount', $fmtH($row->amount) . ' ÷ ' . $fmtH($salaryStructureTotal) . ' × ' . $fmtH($attSalary) . ' = ' . $fmtH($portion)],
+                            ],
                         ];
                         $allowanceTotal += $portion;
                     }
@@ -57027,11 +57046,20 @@ public function payroll_create(Request $request)
                             'detail' => implode(' + ', $a['parts']) . ' (monthly rate)',
                             'source_type' => null,
                             'source_id' => null,
+                            'how' => [
+                                ['Rate change', 'the pay rate changed in the period: each part is priced at the monthly amount that applied then'],
+                                ['Parts', implode(' + ', array_map(fn ($x) => $x . ' ÷ ' . $totalPeriodDays . ' days', $a['parts']))],
+                                ['Amount', $fmtH($amount)],
+                            ],
                         ];
                         $allowanceTotal += $amount;
                     }
                 } else {
                     $proratedSalary = round(($fullSalary / $totalPeriodDays) * $workingDays, $currencyDecimals);
+                    $daysHow = $this->payroll_daysHow($periodStartDate, $periodEndDate, $totalPeriodDays, $empFromDate, $empToDate, $leaveDays, $leaveBreakdown, $workingDays);
+                    $basicHow = array_merge([['Monthly basic', $fmtH($fullSalary)]], $daysHow, [
+                        ['Amount', $fmtH($fullSalary) . ' ÷ ' . $totalPeriodDays . ' × ' . $workingDays . ' = ' . $fmtH($proratedSalary)],
+                    ]);
 
                     foreach ($emp->allowances as $row) {
                         $amount = round(($row->amount / $totalPeriodDays) * $workingDays, $currencyDecimals);
@@ -57039,9 +57067,13 @@ public function payroll_create(Request $request)
                             'id' => $row->allowanceMaster?->id ?? 0,
                             'name' => $row->allowanceMaster?->name ?? 'Allowance',
                             'amount' => $amount,
-                            'detail' => number_format($row->amount, $currencyDecimals) . '/day × ' . $workingDays . ' days',
+                            // (2026-12-04) said "<monthly amount>/day × days": it is the monthly amount ÷ days in the period × paid days
+                            'detail' => number_format($row->amount, $currencyDecimals) . ' a month ÷ ' . $totalPeriodDays . ' days × ' . $workingDays . ' paid days',
                             'source_type' => null,
                             'source_id' => null,
+                            'how' => array_merge([['Monthly amount', $fmtH($row->amount)]], $daysHow, [
+                                ['Amount', $fmtH($row->amount) . ' ÷ ' . $totalPeriodDays . ' × ' . $workingDays . ' = ' . $fmtH($amount)],
+                            ]),
                         ];
                         $allowanceTotal += $amount;
                     }
@@ -57084,6 +57116,12 @@ public function payroll_create(Request $request)
                             . ($allowanceDate->lt($periodStartDate) ? ' (carried over from a prior period)' : ''),
                         'source_type' => 'one_time_allowance',
                         'source_id' => $row->id,
+                        'how' => array_values(array_filter([
+                            ['Entry', 'One-time allowance #' . $row->id . ' dated ' . $allowanceDate->format('d M Y') . ' (' . $row->status . ')'],
+                            $allowanceDate->lt($periodStartDate) ? ['Why now', 'dated before this period and not paid yet, so it is paid in this run'] : null,
+                            !empty($row->narration) ? ['Narration', (string) $row->narration] : null,
+                            ['Amount', $fmtH($amount) . ' in full'],
+                        ])),
                     ];
                     $allowanceTotal += $amount;
                 }
@@ -57100,6 +57138,7 @@ public function payroll_create(Request $request)
                 'detail' => 'Sales commission for ' . $month . ' ' . $year,
                 'source_type' => null,
                 'source_id' => null,
+                'how' => [['Source', 'approved sales commission of ' . $month . ' ' . $year], ['Amount', $fmtH($empCommission)]],
             ];
             $allowanceTotal += $empCommission;
         }
@@ -57119,6 +57158,11 @@ public function payroll_create(Request $request)
                         'detail' => 'Production incentive for ' . $month . ' ' . $year,
                         'source_type' => 'one_time_allowance',
                         'source_id' => $incentiveRow->id,
+                        'how' => array_values(array_filter([
+                            ['Entry', 'Production incentive #' . $incentiveRow->id . (!empty($incentiveRow->date) ? ' dated ' . Carbon::parse($incentiveRow->date)->format('d M Y') : '')],
+                            !empty($incentiveRow->narration) ? ['Narration', (string) $incentiveRow->narration] : null,
+                            ['Amount', $fmtH($prodIncentiveAmount)],
+                        ])),
                     ];
                     $allowanceTotal += $prodIncentiveAmount;
                 }
@@ -57152,6 +57196,7 @@ public function payroll_create(Request $request)
                             . ($deductionDate->lt($periodStartDate) ? ' (carried over from a prior period)' : ''),
                         'source_type' => 'deduction',
                         'source_id' => $row->id,
+                        'how' => $this->payroll_deductionHow($row, $deductionDate, $periodStartDate, $fmtH),
                     ];
                     $deductionTotal += $amount;
                 }
@@ -57204,7 +57249,8 @@ public function payroll_create(Request $request)
                     . $rateChangeNote),
             'allowances' => $allowances,
             'deductions' => $deductions,
-            'commissions' => $commissions
+            'commissions' => $commissions,
+            'basic_how' => $commissionOnly ? [] : $basicHow,
         ];
     }
 
@@ -57237,6 +57283,47 @@ public function payroll_create(Request $request)
 }
 
 
+
+    /** (2026-12-04) the days part of a leave-based "How": period, this employee's dates, leave, paid days */
+    private function payroll_daysHow($periodStart, $periodEnd, int $periodDays, $empFrom, $empTo, $leaveDays, array $leaveBreakdown, $workingDays): array
+    {
+        $empDays = $empFrom->c2DiffInDays($empTo) + 1;
+        $out = [['Days in the period', $periodDays . ' (' . $periodStart->format('d M') . ' – ' . $periodEnd->format('d M Y') . ')']];
+        if ($empDays != $periodDays) {
+            $out[] = ['Paid from / to', $empFrom->format('d M') . ' – ' . $empTo->format('d M Y') . ' = ' . $empDays . ' days (joined, rejoined or last paid inside the period)'];
+        }
+        $lv = [];
+        foreach ($leaveBreakdown as $type => $info) {
+            $f = (float) ($info['fraction'] ?? 1);
+            $lv[] = rtrim(rtrim(number_format((float) $info['days'], 1), '0'), '.') . ' ' . $type
+                . ($f == 0.0 ? ' (paid, not deducted)' : ($f < 1.0 ? ' (× ' . $f . ' deducted)' : ''));
+        }
+        $out[] = ['Leave deducted', rtrim(rtrim(number_format((float) $leaveDays, 2), '0'), '.') . ' day(s)' . ($lv ? ': ' . implode(', ', $lv) : '')];
+        $out[] = ['Paid days', $empDays . ' − ' . rtrim(rtrim(number_format((float) $leaveDays, 2), '0'), '.') . ' = ' . $workingDays];
+        return $out;
+    }
+
+    /** (2026-12-04) where a deduction comes from: loan instalment, purchase, POS (staff) sale or a manual entry */
+    private function payroll_deductionHow($row, $date, $periodStart, callable $fmt): array
+    {
+        $out = [['Entry', 'Deduction #' . $row->id . ' dated ' . $date->format('d M Y') . ' (' . $row->status . ')']];
+        if (!empty($row->loan_emi_detail_id) || !empty($row->loan_id)) {
+            $emi = !empty($row->loan_emi_detail_id) ? LoanManagementEmiDetail::find($row->loan_emi_detail_id) : null;
+            $loan = DB::table('loan_managment_master')->where('id', $row->loan_id ?: ($emi->loan_id ?? 0))->first(['invoice_no', 'total', 'repayment_term']);
+            $out[] = ['Source', 'Loan ' . ($loan->invoice_no ?? '#' . ($row->loan_id ?: '?'))
+                . ($emi ? ' · instalment ' . $emi->emi_no . ($loan && $loan->repayment_term ? ' of ' . $loan->repayment_term : '') . ($emi->due_date ? ' due ' . Carbon::parse($emi->due_date)->format('d M Y') : '') : '')];
+        } elseif (!empty($row->pos_deduction_id) || ($row->source_type ?? '') === 'pos') {
+            $out[] = ['Source', 'Staff sale (POS), deducted from salary'];
+        } elseif (!empty($row->purchase_deduction_id)) {
+            $out[] = ['Source', 'Purchase charged to the employee'];
+        } else {
+            $out[] = ['Source', 'Entered as a payroll deduction'];
+        }
+        if ($date->lt($periodStart)) $out[] = ['Why now', 'dated before this period and not deducted yet, so it is deducted in this run'];
+        if (!empty($row->narration)) $out[] = ['Narration', (string) $row->narration];
+        $out[] = ['Amount', $fmt($row->amount) . ' in full'];
+        return $out;
+    }
 
     public function payroll_storeJson(Request $request)
     {
