@@ -11,6 +11,7 @@
       'from_date' => $f['from'], 'to_date' => $f['to'], 'view' => $f['view'], 'product_id' => $f['product_id'], 'product_type' => $f['product_type'],
       'party_id' => $f['party_id'], 'user_id' => $f['user_id'], 'group_id' => $f['group_id'], 'category_id' => $f['category_id'], 'subcategory_id' => $f['subcategory_id'],
   ], fn ($v) => $v !== null && $v !== '');
+  if (!empty($f['no_route'])) $base['user_id'] = 'none';
 @endphp
 <style>
   .ts-f { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; padding:12px 14px; }
@@ -18,6 +19,7 @@
   .ts-f .fc { height:34px; border:1px solid #e3e7ef; border-radius:9px; padding:0 10px; font-size:.82rem; background:#fff; width:100%; }
   .ts-f .w1 { width:148px; } .ts-f .w2 { width:200px; } .ts-f .w3 { width:250px; }
   .ts-f .select2-container { width:100% !important; }
+  tr.ts-drill { cursor:pointer; } tr.ts-drill td.nm a { color:#3730a3 !important; font-weight:600; } tr.ts-drill:hover td.nm a { text-decoration:underline; }
   .ts-f .select2-container .select2-selection--single { height:34px; border:1px solid #e3e7ef; border-radius:9px; }
   .ts-f .select2-container .select2-selection__rendered { font-size:.82rem; }
   .ts-f .select2-container .select2-selection--single { height:34px !important; }
@@ -74,12 +76,12 @@
             <select name="party_id" id="party_id" class="fc ts-s2"><option value="">All {{ $c['partyPlural'] }}</option>@foreach($parties as $x)<option value="{{ $x->id }}" @selected($f['party_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
           <div class="w3"><label for="product_id">Product</label>
             <select name="product_id" id="product_id" class="fc ts-s2"><option value="">All products</option>@foreach($products as $x)<option value="{{ $x->id }}" @selected($f['product_id'] == $x->id)>{{ $x->code ? $x->code . ' · ' : '' }}{{ $x->name }}</option>@endforeach</select></div>
-          @php $more = $f['product_type'] || $f['category_id'] || $f['subcategory_id'] || $f['user_id'] || $f['group_id']; @endphp
+          @php $more = $f['product_type'] || $f['category_id'] || $f['subcategory_id'] || $f['user_id'] || !empty($f['no_route']) || $f['group_id']; @endphp
           <div><button type="button" class="ts-more" id="tsMore">{{ $more ? 'Fewer filters' : 'More filters' }}</button></div>
           <div class="ts-x {{ $more ? 'on' : '' }}" style="flex-basis:100%;height:0"></div>
           @if($isSales)
             <div class="w2 ts-x {{ $more ? 'on' : '' }}"><label for="user_id">Salesman</label>
-              <select name="user_id" id="user_id" class="fc"><option value="">All</option>@foreach($users as $x)<option value="{{ $x->id }}" @selected($f['user_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
+              <select name="user_id" id="user_id" class="fc"><option value="">All</option><option value="none" @selected(!empty($f['no_route']))>No sales executive</option>@foreach($users as $x)<option value="{{ $x->id }}" @selected($f['user_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
             <div class="w2 ts-x {{ $more ? 'on' : '' }}"><label for="group_id">Customer group</label>
               <select name="group_id" id="group_id" class="fc"><option value="">All</option>@foreach($groups as $x)<option value="{{ $x->id }}" @selected($f['group_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
           @endif
@@ -188,6 +190,13 @@
   $('#tsCols').checked = showCols;
   $('#tsCols').addEventListener('change', function () { showCols = this.checked; save(); table(); });
   let tq; $('#tsQ').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(table, 150); });
+  // (2026-12-04) by sales executive: a row opens that salesman's customers (the "No sales executive" row: customers with no route)
+  $('#tsTable').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr.ts-drill');
+    if (!tr) return;
+    e.preventDefault();
+    location.href = location.pathname + '?' + new URLSearchParams(Object.assign({}, BASE, { view: 'party', user_id: tr.dataset.drill }));
+  });
   $('#tsTable').addEventListener('click', (e) => {
     const th = e.target.closest('th[data-s]'); if (!th) return;
     const c = th.dataset.s; if (sortCol === c) sortDir = -sortDir; else { sortCol = c; sortDir = c === 'label' || c === 'date' ? 1 : -1; }
@@ -234,7 +243,7 @@
       rows.forEach((r) => {
         if (cols) r.c.forEach((c, i) => colTot[i] += c[measure]);
         const share = Math.abs(grand) > eps ? r.t[measure] / grand * 100 : 0;
-        h += '<tr><td class="l nm st">' + esc(r.label) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</td>' + (data.view === 'product' ? '<td class="l">' + esc(r.unit) + '</td>' : '')
+        h += '<tr' + (r.drill ? ' class="ts-drill" data-drill="' + esc(r.drill) + '" title="Show this sales executive\'s customers"' : '') + '><td class="l nm st">' + (r.drill ? '<a href="#">' + esc(r.label) + '</a>' : esc(r.label)) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</td>' + (data.view === 'product' ? '<td class="l">' + esc(r.unit) + '</td>' : '')
           + (cols ? r.c.map((c) => '<td class="' + (Math.abs(c[measure]) < 1e-9 ? 'z' : '') + '">' + fm(c[measure]) + '</td>').join('') : '')
           + '<td class="tt">' + fm(r.t[measure]) + '</td><td><span class="ts-bar" style="width:' + Math.round(Math.abs(r.t[measure]) / max * 60) + 'px"></span>' + share.toFixed(1) + '%</td></tr>';
       });
