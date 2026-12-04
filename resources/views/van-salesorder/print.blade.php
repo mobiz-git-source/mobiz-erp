@@ -106,7 +106,6 @@
       <div class="co">
         <h1>{{ $storeTitle }}</h1>
         @if($store->address)<div class="addr">{{ trim($store->address) }}</div>@endif
-        @if($store->contact_number ?? $store->phone ?? null)<div class="trn">Tel: {{ $store->contact_number ?? $store->phone }}@if($store->email ?? null) · {{ $store->email }}@endif</div>@endif
         @if($store->trn)<div class="trn">{{ $vatLabel }}: {{ $store->trn }}</div>@endif
       </div>
       @if($store->logo)
