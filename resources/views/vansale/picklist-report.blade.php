@@ -94,7 +94,7 @@
                     <span class="mz-act">
                       <a class="mz-btn" href="{{ url('picklist/' . $res->id . '/view') }}">View</a>
                       <a class="mz-btn" href="{{ url('picklist/' . $res->id . '/print') }}" target="_blank" rel="noopener"><i class="mdi mdi-printer-outline"></i> Print</a>
-                      @if($cls !== 'cancel')
+                      @if($cls === 'act')
                         <a class="mz-btn warn pl-cancel" href="{{ url('picklist/cancel/' . $res->id) }}" data-no="{{ $res->invoice_no }}">Cancel</a>
                       @endif
                     </span>
