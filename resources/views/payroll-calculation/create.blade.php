@@ -285,16 +285,12 @@
 <div class="main-panel mz-panel">
   <div class="content-wrapper payroll-wrap">
     <div class="mz mz-skin">
-      <div class="mz-hero"><div><h1>Create Payroll Calculation</h1></div><div class="mz-right"></div></div>
+      <div class="mz-hero"><div><h1>Create Payroll Calculation</h1></div><div class="mz-right">@include('partials.back-link', ['url' => route('payroll-calculation.index')])</div></div>
       <div class="mz-card">
         <div class="skin-body">
 
                     <div id="alertMessage"></div>
 
-                    {{-- Header --}}
-                    <a href="{{ route('payroll-calculation.index') }}" class="back-fab" title="Back to Payroll Calculations">
-                        <i class="mdi mdi-arrow-left"></i>
-                    </a>
                     
 
                     {{-- Month/Year --}}
