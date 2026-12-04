@@ -6,8 +6,7 @@ return [
     'mode' => env('MENU_ACCESS_MODE', 'log'),
     // pages whose menu item still has an old address that redirects to them: page prefix => menu address
     'aliases' => [
-        // (2026-12-04) Sales Backorders moved; its menu item still says pending-sales-order
-        'sales-backorders' => 'pending-sales-order',
+        // (2026-12-04) Sales Backorders: its menu item now points to sales-backorders itself (sales_backorders_menu_v1.sql)
     ],
     // addresses used by several screens => the menus any one of which allows them
     'shared' => [
