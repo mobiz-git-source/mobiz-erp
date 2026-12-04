@@ -20160,6 +20160,7 @@ private function sales_findBlockingReceiptNo($goodsOut)
         // this old paired call (from the ReturnInvoice()+updateinvoiceNumber()
         // era) was silently burning an extra number on every submission.
     }); 
+            Cache::forget('backorders:' . (int) Auth::user()->store_id);   // (2026-12-04) Sales Backorders list
             return redirect('picklist-report');
 
            
@@ -23135,8 +23136,9 @@ public function sales_invoice_cancel(Request $request)
             $order=GoodsOutOrder::find($detail->goods_out_id);
             $order->close_status=1;
             $order->save();
+            Cache::forget('backorders:' . (int) Auth::user()->store_id);   // (2026-12-04) Sales Backorders list
         }
-             return back();
+             return back()->with('success', 'Sales order ' . ($order->invoice_no ?? '') . ' closed.');
             
     } catch (\Exception $e) {
         return $this->sales_friendlyStockError($e);
@@ -33981,49 +33983,98 @@ public function sales_delivery_note(Request $request)
             return compact('stages', 'aging', 'oldest', 'openByCust', 'k', 'lineAgg', 'trend', 'bySales', 'openSummary');
     }
 
+    /**
+     * (2026-12-04) Sales Backorders (sales-backorders; the old address pending-sales-order redirects here).
+     * Order lines already invoiced but not delivered in full, so a pick list can be made for the rest. The page loads
+     * at once; its rows come page by page from sales_backorders_rows.
+     * Before: every line (3,575 for company 16) was rendered on the page with its relations, then paged in the browser.
+     */
     public function sales_pending_sales_order(Request $request)
     {
-        try {
-          // (2026-11-26) was a join to pick_list_detail (1 s, and a line twice when it sat on two pick lists): now this
-          // store's open lines first (index store_id, close_status), each checked for a pick-list line not done (status 1)
-          // (2026-11-26 b) still 1.3 s: most order lines of the store are "open" (close_status 0), so now the store's
-          // unfinished pick-list lines come first (index store_id, status, so_detail_id) and only those order lines are read
-          // (2026-11-26 c) 5.9 s: pick-list lines "not 1" include every invoiced one (status 2), i.e. the store's whole
-          // history. Now: lines of orders still open (not cancelled, not closed), not fully delivered, with a pick-list
-          // line not delivered (status <> 1) - one query, then the relations once for what is shown
-          $storeId = (int) Auth::user()->store_id;
-          $results = GoodsOutOrderDetail::select('goods_out_order_detail.*')
-              ->join('goods_out_order as o', 'o.id', '=', 'goods_out_order_detail.goods_out_id')
-              ->where('o.store_id', $storeId)->where('o.status', '!=', 0)->where('o.close_status', 0)->whereNull('o.deleted_at')
-              ->where('goods_out_order_detail.close_status', 0)
-              ->whereColumn('goods_out_order_detail.quantity', '>', 'goods_out_order_detail.approved_quantity')
-              ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('pick_list_detail')
-                  ->whereColumn('pick_list_detail.so_detail_id', 'goods_out_order_detail.id')->where('pick_list_detail.status', '<>', 1))
-              ->with('goodsOutOrder', 'product', 'units', 'goodsOutOrder.customer', 'user')
-              ->orderByDesc('goods_out_order_detail.id')->get();
-  //    $goodsOutOrderDetailID = GoodsOutOrderDetail::
-  //         // where('goods_out_id', 328)
-  // whereColumn('quantity', '>', 'approved_quantity')
-  //   ->whereNull('deleted_at')
-  //   // ->get();
-  // ->pluck('id');
-
-  //         $user=User::Sales()->Store()->get();
-  //         $results = GoodsOutOrder::with('van', 'user', 'customer','detail')
-  //         ->whereIn('id',$goodsOutOrderDetailID)
-  //         ->Store()
-  //         ->where('status', 2)
-  //         ->User($request->user_id)
-  //         ->orderBy('id', 'desc')
-  //         ->get();
-           
-            return view('van-salesorder.pending-detail-report',['results'=>$results]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
+        return view('van-salesorder.pending-detail-report');
     }
-    
+
+    /**
+     * (2026-12-04) The backorder lines of a company, as plain rows, kept 2 minutes (a search, sort or next page does not
+     * read them again). Same rule as before: order not cancelled / closed / deleted, line open and not fully approved,
+     * with a pick-list line that is not "delivered" (status 1).
+     */
+    private function sales_backordersAll(int $storeId, bool $fresh = false): array
+    {
+        $key = 'backorders:' . $storeId;
+        if ($fresh) Cache::forget($key);
+        return Cache::remember($key, 120, function () use ($storeId) {
+            $rows = DB::table('goods_out_order_detail as d')
+                ->join('goods_out_order as o', 'o.id', '=', 'd.goods_out_id')
+                ->leftJoin('customers as c', 'c.id', '=', 'o.customer_id')
+                ->leftJoin('products as p', 'p.id', '=', 'd.item_id')
+                ->leftJoin('units as u', 'u.id', '=', 'd.unit')
+                ->leftJoin('users as us', 'us.id', '=', 'd.user_id')
+                ->where('o.store_id', $storeId)->where('o.status', '!=', 0)->where('o.close_status', 0)->whereNull('o.deleted_at')
+                ->whereNull('d.deleted_at')->where('d.close_status', 0)
+                ->whereColumn('d.quantity', '>', 'd.approved_quantity')
+                ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('pick_list_detail')
+                    ->whereColumn('pick_list_detail.so_detail_id', 'd.id')->where('pick_list_detail.status', '<>', 1))
+                ->orderByDesc('d.id')
+                ->get(['d.id', 'o.id as so_id', 'o.invoice_no as so_no', 'o.in_date', 'c.name as customer', 'us.name as user',
+                       'p.name as product', 'u.name as unit', 'd.quantity as ordered', 'd.approved_quantity as invoiced']);
+            return $rows->map(fn ($r) => [
+                'id' => (int) $r->id, 'so_id' => (int) $r->so_id, 'so_no' => (string) $r->so_no,
+                'date' => $r->in_date ? substr((string) $r->in_date, 0, 10) : '', 'date_txt' => sys_date($r->in_date),
+                'customer' => (string) $r->customer, 'user' => (string) $r->user, 'product' => (string) $r->product,
+                'unit' => (string) $r->unit, 'ordered' => (float) $r->ordered, 'invoiced' => (float) $r->invoiced,
+            ])->all();
+        });
+    }
+
+    /** (2026-12-04) one page of Sales Backorders: ?page=&per=&q=&sort=&dir=&fresh=1, or &all=1 for the Excel export */
+    public function sales_backorders_rows(Request $request)
+    {
+        try {
+            $storeId = (int) Auth::user()->store_id;
+            $fresh = $request->boolean('fresh');
+            $all = $this->sales_backordersAll($storeId, $fresh);
+            $rows = $all;
+            $q = trim((string) $request->q);
+            if ($q !== '') {
+                $rows = array_values(array_filter($rows, function ($r) use ($q) {
+                    foreach (['so_no', 'customer', 'user', 'product', 'unit', 'date_txt'] as $f) {
+                        if (mb_stripos($r[$f], $q) !== false) return true;
+                    }
+                    return false;
+                }));
+            }
+            $sortable = ['so_no' => 'so_no', 'date' => 'date', 'customer' => 'customer', 'user' => 'user', 'product' => 'product',
+                         'unit' => 'unit', 'ordered' => 'ordered', 'invoiced' => 'invoiced', 'pending' => 'pending'];
+            $sort = $sortable[$request->sort] ?? null;
+            $desc = strtolower((string) $request->dir) !== 'asc';
+            if ($sort) {
+                usort($rows, function ($a, $b) use ($sort, $desc) {
+                    $va = $sort === 'pending' ? $a['ordered'] - $a['invoiced'] : $a[$sort];
+                    $vb = $sort === 'pending' ? $b['ordered'] - $b['invoiced'] : $b[$sort];
+                    $c = is_string($va) ? strnatcasecmp($va, $vb) : ($va <=> $vb);
+                    if ($c === 0) $c = $a['id'] <=> $b['id'];
+                    return $desc ? -$c : $c;
+                });
+            }
+            $filtered = count($rows);
+            if ($request->boolean('all')) {
+                return response()->json(['rows' => $rows, 'filtered' => $filtered]);
+            }
+            $per = in_array((int) $request->per, [25, 50, 100], true) ? (int) $request->per : 25;
+            $pages = max(1, (int) ceil($filtered / $per));
+            $page = min(max(1, (int) $request->page), $pages);
+            return response()->json([
+                'rows' => array_slice($rows, ($page - 1) * $per, $per),
+                'total' => count($all), 'filtered' => $filtered, 'page' => $page, 'pages' => $pages, 'per' => $per,
+                'orders' => count(array_unique(array_column($all, 'so_id'))),
+                'at' => now()->format('H:i'),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Sales backorders: ' . $e->getMessage());
+            return response()->json(['error' => 'Could not load the backorders.'], 500);
+        }
+    }
 
 
 // =====================================================================

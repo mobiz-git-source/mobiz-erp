@@ -573,7 +573,10 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
 
       Route::get('sales-order-pending', [MobizErpController::class, 'sales_sales_order_pending']);
       Route::get('sales-order-dashboard', [MobizErpController::class, 'sales_soDashboard'])->name('sales-order.dashboard');   // (2026-11-26)
-      Route::get('pending-sales-order', [MobizErpController::class, 'sales_pending_sales_order']);
+      // (2026-12-04) Sales Backorders (was pending-sales-order: the old address and menu item still work)
+      Route::get('sales-backorders', [MobizErpController::class, 'sales_pending_sales_order'])->name('sales-backorders');
+      Route::get('sales-backorders/rows', [MobizErpController::class, 'sales_backorders_rows'])->name('sales-backorders.rows');
+      Route::redirect('pending-sales-order', '/sales-backorders', 301);
       Route::get('sales-order-index', [MobizErpController::class, 'sales_salesOrderIndex']) ->name('sales-order.index');
       Route::post('sale-to-picklist.store', [MobizErpController::class, 'sales_sale_to_picklist_store']);
       Route::post('sale-to-detail-picklist.store', [MobizErpController::class, 'sales_sale_to_detail_picklist_store']);
