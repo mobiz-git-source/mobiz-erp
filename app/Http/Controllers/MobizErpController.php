@@ -141059,10 +141059,11 @@ public function vanStockRpt_van_stock(Request $request)
                     ->get();
             
                 // One balance per product (it was re-queried once per unit, with the same result)
+                // (2026-12-04) no "item in (every product of the company)" list: the van's balances are read straight from
+                // the index (store_id, van_id, deleted_at, item_id, quantities) and only active products are shown below
                 $balances = StockTransaction::where('store_id', Auth::user()->store_id)
                     ->where('van_id', $van_id)
                     ->whereNull('deleted_at')
-                    ->whereIn('item_id', $products->pluck('id'))
                     ->groupBy('item_id')
                     ->selectRaw('item_id, SUM(converted_in_qty) - SUM(converted_out_qty) AS net_base')
                     ->pluck('net_base', 'item_id');
