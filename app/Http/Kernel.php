@@ -69,7 +69,7 @@ class Kernel extends HttpKernel
         'mobile' => [
             \App\Mobile\Http\Middleware\UseMobileGuard::class,
             \App\Mobile\Http\Middleware\LogRequestDuration::class,
-            \App\Mobile\Http\Middleware\MobileMinVersion::class,  // (2026-12-04) MOBILE_MIN_APP_VERSION: older builds get "please update" (426)
+            \App\Mobile\Http\Middleware\MobileMinVersion::class,  // (2026-12-04) MOBILE_MIN_APP_VERSION: older builds get "please update" (200, success false)
             \App\Mobile\Http\Middleware\MobileAuthCheck::class,   // (2026-11-20) login + company check (log, then enforce)
             \App\Mobile\Http\Middleware\MobileIdempotency::class, // (2026-11-21) Idempotency-Key: a repeated save gets the original reply
             'throttle:mobile',

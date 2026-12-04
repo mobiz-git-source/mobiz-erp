@@ -35,7 +35,7 @@ return [
     // (App\Mobile\Http\Middleware\MobileAuthCheck): off | log | enforce. Log first, check the log, then enforce.
     'auth_mode' => env('MOBILE_AUTH_MODE', 'log'),
     // (2026-12-04) oldest app version allowed (App\Mobile\Http\Middleware\MobileMinVersion), e.g. 3.4.155. Empty = off.
-    // Older builds get HTTP 426 "Please update the app" on every call, login included.
+    // Older builds get success false + "Please update the app" (HTTP 200, so old builds show it) on every call, login included.
     'min_app_version' => env('MOBILE_MIN_APP_VERSION', ''),
     // true = a call with no app-version header at all counts as an old build. Turn on only once the log shows the
     // current build always sends it ("MobileVersion no app-version sent" lines stop).
