@@ -84,7 +84,7 @@
               @forelse($results as $res)
                 @php [$label, $cls] = $st($res->line_max_status); @endphp
                 <tr>
-                  <td class="no"><a href="{{ url('picklist/' . $res->id . '/view') }}">{{ $res->invoice_no }}</a></td>
+                  <td class="no"><a href="{{ url('picklist/' . $res->id . '/view') }}" title="Open the pick list">{{ $res->invoice_no }}</a></td>
                   <td class="dt">{{ sys_date($res->in_date) }}@if($res->in_time)<span class="mz-note">{{ substr($res->in_time, 0, 5) }}</span>@endif</td>
                   <td>{{ $res->user->pluck('name')->implode(', ') }}</td>
                   <td>{{ $res->line_customers }}</td>
@@ -92,7 +92,6 @@
                   <td><span class="pill {{ $cls }}">{{ $label }}</span></td>
                   <td class="n">
                     <span class="mz-act">
-                      <a class="mz-btn" href="{{ url('picklist/' . $res->id . '/view') }}">View</a>
                       <a class="mz-btn" href="{{ url('picklist/' . $res->id . '/print') }}" target="_blank" rel="noopener"><i class="mdi mdi-printer-outline"></i> Print</a>
                       @if($cls === 'act')
                         <a class="mz-btn warn pl-cancel" href="{{ url('picklist/cancel/' . $res->id) }}" data-no="{{ $res->invoice_no }}">Cancel</a>

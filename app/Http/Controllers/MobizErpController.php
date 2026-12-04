@@ -20299,35 +20299,38 @@ $toDate = $request->to_date ?? date('Y-m-d');
         return $this->sales_friendlyStockError($e);
       }
     }
-    public function sales_picklist_view($id) 
+    public function sales_picklist_view($id)
     {
-  
         try {
-            // (2026-12-04) modern view: every sales order and customer of the pick list (it showed only the first), the
-            // lines grouped by order with what the app has picked so far. The old detail relation selected products.*
-            // over the line, so a line's own id and status were the product's.
-            $picklist = PickList::with('driver', 'user')->where('store_id', Auth::user()->store_id)->find($id);
-            if (!$picklist) return redirect('picklists')->with('error', 'Pick list not found.');
-            $lines = DB::table('pick_list_detail as d')
-                ->leftJoin('products as p', 'p.id', '=', 'd.item_id')
-                ->leftJoin('units as u', 'u.id', '=', 'd.unit')
-                ->leftJoin('goods_out_order as o', 'o.id', '=', 'd.so_id')
-                ->leftJoin('customers as c', 'c.id', '=', 'd.customer_id')
-                ->where('d.goods_out_id', $picklist->id)->whereNull('d.deleted_at')
-                ->orderBy('d.id')
-                ->get(['d.id', 'd.so_id', 'd.status', 'd.quantity', 'p.name as product', 'p.code as product_code', 'u.name as unit',
-                       'o.invoice_no as so_no', 'o.in_date as so_date', 'c.name as customer', 'c.code as customer_code']);
-            $picked = [];
-            try { $picked = $this->sales_pickedByPickListLine($picklist->id); } catch (\Throwable $e) { Log::warning('Pick list view, picked: ' . $e->getMessage()); }
-            return view('vansale.picklist-view', [
-                'picklist' => $picklist,
-                'orders' => $lines->groupBy('so_id'),
-                'lines' => $lines,
-                'picked' => $picked,
-            ]);
+            $data = $this->sales_picklistPageData((int) $id);
+            if (!$data) return redirect('picklists')->with('error', 'Pick list not found.');
+            return view('vansale.picklist-view', $data);
         } catch (\Exception $e) {
             return $this->sales_friendlyStockError($e);
           }
+    }
+
+    /**
+     * (2026-12-04) What the pick list view and print show: the pick list, its lines with product / unit / sales order /
+     * customer (explicit columns: the old detail relation selected products.* over the line), grouped by order, and
+     * what the app has picked per line (scanner picking, converted to the line's unit). Null if not this company's.
+     */
+    private function sales_picklistPageData(int $id): ?array
+    {
+        $picklist = PickList::with('driver', 'user')->where('store_id', Auth::user()->store_id)->find($id);
+        if (!$picklist) return null;
+        $lines = DB::table('pick_list_detail as d')
+            ->leftJoin('products as p', 'p.id', '=', 'd.item_id')
+            ->leftJoin('units as u', 'u.id', '=', 'd.unit')
+            ->leftJoin('goods_out_order as o', 'o.id', '=', 'd.so_id')
+            ->leftJoin('customers as c', 'c.id', '=', 'd.customer_id')
+            ->where('d.goods_out_id', $picklist->id)->whereNull('d.deleted_at')
+            ->orderBy('d.id')
+            ->get(['d.id', 'd.so_id', 'd.status', 'd.quantity', 'p.name as product', 'p.code as product_code', 'u.name as unit',
+                   'o.invoice_no as so_no', 'o.in_date as so_date', 'o.delivery_location', 'c.name as customer', 'c.code as customer_code']);
+        $picked = [];
+        try { $picked = $this->sales_pickedByPickListLine($picklist->id); } catch (\Throwable $e) { Log::warning('Pick list picked qty: ' . $e->getMessage()); }
+        return ['picklist' => $picklist, 'orders' => $lines->groupBy('so_id'), 'lines' => $lines, 'picked' => $picked];
     }
     public function sales_picklist_edit($id) 
     {
@@ -20350,19 +20353,14 @@ $toDate = $request->to_date ?? date('Y-m-d');
           }
     }
     
-    public function sales_picklist_print($id) 
+    public function sales_picklist_print($id)
     {
-  
         try {
-            $picklist=PickList::with('detail','driver','user')->find($id);
-            $picklistSo=PickListDetail::where('goods_out_id',$id)->first();
-            $customer=Customer::find($picklistSo->customer_id);
-            $salesOrder=GoodsOutOrder::find($picklistSo->so_id);
-            return view('vansale.picklist-print', [
-                'picklist' => $picklist,
-                'customer'=>$customer,
-                'salesOrder'=>$salesOrder
-            ]);
+            // (2026-12-04) A4 print in the Mobiz look: every order on the pick list, picked qty from the app's scanner
+            $data = $this->sales_picklistPageData((int) $id);
+            if (!$data) return redirect('picklists')->with('error', 'Pick list not found.');
+            $data['store'] = Store::find(Auth::user()->store_id);
+            return view('vansale.picklist-print', $data);
         } catch (\Exception $e) {
             return $this->sales_friendlyStockError($e);
           }
