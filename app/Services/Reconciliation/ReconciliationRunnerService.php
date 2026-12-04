@@ -30,6 +30,7 @@ class ReconciliationRunnerService
         $checkClasses = config('reconciliation.checks', []);
 
         $results = [];
+        $found = [];   // [storeId, checkClass] that found something on the first look
 
         foreach ($storeIds as $storeId) {
             foreach ($checkClasses as $checkClass) {
@@ -38,10 +39,29 @@ class ReconciliationRunnerService
                 $rows = $check->run($storeId);
 
                 if (!empty($rows)) {
+                    $found[] = [$storeId, $checkClass];
                     $results[$storeId][$check->name()] = [
                         'headers' => $check->headers(),
                         'rows'    => $rows,
                     ];
+                }
+            }
+        }
+
+        // (2026-12-04) second look: a document saved while a check was reading its two sides (e.g. the customer
+        // outstanding before a receipt and the ledger after it) gives a difference that is gone a moment later.
+        // Every check that found something runs once more after a short wait; only what it still finds is reported.
+        $wait = (int) config('reconciliation.recheck_seconds', 20);
+        if ($found && $wait > 0) {
+            sleep($wait);
+            foreach ($found as [$storeId, $checkClass]) {
+                $check = app($checkClass);
+                $rows = $check->run($storeId);
+                if (empty($rows)) {
+                    unset($results[$storeId][$check->name()]);
+                    if (empty($results[$storeId])) unset($results[$storeId]);
+                } else {
+                    $results[$storeId][$check->name()] = ['headers' => $check->headers(), 'rows' => $rows];
                 }
             }
         }
