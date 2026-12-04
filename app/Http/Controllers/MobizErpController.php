@@ -20297,15 +20297,27 @@ $toDate = $request->to_date ?? date('Y-m-d');
     {
   
         try {
-            $picklist=PickList::with('detail','driver','user')->find($id);
-            $picklistSo=PickListDetail::where('goods_out_id',$id)->first();
-            $customer=Customer::find($picklistSo->customer_id);
-            $salesOrder=GoodsOutOrder::find($picklistSo->so_id);
+            // (2026-12-04) modern view: every sales order and customer of the pick list (it showed only the first), the
+            // lines grouped by order with what the app has picked so far. The old detail relation selected products.*
+            // over the line, so a line's own id and status were the product's.
+            $picklist = PickList::with('driver', 'user')->where('store_id', Auth::user()->store_id)->find($id);
+            if (!$picklist) return redirect('picklists')->with('error', 'Pick list not found.');
+            $lines = DB::table('pick_list_detail as d')
+                ->leftJoin('products as p', 'p.id', '=', 'd.item_id')
+                ->leftJoin('units as u', 'u.id', '=', 'd.unit')
+                ->leftJoin('goods_out_order as o', 'o.id', '=', 'd.so_id')
+                ->leftJoin('customers as c', 'c.id', '=', 'd.customer_id')
+                ->where('d.goods_out_id', $picklist->id)->whereNull('d.deleted_at')
+                ->orderBy('d.id')
+                ->get(['d.id', 'd.so_id', 'd.status', 'd.quantity', 'p.name as product', 'p.code as product_code', 'u.name as unit',
+                       'o.invoice_no as so_no', 'o.in_date as so_date', 'c.name as customer', 'c.code as customer_code']);
+            $picked = [];
+            try { $picked = $this->sales_pickedByPickListLine($picklist->id); } catch (\Throwable $e) { Log::warning('Pick list view, picked: ' . $e->getMessage()); }
             return view('vansale.picklist-view', [
                 'picklist' => $picklist,
-                'customer'=>$customer,
-                'salesOrder'=>$salesOrder
-
+                'orders' => $lines->groupBy('so_id'),
+                'lines' => $lines,
+                'picked' => $picked,
             ]);
         } catch (\Exception $e) {
             return $this->sales_friendlyStockError($e);
