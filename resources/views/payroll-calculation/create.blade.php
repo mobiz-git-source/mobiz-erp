@@ -285,7 +285,7 @@
 <div class="main-panel mz-panel">
   <div class="content-wrapper payroll-wrap">
     <div class="mz mz-skin">
-      <div class="mz-hero"><div><h1>Create Payroll Calculation</h1></div><div class="mz-right">@include('partials.back-link', ['url' => route('payroll-calculation.index')])</div></div>
+      <div class="mz-hero"><div><h1>Create Payroll Calculation</h1></div><div class="mz-right"><button type="button" class="mz-hb" id="prHowAll" title="Open or close the workings of every line"><i class="mdi mdi-calculator-variant-outline"></i> <span>Show all workings</span></button> @include('partials.back-link', ['url' => route('payroll-calculation.index')])</div></div>
       <div class="mz-card">
         <div class="skin-body">
 
@@ -388,6 +388,7 @@
                                             <div class="pr-row-detail" title="{{ $payroll['basic_detail'] ?? ($payroll['period_label'] ?? ($payroll['from_date'] . ' – ' . $payroll['to_date'])) }}">
                                                 {{ $payroll['basic_detail'] ?? ($payroll['period_label'] ?? ($payroll['from_date'] . ' – ' . $payroll['to_date'])) }}
                                             </div>
+                                            @include('payroll-calculation._how', ['how' => $payroll['basic_how'] ?? []])
                                         </div>
                                         <div class="pr-amount">
                                             <input type="hidden" name="payrolls[{{ $index }}][components][]" value="{{ $payroll['basic_component_id'] ?? 0 }}">
@@ -415,6 +416,7 @@
                                             <div class="pr-row-detail" title="{{ $allowance['detail'] ?? ($payroll['period_label'] ?? '') }}">
                                                 {{ $allowance['detail'] ?? ($payroll['period_label'] ?? '') }}
                                             </div>
+                                            @include('payroll-calculation._how', ['how' => $allowance['how'] ?? []])
                                         </div>
                                         <div class="pr-amount">
                                             <input type="hidden" name="payrolls[{{ $index }}][components][]" value="{{ $allowance['id'] ?? 0 }}">
@@ -442,6 +444,7 @@
                                             <div class="pr-row-detail" title="{{ $commission['detail'] ?? ($payroll['period_label'] ?? '') }}">
                                                 {{ $commission['detail'] ?? ($payroll['period_label'] ?? '') }}
                                             </div>
+                                            @include('payroll-calculation._how', ['how' => $commission['how'] ?? []])
                                         </div>
                                         <div class="pr-amount">
                                             <input type="hidden" name="payrolls[{{ $index }}][components][]" value="{{ $setup->commission_id ?? 0 }}">
@@ -469,6 +472,7 @@
                                             <div class="pr-row-detail" title="{{ $deduction['detail'] ?? '' }}">
                                                 {{ $deduction['detail'] ?? '' }}
                                             </div>
+                                            @include('payroll-calculation._how', ['how' => $deduction['how'] ?? []])
                                         </div>
                                         <div class="pr-amount is-deduction">
                                             <input type="hidden" name="payrolls[{{ $index }}][components][]" value="{{ $deduction['id'] ?? 0 }}">
