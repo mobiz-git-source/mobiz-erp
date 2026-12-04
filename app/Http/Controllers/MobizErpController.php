@@ -5827,20 +5827,12 @@ public function payments_payment_print($id)
             }
         }
 
-        $payee = null;
-        if ($payments) {
-            if ($payments->account_type === 'Employee') {
-                $payee = \App\Models\Payroll::where('id', $payments->gl_id)->first();
-            } elseif ($payments->account_type === 'Supplier') {
-                $payee = \App\Models\Supplier::where('id', $payments->gl_id)->first();
-            } elseif ($payments->account_type === 'Customer') {
-                $payee = \App\Models\Customer::where('id', $payments->gl_id)->first();
-            } elseif ($payments->account_type === 'Expense') {
-                $payee = \App\Models\Product::where('id', $payments->gl_id)->first();
-            }
-        } 
+        // (2026-12-04) same payee lookup as the payment view (Expense = ServiceType, Bank = BankMaster; was Product / none)
+        $payee = $payments->resolvePayee();
+        $payments->loadMissing('bank');
+        $preparedBy = $payments->user_id ? \App\Models\User::where('id', $payments->user_id)->value('name') : null;
 
-        return view('accounts-payment.payment-print', compact('payments', 'payee', 'store', 'accountsPaymentAllocation','currencyDecimals'));
+        return view('accounts-payment.payment-print', compact('payments', 'payee', 'store', 'accountsPaymentAllocation', 'currencyDecimals', 'preparedBy'));
 
     } catch (\Exception $e) {
         return response()->json([
