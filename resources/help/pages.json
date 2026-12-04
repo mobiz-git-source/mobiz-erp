@@ -2581,7 +2581,7 @@
 ]
 },
 {
-"url": "/pending-sales-order",
+"url": "/sales-backorders",
 "title": "Sales Backorders",
 "about": "",
 "fields": [],
@@ -2632,8 +2632,8 @@
 ]
 },
 {
-"url": "/picklist-report",
-"title": "PickList Report",
+"url": "/picklists",
+"title": "Pick Lists",
 "about": "",
 "fields": [
 "User",

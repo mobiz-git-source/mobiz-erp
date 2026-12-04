@@ -581,7 +581,9 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       Route::post('sale-to-picklist.store', [MobizErpController::class, 'sales_sale_to_picklist_store']);
       Route::post('sale-to-detail-picklist.store', [MobizErpController::class, 'sales_sale_to_detail_picklist_store']);
       
-      Route::get('picklist-report', [MobizErpController::class, 'sales_pick_list_report']);
+      // (2026-12-04) Pick Lists (was picklist-report, which redirects); "New pick list" opens sales-order-pending
+      Route::get('picklists', [MobizErpController::class, 'sales_pick_list_report'])->name('picklists');
+      Route::redirect('picklist-report', '/picklists', 301);
       Route::get('picklist/{id}/view', [MobizErpController::class, 'sales_picklist_view']);
       Route::get('picklist/{id}/edit', [MobizErpController::class, 'sales_picklist_edit']);
       Route::get('picklist/{id}/print', [MobizErpController::class, 'sales_picklist_print']);

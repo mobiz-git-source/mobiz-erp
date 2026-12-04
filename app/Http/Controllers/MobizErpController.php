@@ -20161,7 +20161,7 @@ private function sales_findBlockingReceiptNo($goodsOut)
         // era) was silently burning an extra number on every submission.
     }); 
             Cache::forget('backorders:' . (int) Auth::user()->store_id);   // (2026-12-04) Sales Backorders list
-            return redirect('picklist-report');
+            return redirect('picklists');
 
            
     } catch (\Exception $e) {
@@ -20252,7 +20252,7 @@ private function sales_findBlockingReceiptNo($goodsOut)
         ->update(['convert_to_picklist' => 1,'pick_list_id'=>$goods_out->id]);
         // ✅ FIX: removed — was double-incrementing alongside nextInvoiceNumber() above.
      }); 
-            return redirect('picklist-report');
+            return redirect('picklists');
 
            
      } catch (\Exception $e) {
