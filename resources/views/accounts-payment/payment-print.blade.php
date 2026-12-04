@@ -1,447 +1,275 @@
+{{-- (2026-12-04) payment voucher A4 print in the Mobiz print look (same as the sales order / pick list prints):
+     company head, paid to, payment details, bills paid (or the expense / advance line), totals, amount in words,
+     narration and signatures. Amount rules are unchanged from the old print:
+       Expense      → total = amount + VAT + round off
+       Bills paid   → total paid = local_amount (the bills can differ from it by the round off)
+       Advance/none → total = local_amount + round off
+     Query options kept: ?autoPrint=true, ?autoClose=true, ?destination=url --}}
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>Receipt Voucher</title>
-    <style>
-        @media print {
-            @page { size: A4; margin: 1cm; }
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  @php
+    $p = $payments;
+    $dec = (int) ($currencyDecimals ?? 2);
+    $money = fn ($v) => number_format((float) $v, $dec);
+    $dt = fn ($v) => $v ? sys_date($v) : '';
+    $dn = fn ($s) => html_entity_decode((string) $s, ENT_QUOTES | ENT_HTML5);
+    $na = fn ($v) => ($v && $v !== 'NA') ? $v : null;
+    $storeTitle = ($store->invoice_company_name ?? null) ?: (($store->display_store_name ?? null) ?: ($store->name ?? ''));
+    $vatLabel = $store->vat_label ?? 'TRN';
+    $cancelled = (string) $p->status === '0';
+    $code = $p->currency->currency ?? '';
+    $minor = strtoupper((string) $code) === 'USD' ? 'CENTS' : 'FILS';
+    $mode = (string) $p->payment_type;
+    $docTitle = $mode === 'Cash' ? 'CASH PAYMENT' : 'BANK PAYMENT';
+    $typeLabel = $p->account_type === 'Customer' ? 'Customer refund' : ($p->account_type ?: 'Payment');
+    $payeeName = $payee->name ?? $payee->bank_name ?? null;
+    $round = (float) ($p->round_off ?? 0);
+    $allocs = collect($accountsPaymentAllocation ?? []);
+    $isExpense = $p->account_type === 'Expense';
+    $typeNames = ['purchase' => 'Purchase', 'purchase_return' => 'Purchase return', 'sales' => 'Sales invoice', 'Receipt' => 'Receipt',
+        'CreditNote' => 'Credit note', 'DebitNote' => 'Debit note', 'PartyOffset' => 'Party offset', 'Employee Payment' => 'Employee'];
 
-            #buttons { display: none; }
-            body { font-size: 10pt; background: #fff !important; padding: 0 !important; }
-
-            table.items, table.items th, table.items td { border: 1px solid #000 !important; }
-            table.items th, table.items td { background: none !important; color: #000 !important; }
-
-            /* meta-table (Party/Reference No/Payment Type/Date/etc.) must
-               stay borderless in print, matching the screen layout — the
-               old blanket `table, th, td { border: 1px solid #000 }` rule
-               above used to catch this table too, turning plain text rows
-               into a boxed grid only when printed. */
-            .meta-table, .meta-table td { border: none !important; }
-
-            /* FIXED: was a fixed width:21cm, which doesn't reliably match
-               the actual printable area once the browser's own page
-               margins are applied — could print smaller than the page or
-               get clipped depending on paper size/margin settings. With
-               @page margin set explicitly above, 100% here fills exactly
-               the real printable width every time. */
-            .container {
-                width: 100% !important;
-                min-height: auto !important;
-                box-shadow: none !important;
-                margin: 0 !important;
-                border-radius: 0 !important;
-                padding: 0 !important;
-            }
+    $rows = [];
+    if ($isExpense) {
+        $mode2 = 'expense';
+        $total = (float) $p->local_amount + (float) ($p->vat_amount ?? 0) + $round;
+    } elseif ($allocs->count()) {
+        $mode2 = 'bills';
+        foreach ($allocs as $a) {
+            $o = $a->outstanding;
+            $rows[] = [
+                'date' => $o ? ($o->invoice_date ?? $o->created_at ?? $o->date ?? null) : ($a->invoice_date ?? null),
+                'no' => $o ? ($o->invoice_no ?? $o->voucher_no ?? 'REF-' . $o->id) : ($a->invoice_no ?? $a->reference_no ?? 'ALLOC-' . $a->id),
+                'type' => $o ? ($typeNames[$o->invoice_type ?? ''] ?? ($o->invoice_type ?? '')) : '',
+                'ref' => $a->computed_ref_no ?? null,
+                'amt' => -1 * (float) $a->paid_amount,
+            ];
         }
+        $billsTotal = array_sum(array_column($rows, 'amt'));
+        $total = (float) $p->local_amount;
+    } else {
+        $mode2 = 'single';
+        $total = (float) $p->local_amount + $round;
+    }
 
-        body {
-            font-family: Verdana, sans-serif;
-            font-size: 12px;
-            margin: 0;
-            padding: 24px 0;
-            color: #222;
-            background: #e9ecef;
-            min-height: 100vh;
-        }
-
-        .container {
-            width: 21cm;
-            min-height: 29.7cm;
-            margin: 0 auto;
-            padding: 1cm;
-            background: #fff;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
-            border-radius: 6px;
-            box-sizing: border-box;
-        }
-
-        .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-bottom: 2px solid #333;
-            padding-bottom: 10px;
-            margin-bottom: 10px;
-        }
-
-        .header h3 { margin: 0 0 4px 0; }
-        .header pre { margin: 0; font-family: Verdana, sans-serif; }
-
-        .logo { text-align: right; }
-
-        .doc-title {
-            text-align: center;
-            margin: 10px 0 20px;
-            font-size: 18px;
-            letter-spacing: 0.5px;
-        }
-
-        .meta-table {
-            width: 100%;
-            border: none;
-            margin-bottom: 12px;
-            font-size: 13px;
-        }
-        .meta-table td { border: none; padding: 3px 0; }
-
-        .paid-amount-box {
-            background: #f4f4f4;
-            border: 1px solid #ccc;
-            border-radius: 4px;
-            padding: 8px 12px;
-            margin-bottom: 16px;
-            font-size: 14px;
-        }
-
-        table.items {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        table.items th, table.items td {
-            border: 1px solid #999;
-            padding: 6px 8px;
-        }
-
-        table.items thead th {
-            background-color: #eee;
-            font-weight: bold;
-            text-align: left;
-        }
-
-        .text-left   { text-align: left; }
-        .text-right  { text-align: right; }
-        .text-center { text-align: center; }
-
-        .round-off-row td, .round-off-row th {
-            border-top: 1px solid #000;
-            background: #fafafa;
-        }
-
-        .grand-total-row th {
-            border-top: 2px solid #000;
-            font-weight: bold;
-            background-color: #f0f0f0;
-            padding: 8px;
-        }
-
-        #buttons button {
-            padding: 8px 15px;
-            margin: 5px 5px 5px 0;
-            cursor: pointer;
-            border: none;
-            border-radius: 4px;
-            color: #fff;
-        }
-    </style>
+    if (!function_exists('pv_amount_words')) {
+      function pv_amount_words($n, $minor = 'FILS') {
+        $d = [0=>'ZERO',1=>'ONE',2=>'TWO',3=>'THREE',4=>'FOUR',5=>'FIVE',6=>'SIX',7=>'SEVEN',8=>'EIGHT',9=>'NINE',10=>'TEN',11=>'ELEVEN',12=>'TWELVE',13=>'THIRTEEN',14=>'FOURTEEN',15=>'FIFTEEN',16=>'SIXTEEN',17=>'SEVENTEEN',18=>'EIGHTEEN',19=>'NINETEEN',20=>'TWENTY',30=>'THIRTY',40=>'FORTY',50=>'FIFTY',60=>'SIXTY',70=>'SEVENTY',80=>'EIGHTY',90=>'NINETY'];
+        $w = function ($n) use (&$w, $d) {
+          $n = (int) $n;
+          if ($n < 21) return $d[$n];
+          if ($n < 100) return $d[intdiv($n, 10) * 10] . ($n % 10 ? '-' . $d[$n % 10] : '');
+          if ($n < 1000) return $d[intdiv($n, 100)] . ' HUNDRED' . ($n % 100 ? ' AND ' . $w($n % 100) : '');
+          foreach ([1000000000 => 'BILLION', 1000000 => 'MILLION', 1000 => 'THOUSAND'] as $v => $name)
+            if ($n >= $v) return $w(intdiv($n, $v)) . ' ' . $name . ($n % $v ? ($n % $v < 100 ? ' AND ' : ' ') . $w($n % $v) : '');
+          return '';
+        };
+        $n = round(abs((float) $n), 2);
+        $int = (int) floor($n); $fr = (int) round(($n - $int) * 100);
+        return $w($int) . ($fr ? ' AND ' . $w($fr) . ' ' . $minor : '') . ' ONLY';
+      }
+    }
+    $dest = request('destination');
+  @endphp
+  <title>{{ $docTitle === 'CASH PAYMENT' ? 'Cash Payment' : 'Bank Payment' }} {{ $p->voucher_no }}</title>
+  <style>
+    @page { size: A4; margin: 12mm 12mm 14mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef0f5; color: #1f2937; font: 12px/1.45 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .sheet { width: 210mm; min-height: 297mm; margin: 18px auto; background: #fff; padding: 14mm 14mm 16mm; box-shadow: 0 10px 30px rgba(17,24,39,.12); display: flex; flex-direction: column; }
+    .bar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: center; gap: 8px; padding: 10px; background: #1e1b4b; }
+    .bar button { border: 0; border-radius: 8px; padding: 8px 18px; font: 700 13px 'Segoe UI', Arial, sans-serif; cursor: pointer; }
+    .bar .p { background: #fff; color: #1e1b4b; } .bar .c { background: rgba(255,255,255,.15); color: #fff; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding-bottom: 12px; border-bottom: 3px solid #4f46e5; }
+    .co h1 { margin: 0 0 4px; font-size: 19px; font-weight: 800; color: #111827; }
+    .co .addr { white-space: pre-line; color: #4b5563; font-size: 11px; }
+    .co .trn { margin-top: 3px; font-size: 11px; color: #4b5563; }
+    .logo img { max-width: 5.2cm; max-height: 2.2cm; object-fit: contain; display: block; }
+    .title { display: flex; justify-content: space-between; align-items: flex-end; margin: 16px 0 12px; }
+    .title h2 { margin: 0; font-size: 22px; letter-spacing: .08em; font-weight: 800; color: #4f46e5; }
+    .title .sub { font-size: 11px; color: #6b7280; margin-top: 2px; }
+    .title .no { text-align: right; font-size: 11px; color: #6b7280; }
+    .title .no b { display: block; font-size: 15px; color: #111827; letter-spacing: .02em; }
+    .grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .box { border: 1px solid #e3e6ef; border-radius: 10px; padding: 10px 12px; }
+    .box .k { font-size: 9.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #6b7280; margin-bottom: 4px; }
+    .box .name { font-size: 14px; font-weight: 800; color: #111827; }
+    .box .muted { color: #4b5563; white-space: pre-line; }
+    .meta { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+    .meta span { color: #6b7280; } .meta b { text-align: right; font-weight: 700; }
+    .paid { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: #eef0ff; border: 1px solid #d9dcfb; }
+    .paid .k { font-size: 9.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #4338ca; }
+    .paid .amt { font-size: 20px; font-weight: 800; color: #1e1b4b; font-variant-numeric: tabular-nums; }
+    .paid .w { font-size: 10.5px; color: #4b5563; text-align: right; max-width: 60%; }
+    table.items { width: 100%; border-collapse: collapse; }
+    table.items th { background: #f3f4fa; color: #4b5563; font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; padding: 8px 6px; border-bottom: 1px solid #d9dce8; text-align: left; }
+    table.items td { padding: 7px 6px; border-bottom: 1px solid #eef0f5; vertical-align: top; }
+    table.items .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    table.items .c { text-align: center; }
+    table.items .desc { color: #6b7280; font-size: 10.5px; }
+    table.items tbody tr:nth-child(even) td { background: #fbfbfe; }
+    .after { display: grid; grid-template-columns: 1fr 78mm; gap: 14px; margin-top: 14px; align-items: start; }
+    .totals { border: 1px solid #e3e6ef; border-radius: 10px; overflow: hidden; }
+    .totals div { display: flex; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid #eef0f5; font-variant-numeric: tabular-nums; }
+    .totals div span { color: #6b7280; }
+    .totals .grand { background: #4f46e5; color: #fff; border-bottom: 0; font-size: 14px; font-weight: 800; padding: 9px 12px; }
+    .totals .grand span { color: #e0e7ff; }
+    .notes .box { margin-bottom: 10px; }
+    .sign { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 30px; margin-top: 46px; }
+    .sign div { border-top: 1px solid #9ca3af; padding-top: 5px; text-align: center; font-size: 10.5px; color: #6b7280; }
+    .stamp { position: fixed; top: 42%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); font-size: 92px; font-weight: 900; letter-spacing: .12em; color: rgba(220, 38, 38, .13); border: 8px solid rgba(220, 38, 38, .13); border-radius: 18px; padding: 4px 26px; pointer-events: none; z-index: 1; }
+    .foot { margin-top: auto; padding-top: 24px; text-align: center; font-size: 9.5px; color: #9ca3af; }
+    @media print {
+      body { background: #fff; }
+      .bar { display: none; }
+      .sheet { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
+      table.items thead { display: table-header-group; }
+      table.items tr { page-break-inside: avoid; }
+    }
+  </style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <div>
-                <h3>{{$store->name ?? 'STORE NAME'}}</h3>
-                <pre style="font-size: 12px;">{{ $store->address ?? 'Store Address Line 1, City, Country' }}</pre>
-            </div>
-            <div class="logo">
-                <img src="{{ config('app.asset_base_url', '') }}/uploads/store/{{$store->logo ?? 'default-logo.png'}}" style="width: 5cm; height: 2cm;" alt="Logo" onerror="this.style.display='none'">
-            </div>
-        </div>
+  <div class="bar" id="buttons">
+    <button class="p" onclick="window.print(); return false">Print</button>
+    <button class="c" id="pvClose">Close</button>
+  </div>
 
-        @if(isset($payments->payment_type) && $payments->payment_type == 'Cash')
-            <h2 class="doc-title">Cash Payment</h2>
-        @else
-            <h2 class="doc-title">Bank Payment</h2>
-        @endif
+  @if($cancelled)<div class="stamp">CANCELLED</div>@endif
 
-        <table class="meta-table">
-            <tr>
-                <td class="text-left">Party: <strong>{{$payee->name ?? 'N/A'}}</strong></td>
-                <td class="text-right">Reference No: <strong>{{$payments->voucher_no ?? 'N/A'}}</strong></td>
-            </tr>
-            <tr>
-                <td class="text-left">Payment Type: {{$payments->payment_type ?? 'N/A'}}</td>
-                <td class="text-right">Date: <strong>{{ sys_date($payments->in_date ?? date('Y-m-d')) }}</strong></td>
-            </tr>
-
-            @if(isset($payments->payment_type) && $payments->payment_type == 'Cheque')
-                <tr>
-                    <td colspan="2" class="text-left">
-                        Cheque Date: {{ sys_date($payments->cheque_date ?? '') }} &nbsp;|&nbsp; Cheque No: {{$payments->cheque_no ?? ''}}
-                    </td>
-                </tr>
-            @endif
-
-            @if(!empty($payments->narration))
-                <tr>
-                    <td colspan="2" class="text-left">Narration: <strong>{{ $payments->narration }}</strong></td>
-                </tr>
-            @endif
-        </table>
-
-        @php
-            // "Paid amount" here used to show $payments->doc_amount, which
-            // is just the raw document amount entered on the form (e.g. the
-            // expense amount BEFORE VAT and before round off) — not what
-            // was actually paid. It never matched the Grand Total in the
-            // table below, and for an Expense payment it was missing VAT
-            // and round off entirely (330 shown instead of the true 345
-            // that left the bank). Computed here using the exact same
-            // three-branch logic as $finalGrandTotal further down, so this
-            // box and the Grand Total row always agree.
-            $isExpenseHeader = isset($payments->account_type) && $payments->account_type === 'Expense';
-            $roundOffHeader = $payments->round_off ?? 0;
-
-            if ($isExpenseHeader) {
-                $headerPaidAmount = ($payments->local_amount ?? 0) + ($payments->vat_amount ?? 0) + $roundOffHeader;
-            } elseif (isset($accountsPaymentAllocation) && count($accountsPaymentAllocation) > 0) {
-                // UPDATED: with allocations, Bank/PDC posts the raw typed
-                // amount (local_amount) — NOT the allocation total, which
-                // can differ from it by exactly round_off (that gap is
-                // Round Off's own account, shown separately below). The
-                // actual cash paid is local_amount.
-                $headerPaidAmount = ($payments->local_amount ?? 0);
-            } else {
-                $headerPaidAmount = ($payments->local_amount ?? 0) + $roundOffHeader;
-            }
-        @endphp
-
-        <div class="paid-amount-box">
-            <strong>Paid amount: {{ number_format($headerPaidAmount, $currencyDecimals ?? 2) }}</strong>
-            @if(($payments->round_off ?? 0) != 0)
-                &nbsp;|&nbsp; <strong>Round off: {{ number_format($payments->round_off,$currencyDecimals ?? 2) }}</strong>
-            @endif
-        </div>
-
-        <div class="table-responsive">
-            <table class="items">
-                <thead>
-                    <tr>
-                        <th class="text-left" style="width:4%">No</th>
-                        @if(isset($payments->account_type) && $payments->account_type === 'Expense')
-                            <th class="text-left">Description</th>
-                            <th class="text-right">Expense amount</th>
-                            <th class="text-right">Vat amount</th>
-                            <th class="text-right">Round off</th>
-                            <th class="text-right">Total amount</th>
-                        @else
-                            <th class="text-left">Reference date</th>
-                            <th class="text-left">Reference no</th>
-                            <th class="text-left">Other reference</th>
-                            <th class="text-right">Amount</th>
-                        @endif
-                    </tr>
-                </thead>
-                <tbody>
-                    @php
-                        $totalAmount = 0;
-                        $expenseAmount = 0;
-                        $vatAmount = 0;
-                        $roundOffValue = 0;
-                        $isExpense = isset($payments->account_type) && $payments->account_type === 'Expense';
-                    @endphp
-
-                    @if($isExpense)
-                        @php
-                            $expenseAmount = $payments->local_amount ?? 0;
-                            $vatAmount = $payments->vat_amount ?? 0;
-                            $roundOffValue = $payments->round_off ?? 0;
-                            $totalAmount = ($payments->total_amount ?? ($expenseAmount + $vatAmount + $roundOffValue));
-                        @endphp
-                        <tr>
-                            <td class="text-left">1</td>
-                            <td class="text-left">{{ $payments->narration ?? 'Expense payment' }}</td>
-                            <td class="text-right">{{ number_format($expenseAmount, $currencyDecimals ?? 2) }}</td>
-                            <td class="text-right">{{ number_format($vatAmount, $currencyDecimals ??2) }}</td>
-                            <td class="text-right">{{ number_format($roundOffValue,$currencyDecimals ?? 2) }}</td>
-                            <td class="text-right">{{ number_format($totalAmount,$currencyDecimals ?? 2) }}</td>
-                        </tr>
-
-                    @elseif(isset($accountsPaymentAllocation) && count($accountsPaymentAllocation) > 0)
-
-                        @foreach($accountsPaymentAllocation as $key=>$allocation)
-                            @php
-                                // FIXED: was always $payments->narration —
-                                // the payment's own single narration field,
-                                // identical on every row regardless of which
-                                // invoice it's for. The controller already
-                                // computes a real PER-INVOICE reference
-                                // (getReferenceNumber(), attached to
-                                // $allocation->outstanding->ref_no) but this
-                                // blade never read it — confirmed as the
-                                // actual cause of "Other Reference" showing
-                                // "-" on PM6704/PI3290, independent of the
-                                // controller-side wrong-table fix (which was
-                                // a real, separate bug, just not the one
-                                // driving this specific symptom). Now uses
-                                // the invoice's own reference when the
-                                // controller found one, only falling back to
-                                // the payment's narration when it didn't.
-                                $otherReference = $payments->narration ?? '-';
-                                $invoiceDate = '';
-                                $invoiceNo = '';
-
-                                if ($allocation->outstanding) {
-                                    $outstanding = $allocation->outstanding;
-                                    $invoiceDate = $outstanding->invoice_date ??
-                                                  $outstanding->created_at ??
-                                                  $outstanding->date ?? '';
-                                    $invoiceNo = $outstanding->invoice_no ??
-                                                $outstanding->voucher_no ??
-                                                'REF-' . $outstanding->id;
-
-                                // FIXED: was checking $outstanding->ref_no
-                                // here — but $outstanding is
-                                // $allocation->outstanding, which is
-                                // intercepted by the model's
-                                // getOutstandingAttribute() accessor (see
-                                // controller-side note) and can never carry
-                                // ref_no. The controller now attaches the
-                                // computed reference directly to
-                                // $allocation itself instead, which isn't
-                                // intercepted by anything.
-                                    if (!empty($allocation->computed_ref_no)) {
-                                        $otherReference = $allocation->computed_ref_no;
-                                    }
-                                } else {
-                                    $invoiceDate = $allocation->invoice_date ?? $payments->in_date ?? '';
-                                    $invoiceNo = $allocation->invoice_no ?? $allocation->reference_no ?? 'ALLOC-' . ($allocation->id ?? '');
-                                }
-
-                                $totalAmount += -1 * $allocation->paid_amount;
-                            @endphp
-
-                            <tr id="{{$allocation->id ?? ''}}">
-                                <td class="text-left">{{ $key + 1 }}</td>
-                                <td class="text-left">{{ $invoiceDate ? sys_date($invoiceDate) : '' }}</td>
-                                <td class="text-left">{{ $invoiceNo }}</td>
-                                <td class="text-left">{{ $otherReference }}</td>
-                                <td class="text-right">{{ number_format(-1 * $allocation->paid_amount,$currencyDecimals ?? 2) }}</td>
-                            </tr>
-                        @endforeach
-
-                        @php
-                            $roundOffValue = $payments->round_off ?? 0;
-                        @endphp
-
-                    @elseif(isset($payments->is_advance) && $payments->is_advance == 1)
-
-                        @php
-                            $totalAmount = $payments->local_amount ?? 0;
-                            $otherReference = $payments->narration ?? 'Advance payment';
-                            $roundOffValue = $payments->round_off ?? 0;
-                        @endphp
-
-                        <tr>
-                            <td class="text-left">1</td>
-                            <td class="text-left">{{ sys_date($payments->in_date ?? '') }}</td>
-                            <td class="text-left">Advance</td>
-                            <td class="text-left">{{ $otherReference }}</td>
-                            <td class="text-right">{{ number_format($payments->local_amount ?? 0,$currencyDecimals ?? 2) }}</td>
-                        </tr>
-
-                    @else
-                        @php
-                            $totalAmount = $payments->local_amount ?? 0;
-                            $roundOffValue = $payments->round_off ?? 0;
-                        @endphp
-                        <tr>
-                            <td class="text-left">1</td>
-                            <td class="text-left">{{ sys_date($payments->in_date ?? '') }}</td>
-                            <td class="text-left">{{ $payments->voucher_no ?? '' }}</td>
-                            <td class="text-left">{{ $payments->narration ?? 'Payment' }}</td>
-                            <td class="text-right">{{ number_format($payments->local_amount ?? 0,$currencyDecimals ?? 2) }}</td>
-                        </tr>
-                    @endif
-                </tbody>
-
-                @php
-                    // FIXED: was one shared formula
-                    // ($subtotalExcludingRoundOff - $roundOffValue) applied
-                    // to every branch — but each branch's relationship to
-                    // round_off is different:
-                    if ($isExpense) {
-                        // The row's own "Total amount" cell already computes
-                        // expenseAmount + vatAmount + roundOffValue (added
-                        // once) — the footer must match that, not
-                        // recompute a different number by subtracting
-                        // round off from (expense+vat) instead.
-                        $finalGrandTotal = $expenseAmount + $vatAmount + $roundOffValue;
-                    } elseif (isset($accountsPaymentAllocation) && count($accountsPaymentAllocation) > 0) {
-                        // UPDATED: with allocations, Bank/PDC posts the raw
-                        // typed amount (local_amount) — NOT the allocation
-                        // total. The invoice amounts being cleared (summed
-                        // in $totalAmount, shown per-row above) are real,
-                        // independent figures that can differ from the cash
-                        // actually paid by exactly round_off, with Round
-                        // Off itself absorbing the gap as its own account
-                        // (shown separately, next to Paid amount, above).
-                        // The actual cash figure — what this receipt is
-                        // really "for" — is local_amount.
-                        $finalGrandTotal = ($payments->local_amount ?? 0);
-                    } else {
-                        // Advance / plain payment: local_amount genuinely
-                        // excludes round_off, so it needs to be added
-                        // exactly once to reach the true final total.
-                        $finalGrandTotal = ($payments->local_amount ?? 0) + $roundOffValue;
-                    }
-
-                    $totalCols = $isExpense ? 6 : 5;
-                @endphp
-
-                <tfoot>
-                    {{-- Round off is shown in the header above, next to
-                         Paid amount, not repeated here. --}}
-                    <tr class="grand-total-row">
-                        <th colspan="{{ $totalCols - 1 }}" class="text-right">Total</th>
-                        <th class="text-right">{{ number_format($finalGrandTotal,$currencyDecimals ?? 2) }}</th>
-                    </tr>
-                </tfoot>
-            </table>
-
-            {{-- Narration now shown in the header meta-table above, next to
-                 the rest of the payment's identifying details, instead of
-                 down here after the whole itemized table — removed the
-                 duplicate that used to print it a second time in both
-                 places. --}}
-        </div>
+  <div class="sheet">
+    <div class="head">
+      <div class="co">
+        <h1>{{ $storeTitle }}</h1>
+        @if($store->address ?? null)<div class="addr">{{ trim($store->address) }}</div>@endif
+        @if(($store->contact_number ?? null) || ($store->phone ?? null))<div class="trn">Tel: {{ $store->contact_number ?? $store->phone }}@if($store->email ?? null) · {{ $store->email }}@endif</div>@endif
+        @if($store->trn ?? null)<div class="trn">{{ $vatLabel }}: {{ $store->trn }}</div>@endif
+      </div>
+      @if($store->logo ?? null)
+        <div class="logo"><img src="{{ config('app.asset_base_url') }}/uploads/store/{{ $store->logo }}" alt="Logo" onerror="this.style.display='none'"></div>
+      @endif
     </div>
 
-<div style="padding-left:18px" id="buttons">
-    <button onclick="window.print(); return false" style="background: #007bff;">
-        Print
-    </button>
+    <div class="title">
+      <div>
+        <h2>{{ $docTitle }}</h2>
+        <div class="sub">{{ $typeLabel }}{{ (int) $p->is_advance === 1 ? ' · advance' : '' }}</div>
+      </div>
+      <div class="no">Voucher number<b>{{ $p->voucher_no }}</b></div>
+    </div>
 
-    @if(Request::get('destination'))
-        <button onclick="window.location='{{URL::to(Request::get('destination'))}}'; return false" style="background: #6c757d;">
-            Close
-        </button>
-    @else
-        <button onclick="window.close(); return false" style="background: #6c757d;">
-            Close
-        </button>
-    @endif
-</div>
+    <div class="grid">
+      <div class="box">
+        <div class="k">Paid to</div>
+        <div class="name">{{ $payeeName ? $dn($payeeName) : '—' }}</div>
+        @if($na($payee->code ?? null))<div class="muted">Code: {{ $payee->code }}</div>@endif
+        @if($na($payee->address ?? null))<div class="muted">{{ $dn($payee->address) }}</div>@endif
+        @if($na($payee->trn ?? null))<div class="muted">{{ $vatLabel }}: {{ $payee->trn }}</div>@endif
+        @if($mode === 'Cheque' && $p->payee_name)<div class="muted" style="margin-top:4px"><b>Cheque payee:</b> {{ $p->payee_name }}</div>@endif
+      </div>
+      <div class="box">
+        <div class="meta">
+          <span>Date</span><b>{{ $dt($p->in_date) }}</b>
+          <span>Mode</span><b>{{ $mode ?: '—' }}</b>
+          @if($p->bank->bank_name ?? null)<span>{{ $mode === 'Cash' ? 'Cash account' : 'Bank' }}</span><b>{{ $p->bank->bank_name }}</b>@endif
+          @if($mode === 'Cheque')
+            <span>Cheque no</span><b>{{ $p->cheque_no ?: '—' }}</b>
+            <span>Cheque date</span><b>{{ $dt($p->cheque_date) ?: '—' }}</b>
+          @endif
+          @if(!empty($p->transfer_id))<span>Transfer ref</span><b>{{ $p->transfer_id }}</b>@endif
+          @if($code)<span>Currency</span><b>{{ $code }}</b>@endif
+          @if($cancelled)<span>Status</span><b style="color:#dc2626">Cancelled</b>@endif
+        </div>
+      </div>
+    </div>
 
-<script>
-    @if(Request::get('autoPrint') == 'true')
-        window.onload = function() {
-            window.print();
-        }
-    @endif
+    <div class="paid">
+      <div><div class="k">Amount paid</div><div class="amt">{{ $code }} {{ $money($total) }}</div></div>
+      <div class="w">{{ $code }} {{ pv_amount_words($total, $minor) }}</div>
+    </div>
 
-    window.onafterprint = function() {
-        @if(Request::get('autoClose') == 'true')
-            setTimeout(function() {
-                @if(Request::get('destination'))
-                    window.location = '{{URL::to(Request::get('destination'))}}';
-                @else
-                    window.close();
-                @endif
-            }, 500);
+    <table class="items">
+      @if($mode2 === 'expense')
+        <thead><tr><th class="c" style="width:5%">#</th><th>Description</th><th class="n" style="width:15%">Amount</th><th class="n" style="width:12%">VAT</th><th class="n" style="width:12%">Round off</th><th class="n" style="width:15%">Total</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="c">1</td>
+            <td>{{ $payeeName ? $dn($payeeName) : 'Expense' }}@if($p->narration)<div class="desc">{{ $p->narration }}</div>@endif</td>
+            <td class="n">{{ $money($p->local_amount) }}</td>
+            <td class="n">{{ $money($p->vat_amount) }}</td>
+            <td class="n">{{ $money($round) }}</td>
+            <td class="n"><b>{{ $money($total) }}</b></td>
+          </tr>
+        </tbody>
+      @elseif($mode2 === 'bills')
+        <thead><tr><th class="c" style="width:5%">#</th><th style="width:13%">Date</th><th>Reference</th><th>Other reference</th><th style="width:16%">Type</th><th class="n" style="width:16%">Amount</th></tr></thead>
+        <tbody>
+          @foreach($rows as $i => $r)
+            <tr>
+              <td class="c">{{ $i + 1 }}</td>
+              <td style="white-space:nowrap">{{ $dt($r['date']) }}</td>
+              <td><b>{{ $r['no'] }}</b></td>
+              <td>{{ $r['ref'] ?: '—' }}</td>
+              <td class="desc">{{ $r['type'] }}</td>
+              <td class="n">{{ $money($r['amt']) }}</td>
+            </tr>
+          @endforeach
+        </tbody>
+      @else
+        <thead><tr><th class="c" style="width:5%">#</th><th style="width:13%">Date</th><th>Description</th><th class="n" style="width:18%">Amount</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="c">1</td>
+            <td>{{ $dt($p->in_date) }}</td>
+            <td>{{ (int) $p->is_advance === 1 ? 'Advance payment' : 'Payment' }}@if($p->narration)<div class="desc">{{ $p->narration }}</div>@endif</td>
+            <td class="n">{{ $money($p->local_amount) }}</td>
+          </tr>
+        </tbody>
+      @endif
+    </table>
+
+    <div class="after">
+      <div class="notes">
+        @if($p->narration)
+          <div class="box"><div class="k">Narration</div><div class="muted">{{ $p->narration }}</div></div>
         @endif
-    };
-</script>
+        @if($mode2 === 'bills')
+          <div class="box"><div class="k">Summary</div><div class="muted">{{ count($rows) }} bill{{ count($rows) === 1 ? '' : 's' }} paid</div></div>
+        @endif
+      </div>
+      <div class="totals">
+        @if($mode2 === 'expense')
+          <div><span>Amount</span><b>{{ $money($p->local_amount) }}</b></div>
+          @if((float) $p->vat_amount)<div><span>VAT</span><b>{{ $money($p->vat_amount) }}</b></div>@endif
+        @elseif($mode2 === 'bills')
+          <div><span>Bills total</span><b>{{ $money($billsTotal) }}</b></div>
+        @else
+          <div><span>Amount</span><b>{{ $money($p->local_amount) }}</b></div>
+        @endif
+        @if($round)<div><span>Round off</span><b>{{ $money($round) }}</b></div>@endif
+        <div class="grand"><span>Total paid{{ $code ? ' (' . $code . ')' : '' }}</span><b>{{ $money($total) }}</b></div>
+      </div>
+    </div>
+
+    <div class="sign">
+      <div>Prepared by{{ $preparedBy ?? null ? ': ' . $preparedBy : '' }}</div>
+      <div>Approved by</div>
+      <div>Received by</div>
+    </div>
+
+    <div class="foot">This is a computer-generated payment voucher · {{ $storeTitle }}</div>
+  </div>
+
+  <script>
+    (function () {
+      var dest = @json($dest ? url($dest) : null);
+      function close() { if (dest) window.location = dest; else if (history.length > 1) history.back(); else window.close(); }
+      document.getElementById('pvClose').addEventListener('click', function (e) { e.preventDefault(); close(); });
+      @if(request('autoPrint') == 'true') window.addEventListener('load', function () { window.print(); }); @endif
+      @if(request('autoClose') == 'true') window.onafterprint = function () { setTimeout(close, 500); }; @endif
+    })();
+  </script>
 </body>
 </html>
