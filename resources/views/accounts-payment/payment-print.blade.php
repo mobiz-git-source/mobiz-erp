@@ -253,13 +253,16 @@
       </div>
     </div>
 
-    <div class="sign">
-      <div>Prepared by{{ $preparedBy ?? null ? ': ' . $preparedBy : '' }}</div>
-      <div>Approved by</div>
-      <div>Received by</div>
-    </div>
+    {{-- signatures only where the payee takes cash or a cheque by hand; a transfer is proved by the bank statement --}}
+    @if(in_array($mode, ['Cash', 'Cheque'], true))
+      <div class="sign">
+        <div>Prepared by{{ $preparedBy ?? null ? ': ' . $preparedBy : '' }}</div>
+        <div>Approved by</div>
+        <div>Received by</div>
+      </div>
+    @endif
 
-    <div class="foot">This is a computer-generated payment voucher · {{ $storeTitle }}</div>
+    <div class="foot">@if(!in_array($mode, ['Cash', 'Cheque'], true) && ($preparedBy ?? null))Entered by {{ $preparedBy }}@if($p->created_at ?? null) on {{ $dt($p->created_at) }}@endif · @endif This is a computer-generated payment voucher · {{ $storeTitle }}</div>
   </div>
 
   <script>

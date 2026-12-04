@@ -124,7 +124,7 @@ Keywords: payment, pay supplier, supplier payment, payment voucher, cheque payme
 1. Open [Payments](/accounts-payment) and click **New** ([New payment](/accounts-payment/create)).
 2. Choose the supplier, the payment mode (cash, bank transfer, cheque) and the bank, then tick the bills to pay and the amounts.
 3. Save. A cheque payment goes to the PDC list as a post-dated cheque until it is cleared.
-4. To print the voucher, open the payment and click **Print**. It shows who was paid, the mode and bank (cheque no and date for a cheque), every bill paid with its supplier reference, the round off, the total paid in figures and words, and lines for Prepared / Approved / Received by.
+4. To print the voucher, open the payment and click **Print**. It shows who was paid, the mode and bank (cheque no and date for a cheque), every bill paid with its supplier reference, the round off and the total paid in figures and words. Cash and cheque vouchers have lines for Prepared / Approved / Received by; a bank transfer shows who entered it instead.
 Expense payments without a supplier: [New expense payment](/payment/create). Petty cash: [New petty cash](/petty-cash/create).
 
 ## Sales: quotation, sales order, invoice
