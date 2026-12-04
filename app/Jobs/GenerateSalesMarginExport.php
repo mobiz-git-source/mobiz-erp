@@ -60,7 +60,8 @@ public function handle(SalesMarginReportService $service): void
             $groupCustomerIds,
             $this->salesExecutiveUserId
         )->get();
-        $rows = $service->attachWeightedAvgCogs($rows, $this->storeId);
+        $rows = $service->finishRows($rows, $this->storeId, $this->reportType, $this->fromDate, $this->toDate, $this->search,
+            $this->customerId, $groupCustomerIds, $this->salesExecutiveUserId);   // (2026-12-04) grouped reports: weighted over the lines
 
         [$relativePath, $friendlyName] = $this->writeSpreadsheet($rows);
 
@@ -109,7 +110,7 @@ public function handle(SalesMarginReportService $service): void
     $headers   = [
         'A' => 'Date',
         'B' => 'Invoice No',
-        'C' => 'Product',
+        'C' => ['customer' => 'Customer', 'salesman' => 'Sales executive'][$this->reportType] ?? 'Product',
         'D' => 'Unit', // NEW: Added Unit column
         'E' => 'Revenue (AED)',
         'F' => 'COGS (AED)',
