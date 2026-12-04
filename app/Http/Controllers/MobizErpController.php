@@ -20172,17 +20172,23 @@ private function sales_findBlockingReceiptNo($goodsOut)
     public function sales_picklist_cancel($id)
     {
         try {
-            $goods_out=PickList::find($id);
-            $out_detail = PickListDetail::where('goods_out_id',$goods_out->id)->get();
-            foreach ($out_detail as $detail)
-            {
-                $update = GoodsOutOrder::where('id',$detail->so_id)
-                ->update(['convert_to_picklist' => 0,'pick_list_id'=>0]);
-                $detail->status=0;
-            }
-            $goods_out->status=0;
-            $goods_out->save();
-            return back();
+            // (2026-12-04) the lines were set to 0 but never saved, so a cancelled pick list's lines stayed active (1).
+            // Now: only this company's pick list; its active lines (1) become cancelled (0) - lines already invoiced (2)
+            // keep their status - and only the sales orders of those active lines go back to "to pick".
+            $storeId = (int) Auth::user()->store_id;
+            $goods_out = PickList::where('store_id', $storeId)->find($id);
+            if (!$goods_out) return redirect('picklists')->with('error', 'Pick list not found.');
+            if ((int) $goods_out->status === 0) return back()->with('error', 'Pick list ' . $goods_out->invoice_no . ' is already cancelled.');
+            DB::transaction(function () use ($goods_out) {
+                $active = PickListDetail::where('goods_out_id', $goods_out->id)->where('status', 1);
+                $soIds = (clone $active)->pluck('so_id')->filter()->unique()->values()->all();
+                (clone $active)->update(['status' => 0]);
+                if ($soIds) GoodsOutOrder::whereIn('id', $soIds)->update(['convert_to_picklist' => 0, 'pick_list_id' => 0]);
+                $goods_out->status = 0;
+                $goods_out->save();
+            });
+            Cache::forget('backorders:' . $storeId);
+            return back()->with('success', 'Pick list ' . $goods_out->invoice_no . ' cancelled.');
         } catch (\Exception $e) {
             return $this->sales_friendlyStockError($e);
           }
@@ -34008,8 +34014,8 @@ public function sales_delivery_note(Request $request)
 
     /**
      * (2026-12-04) The backorder lines of a company, as plain rows, kept 2 minutes (a search, sort or next page does not
-     * read them again). Same rule as before: order not cancelled / closed / deleted, line open and not fully approved,
-     * with a pick-list line that is not "delivered" (status 1).
+     * read them again): order not cancelled / closed / deleted, line open and not fully approved, with an invoiced
+     * pick-list line (status 2).
      */
     private function sales_backordersAll(int $storeId, bool $fresh = false): array
     {
@@ -34025,8 +34031,10 @@ public function sales_delivery_note(Request $request)
                 ->where('o.store_id', $storeId)->where('o.status', '!=', 0)->where('o.close_status', 0)->whereNull('o.deleted_at')
                 ->whereNull('d.deleted_at')->where('d.close_status', 0)
                 ->whereColumn('d.quantity', '>', 'd.approved_quantity')
+                // (2026-12-04) invoiced (2), was "not 1": a cancelled pick list's lines (0) are not backorders - their
+                // orders go back to "to pick"
                 ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('pick_list_detail')
-                    ->whereColumn('pick_list_detail.so_detail_id', 'd.id')->where('pick_list_detail.status', '<>', 1))
+                    ->whereColumn('pick_list_detail.so_detail_id', 'd.id')->where('pick_list_detail.status', 2))
                 ->orderByDesc('d.id')
                 ->get(['d.id', 'o.id as so_id', 'o.invoice_no as so_no', 'o.in_date', 'c.name as customer', 'us.name as user',
                        'p.name as product', 'u.name as unit', 'd.quantity as ordered', 'd.approved_quantity as invoiced']);
