@@ -34,6 +34,12 @@ return [
     // (2026-11-20) every app call must carry a valid login token, and its store_id must be the user's company
     // (App\Mobile\Http\Middleware\MobileAuthCheck): off | log | enforce. Log first, check the log, then enforce.
     'auth_mode' => env('MOBILE_AUTH_MODE', 'log'),
+    // (2026-12-04) oldest app version allowed (App\Mobile\Http\Middleware\MobileMinVersion), e.g. 3.4.155. Empty = off.
+    // Older builds get HTTP 426 "Please update the app" on every call, login included.
+    'min_app_version' => env('MOBILE_MIN_APP_VERSION', ''),
+    // true = a call with no app-version header at all counts as an old build. Turn on only once the log shows the
+    // current build always sends it ("MobileVersion no app-version sent" lines stop).
+    'require_app_version' => filter_var(env('MOBILE_REQUIRE_APP_VERSION', false), FILTER_VALIDATE_BOOLEAN),
 
     // (2026-11-21) saves protected by the Idempotency-Key header (App\Mobile\Http\Middleware\MobileIdempotency): the same
     // key sent again gets the original reply instead of a second document. Sales returns have their own guard (not listed).
