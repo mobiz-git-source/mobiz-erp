@@ -5853,6 +5853,25 @@ public function payments_payment_print($id)
 /**
  * Get reference number based on invoice type and master_id
  */
+/** (2026-12-04) page of the document behind an outstanding row (Bills paid links on the payment view); null if none */
+private function payments_docUrl(string $type, int $masterId, string $accountType): ?string
+{
+    if ($masterId <= 0) return null;
+    $map = $accountType === 'Supplier'
+        ? ['purchase' => 'warehouse-purchase.view', 'purchase_return' => 'warehouse-purchase-return.view',
+           'CreditNote' => 'credit-note-supplier.print', 'DebitNote' => 'supplier-debit-note.print', 'PartyOffset' => 'party-offset.print']
+        : ($accountType === 'Customer'
+            ? ['sales' => 'vansale.view', 'Receipt' => 'payment-collection.view', 'PartyOffset' => 'party-offset.print',
+               'CreditNote' => 'credit-note.print', 'DebitNote' => 'customer-debit-note.print']
+            : []);
+    $name = $map[$type] ?? null;
+    try {
+        return $name && Route::has($name) ? route($name, $masterId) : null;
+    } catch (\Throwable $e) {
+        return null;
+    }
+}
+
 private function payments_getReferenceNumber($masterId, $invoiceType)
 {
     if (!$masterId || !$invoiceType) {
@@ -5931,6 +5950,8 @@ public function payments_payment_view($id)
                     }
 
                     $allocation->outstanding = $outstanding;
+                    // (2026-12-04) the bill's own page, when there is one for its type
+                    $allocation->doc_url = $outstanding ? $this->payments_docUrl((string) $outstanding->invoice_type, (int) $outstanding->master_id, (string) $payments->account_type) : null;
 
                     if ($outstanding && $payments->payment_mode === 'Advance') {
                         $allocation->ref_no = $this->payments_getReferenceNumber(

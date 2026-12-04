@@ -12,6 +12,7 @@
     $expenseTotal = (float) ($p->local_amount ?? 0) + (float) ($p->vat_amount ?? 0) + (float) ($p->round_off ?? 0);
 @endphp
 <style>
+  .ap-doc { color:#3730a3 !important; white-space:nowrap; } .ap-doc:hover { text-decoration:underline; } .ap-doc i { font-size:.8rem; opacity:.6; }
   .pv-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:14px 18px; padding:14px 16px; }
   .pv-f span { display:block; font-size:.64rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
   .pv-f b { font-size:.9rem; font-weight:600; }
@@ -86,7 +87,7 @@
                   <tr>
                     <td class="no">{{ $loop->iteration }}</td>
                     <td>{{ $o && $o->invoice_date ? sys_date($o->invoice_date) : '—' }}</td>
-                    <td><b>{{ $o->invoice_no ?? ('Transaction #' . $a->transaction_id) }}</b></td>
+                    <td>@if(!empty($a->doc_url))<a href="{{ $a->doc_url }}" class="ap-doc" title="Open {{ $o->invoice_no }}"><b>{{ $o->invoice_no }}</b> <i class="mdi mdi-open-in-new"></i></a>@else<b>{{ $o->invoice_no ?? ('Transaction #' . $a->transaction_id) }}</b>@endif</td>
                     <td><span class="ap-pill mute">{{ $o->invoice_type ?? ($p->account_type == 'Employee' ? 'Employee payment' : $p->account_type) }}</span></td>
                     <td class="n">{{ $m($amt) }}</td>
                   </tr>
