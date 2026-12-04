@@ -99336,14 +99336,17 @@ private function tradeSum_data(Request $request, string $kind)
             if ($f['view'] === 'product') {
                 $q->groupBy('d.item_id', 'd.unit')->selectRaw('d.item_id AS k1, d.unit AS k2');
             } elseif ($f['view'] === 'party') {
-                $q->groupBy($pc)->selectRaw("$pc AS k1, NULL AS k2");
+                // (2026-12-04) sales to staff have no customer, only employee_id: one row per employee (negative key)
+                $pk = $kind === 'sales' ? "COALESCE($pc, -COALESCE($h.employee_id, 0))" : $pc;
+                $q->groupByRaw($pk)->selectRaw("$pk AS k1, NULL AS k2");
             } elseif ($f['view'] === 'salesman') {
                 // (2026-12-04) each sale goes to whoever held the customer's route on the sale date (as the salesman
                 // filter and the dashboard); a customer without a route then: "No sales executive"
                 $q = $this->tradeSum_base($c, $f, true, false);
                 $q->leftJoin('route_assign as ra', function ($j) use ($h) {
                     $j->on('ra.route_id', '=', 'customers.route_id')->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('ra', "$h.in_date"));
-                })->groupByRaw('COALESCE(ra.user_id, 0)')->selectRaw('COALESCE(ra.user_id, 0) AS k1, NULL AS k2');
+                })->groupByRaw("COALESCE(ra.user_id, CASE WHEN $h.customer_id IS NULL THEN -1 ELSE 0 END)")
+                  ->selectRaw("COALESCE(ra.user_id, CASE WHEN $h.customer_id IS NULL THEN -1 ELSE 0 END) AS k1, NULL AS k2");   // -1: sales to staff
             } else {
                 $q->groupBy('p.category_id')->selectRaw('COALESCE(p.category_id, 0) AS k1, NULL AS k2');
             }
@@ -99425,7 +99428,10 @@ private function tradeSum_data(Request $request, string $kind)
                 }
                 unset($x);
             } elseif ($f['view'] === 'party') {
-                $names = $ids ? DB::table($c['party'])->whereIn('id', $ids)->pluck('name', 'id') : collect();
+                $pos = array_values(array_filter($ids, fn ($v) => $v > 0));
+                $names = $pos ? DB::table($c['party'])->whereIn('id', $pos)->pluck('name', 'id') : collect();
+                $negs = array_map(fn ($v) => -$v, array_values(array_filter($ids, fn ($v) => $v < 0)));
+                $emps = $negs ? DB::table('payroll_master')->whereIn('id', $negs)->pluck('name', 'id') : collect();
                 $sm = collect();
                 if ($kind === 'sales' && $ids) {   // salesman of each customer's route (now)
                     $sm = DB::table('customers as cu')->join('route_assign as ra', 'ra.route_id', '=', 'cu.route_id')->join('users as u', 'u.id', '=', 'ra.user_id')
@@ -99433,15 +99439,22 @@ private function tradeSum_data(Request $request, string $kind)
                         ->groupBy('cu.id')->selectRaw("cu.id, GROUP_CONCAT(DISTINCT u.name ORDER BY u.name SEPARATOR ', ') AS names")->pluck('names', 'id');
                 }
                 foreach ($rows as &$x) {
-                    $x['label'] = isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : '(unknown)';
+                    if ($x['id'] < 0) {   // (2026-12-04) sale to an employee
+                        $x['label'] = isset($emps[-$x['id']]) ? html_entity_decode((string) $emps[-$x['id']], ENT_QUOTES) : 'Employee #' . (-$x['id']);
+                        $x['sub'] = 'Staff sale (employee)';
+                        continue;
+                    }
+                    $x['label'] = $x['id'] === 0 ? '(no customer)' : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : '(deleted customer #' . $x['id'] . ')');
                     $x['sub'] = (string) ($sm[$x['id']] ?? '');
                 }
                 unset($x);
             } elseif ($f['view'] === 'salesman') {
                 $names = $ids ? DB::table('users')->whereIn('id', $ids)->pluck('name', 'id') : collect();
                 foreach ($rows as &$x) {
-                    $x['label'] = $x['id'] === 0 ? 'No sales executive (customer without a route)' : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : 'User ' . $x['id']);
-                    $x['drill'] = $x['id'] === 0 ? 'none' : (string) $x['id'];   // (2026-12-04) click: this salesman's customers
+                    $x['label'] = $x['id'] === 0 ? 'No sales executive (customer without a route)'
+                        : ($x['id'] === -1 ? 'Staff sales (sold to employees, no customer)'
+                        : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : 'User ' . $x['id']));
+                    $x['drill'] = $x['id'] <= 0 ? 'none' : (string) $x['id'];   // (2026-12-04) click: this salesman's customers
                 }
                 unset($x);
             } else {
