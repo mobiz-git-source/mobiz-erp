@@ -580,6 +580,12 @@ Keywords: job invoice, invoice job, part invoice, invoice stages, job purchase, 
 1. **Invoice** (on the job, accounts and admins): one page. The stages still to invoice are ticked with the amount left; untick what is not invoiced now or change an amount for a part invoice. Set the date, invoice type, VAT, bank, currency (and rate), discount and round-off; the totals update as you type. **Create draft invoice** sends it to **Invoices to approve**; the accounts entries are made when it is approved.
 2. **Purchase** (on the job): the stages without a purchase yet; stages with a cost are ticked. Choose the supplier, date and bill number, check the quantity, rate, currency and VAT of each line, then **Create purchase**. It is linked to the job's stages.
 
+## Jobs profit and turnaround report
+Keywords: job profit, margin, job profitability, revenue by job type, stage turnaround, how long stages take, stuck jobs
+1. [Profit report](/jobs-report) (also on the Jobs dashboard): choose the period, and a job type or client if you like.
+2. **Invoiced** counts approved job invoices (before VAT); **Costs** the purchases made for the jobs; **Profit** and margin are the difference. Shown by month, by job type, for the top clients and for the 25 biggest jobs.
+3. **Stage turnaround**: for each stage, the average time from the first task started to the last one done, and the stages open now with how long they have been open. In red: open longer than 1.5× that stage's usual time (where jobs are stuck).
+
 ## Jobs board
 Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs
 1. [Jobs board](/jobs-board) (also **Board** on Jobs and the dashboard) shows every open job as a card: **To start**, **In progress**, **Ready to invoice** (all tasks done, not fully invoiced) and **Done** (finished in the last 60 days).

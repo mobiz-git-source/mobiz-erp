@@ -120,6 +120,7 @@
         <div class="mz-right">
           <a class="mz-hb" href="{{ url('trademarks') }}"><i class="mdi mdi-registered-trademark"></i> Trademarks</a>
           <a class="mz-hb" href="{{ url('jobs-board') }}"><i class="mdi mdi-view-column-outline"></i> Board</a>
+          <a class="mz-hb" href="{{ url('jobs-report') }}"><i class="mdi mdi-chart-box-outline"></i> Profit report</a>
           <a class="mz-hb" href="{{ url('jobs') }}"><i class="mdi mdi-briefcase-outline"></i> Jobs</a>
           <a class="mz-hb solid" href="{{ route('quotations.create') }}"><i class="mdi mdi-plus"></i> New quotation</a>
         </div>
