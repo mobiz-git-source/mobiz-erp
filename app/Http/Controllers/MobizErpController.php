@@ -158787,8 +158787,8 @@ public function dms_documentstore(Request $request)
             'reference_no'  => 'required|string',
             'issue_date'    => 'required|date',
             'expired_date'  => 'nullable|date|after_or_equal:issue_date',
-            'files.*'       => 'required',
-        ]);
+            'files.*'       => 'required|file|max:20480',   // (2026-12-05) 20 MB per file, same as upload_max_filesize
+        ], ['files.*.max' => 'Each file can be up to 20 MB.', 'files.*.uploaded' => 'A file was too large to upload (max 20 MB each).']);
 
         // ✅ IDEMPOTENCY GUARD — blocks duplicate document creation on double-click or retry.
         $idempotencyToken = $request->input('idempotency_token');
