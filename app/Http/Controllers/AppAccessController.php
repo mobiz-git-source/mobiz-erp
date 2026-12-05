@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
- * (2026-12-06) App access: which app icons each app user gets, like the web menu access. A user left on "role default"
+ * (2026-12-06) App access (the App programs tab of User access, user/access view): which app icons each app user gets, like the web menu access. A user left on "role default"
  * keeps what their app role shows; ticking icons for a user makes that list exactly theirs (add or take away icons,
  * and choose the screen an added icon shows on).
  */
@@ -22,23 +22,6 @@ class AppAccessController extends Controller
             ->where('u.store_id', $this->sid())->whereIn('u.user_type', ['app', 'both'])
             ->when(\Illuminate\Support\Facades\Schema::hasColumn('users', 'deleted_at'), fn ($q) => $q->whereNull('u.deleted_at'))
             ->orderBy('u.name')->get(['u.id', 'u.name', 'u.email', 'u.app_rol_id', 'r.name as role']);
-    }
-
-    public function index(Request $request)
-    {
-        if (!AppAccess::ready()) return view('app-access.index', ['ready' => false]);
-        $users = $this->appUsers();
-        $custom = DB::table('app_user_icons')->where('store_id', $this->sid())->groupBy('user_id')->selectRaw('user_id, COUNT(*) n')->pluck('n', 'user_id');
-        $sel = $users->firstWhere('id', (int) $request->user) ?? null;
-        $data = ['ready' => true, 'users' => $users, 'custom' => $custom, 'sel' => $sel, 'company' => AppAccess::companyIcons($this->sid())];
-        if ($sel) {
-            $data['access'] = AppAccess::forUser((object) ['id' => $sel->id, 'store_id' => $this->sid(), 'app_rol_id' => $sel->app_rol_id]);
-            $on = [];
-            foreach ($data['access']['icons'] as $screen => $list) foreach ($list as $i) $on[$i->id] ??= $screen;
-            $data['on'] = $on;
-            $data['others'] = $users->filter(fn ($u) => $u->id !== $sel->id && isset($custom[$u->id]))->values();
-        }
-        return view('app-access.index', $data);
     }
 
     public function save(Request $request, $userId)
@@ -57,14 +40,14 @@ class AppAccessController extends Controller
             DB::table('app_user_icons')->where('user_id', $u->id)->delete();
             DB::table('app_user_icons')->insert($rows);
         });
-        return redirect()->route('app-access', ['user' => $u->id])->with('success', $u->name . ': ' . count($rows) . ' icon(s) saved. They show in the app at the next start (or after logging in again).');
+        return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ': ' . count($rows) . ' icon(s) saved. They show in the app at the next start (or after logging in again).');
     }
 
     public function reset($userId)
     {
         $u = $this->appUsers()->firstWhere('id', (int) $userId) ?? abort(404);
         DB::table('app_user_icons')->where('user_id', $u->id)->delete();
-        return redirect()->route('app-access', ['user' => $u->id])->with('success', $u->name . ': list removed (the old app role applies again).');
+        return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ': list removed (the old app role applies again).');
     }
 
     public function copy(Request $request, $userId)
@@ -78,6 +61,6 @@ class AppAccessController extends Controller
             DB::table('app_user_icons')->where('user_id', $u->id)->delete();
             if ($rows) DB::table('app_user_icons')->insert($rows);
         });
-        return redirect()->route('app-access', ['user' => $u->id])->with('success', $u->name . ' now has the same icons as ' . $from->name . '.');
+        return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ' now has the same icons as ' . $from->name . '.');
     }
 }

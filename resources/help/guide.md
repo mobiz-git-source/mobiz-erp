@@ -12,12 +12,13 @@ Keywords: user, new user, add user, login, staff account, create user, employee 
 A user only sees the menus ticked for them. A shop admin sees every menu that is switched on for the store.
 
 ## Give a user access to menus (permissions)
-Keywords: access, permission, menu access, rights, cannot see menu, hide menu, user access, privileges
-1. Open [User Access](/user-access-list).
-2. Choose **User View** to tick menus for one user (Select User), or **Program View** to tick one menu for many users (Select Program).
-3. Tick the menus, or use **Select All / Deselect All**, then click **Save User Access**.
-4. The user signs out and in again (or refreshes) to see the new menus.
-If a menu is missing for everyone, it is not switched on for the store: ask Mobiz support.
+Keywords: access, permission, menu access, rights, cannot see menu, hide menu, user access, privileges, home page, app access
+1. Open [User Access](/user-access-list) (or **Access** next to a user on [Users](/user)).
+2. **By user**: pick the user on the left. The list shows each user's web menus (**web: n**) and app programs (**app: n**).
+3. **Web menus** tab: tick the screens the user can open (tick a section's box for all of it), choose their **Home** page among the ticked dashboards, and click **Save web menus**.
+4. **App programs** tab (app users): see "App access" below.
+5. **By menu**: pick one menu and tick every user who may open it, then **Save**.
+The new menus work within 5 minutes. A shop admin sees every menu switched on for the store. If a menu is missing for everyone, it is not switched on for the store: ask Mobiz support.
 
 ## Roles
 Keywords: role, roles, admin role, accounts role, sales role, approval role
@@ -174,10 +175,10 @@ Keywords: sales return, so return, return from customer, credit for return, conf
 
 ## App access (which programs a user has in the mobile app)
 Keywords: app access, mobile app icons, app permissions, app menu, give app access, remove app icon, driver app, salesman app, management dashboard app, invoice approval app
-1. [App access](/app-access) (also **App access** next to a user on [Users](/user)) lists the app users with how many programs they have; **not set** means they have no list yet and the app shows what their old app role showed.
-2. Pick a user: every program the company has in the app shows by screen (Home, Customer, Driver, Store, and Management for the management dashboard and invoice approval). Tick what the user may use, untick what they may not; **on** chooses the screen an icon shows on.
-3. **Save**. The user gets it the next time the app starts or after logging in again. **Copy from** gives them the same list as another user; **Clear list** removes it.
-4. Access follows the ticked programs, not the role. Programs the company does not have never show. Invoices someone is asked to approve always reach them.
+1. Open [User Access](/user-access-list), pick the user and open the **App programs** tab (only for users of type App or Both). **app: not set** means they have no list yet and the app shows what their old app role showed.
+2. Every program the company has in the app shows by screen (Home, Customer, Driver, Store, and Management for the management dashboard and invoice approval). Tick what the user may use, untick what they may not; **on** chooses the screen an icon shows on.
+3. Click **Save app programs**. The user gets it the next time the app starts or after logging in again. **Copy from** gives them the same list as another user; **Clear list** removes it.
+4. Access follows the ticked programs, not the role. Programs set to No for the company (Mobiz admin icon settings) are not listed and nobody gets them. Invoices someone is asked to approve always reach them.
 
 ## POS sale
 Keywords: pos, point of sale, counter, cash sale, shop sale, open counter, close counter

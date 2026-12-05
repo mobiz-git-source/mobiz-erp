@@ -389,7 +389,8 @@ Route::get('/products/{id}/units', [MobizErpController::class, 'production_getUn
     // Route::get('user', [MobizErpController::class, 'userMaster_index']);
     // (2026-11-16) was Route::resource('user', UserController::class) - explicit routes, only actions that exist
     // (2026-12-06) App access: the mobile app icons of each app user (role default, or their own list)
-    Route::get('app-access', [\App\Http\Controllers\AppAccessController::class, 'index'])->name('app-access');
+    // (2026-12-06) App access is a tab of User access now: the old address opens it
+    Route::get('app-access', [\App\Http\Controllers\UserAccessController::class, 'legacyApp'])->name('app-access');
     Route::post('app-access/{user}', [\App\Http\Controllers\AppAccessController::class, 'save'])->whereNumber('user')->name('app-access.save');
     Route::post('app-access/{user}/reset', [\App\Http\Controllers\AppAccessController::class, 'reset'])->whereNumber('user')->name('app-access.reset');
     Route::post('app-access/{user}/copy', [\App\Http\Controllers\AppAccessController::class, 'copy'])->whereNumber('user')->name('app-access.copy');
@@ -1483,7 +1484,7 @@ Route::get('/depreciation-calculation/{id}', [MobizErpController::class, 'deprec
 Route::get('/depreciation-calculation.confirm/{id}', [MobizErpController::class, 'depreciation_confirm'])->name('depreciation-calculation.confirm');
 Route::delete('/depreciation-calculation/{id}', [MobizErpController::class, 'depreciation_destroy'])->name('depreciation-calculation.destroy');
 
-Route::get('/user/{id}/menu', [MobizErpController::class, 'menu_menu'])->name('store.menu');
+Route::get('/user/{id}/menu', [\App\Http\Controllers\UserAccessController::class, 'legacyMenu'])->name('store.menu');   // (2026-12-06) now the Web menus tab of User access
 Route::post('/user/{id}/menu/store', [MobizErpController::class, 'menu_store'])->name('menu.store');
 Route::get('journal-operation-report', [MobizErpController::class, 'journalRpt_index'])->name('journal.operation.report');
 Route::get('/journal-report/print', [MobizErpController::class, 'journalRpt_print'])->name('journal-report.print');
@@ -2901,9 +2902,9 @@ Route::get('/unapproved-activities', [MobizErpController::class, 'quotation_unap
 Route::get('/unapproved-activities-job', [MobizErpController::class, 'quotation_unapprovedActivitiesListFromJob'])->name('unapproved.activities.job');
 
 // Menu Matrix Routes
-Route::get('/user-access-list', [MobizErpController::class, 'menu_menuMatrix'])->name('user.access');
-Route::post('/user-access/store', [MobizErpController::class, 'menu_menuMatrixStore'])->name('user.access.store');
-Route::post('/user-access/set-view', [MobizErpController::class, 'menu_setViewType'])->name('user.access.setView');
+// (2026-12-06) User access: web menus and app programs per user, or the users of one menu
+Route::get('/user-access-list', [\App\Http\Controllers\UserAccessController::class, 'index'])->name('user.access');
+Route::post('/user-access/store', [\App\Http\Controllers\UserAccessController::class, 'saveMenuUsers'])->name('user.access.store');
 Route::post('/job-invoice/{id}/cancel', [MobizErpController::class, 'jobInv_cancelJobInvoice'])->name('job.invoice.cancel');
 
 Route::get('shift-report', [MobizErpController::class, 'production_shift_report_index'])->name('shift.report.index');
