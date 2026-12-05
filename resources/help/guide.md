@@ -573,6 +573,13 @@ Keywords: job invoice, invoice job, part invoice, invoice stages, job purchase, 
 1. **Invoice** (on the job, accounts and admins): one page. The stages still to invoice are ticked with the amount left; untick what is not invoiced now or change an amount for a part invoice. Set the date, invoice type, VAT, bank, currency (and rate), discount and round-off; the totals update as you type. **Create draft invoice** sends it to **Invoices to approve**; the accounts entries are made when it is approved.
 2. **Purchase** (on the job): the stages without a purchase yet; stages with a cost are ticked. Choose the supplier, date and bill number, check the quantity, rate, currency and VAT of each line, then **Create purchase**. It is linked to the job's stages.
 
+## Morning digest and document expiry alerts
+Keywords: daily digest, task reminder, overdue tasks email, document expiry, POA expiry, trade licence expiry
+1. Switch on under System setup › **jobs_daily_digest** = yes.
+2. Every morning at 07:30 each person with open job tasks gets an email and an app notice: their overdue tasks, tasks due today and tasks in progress.
+3. Admins and operations managers get the team view: overdue tasks by person (with the oldest), and documents expiring in the next 30 days or expired in the last 7: trademark documents with an expiry date and checklist items with a valid-until date (e.g. trade licence, POA).
+4. Emails need the company's Store email settings; without them only the app notice is sent.
+
 ## Jobs board
 Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs
 1. [Jobs board](/jobs-board) (also **Board** on Jobs and the dashboard) shows every open job as a card: **To start**, **In progress**, **Ready to invoice** (all tasks done, not fully invoiced) and **Done** (finished in the last 60 days).
