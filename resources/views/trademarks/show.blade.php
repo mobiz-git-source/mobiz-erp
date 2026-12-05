@@ -109,7 +109,7 @@
       <div class="mz-hero">
         <div>
           <h1>{{ $t->trademark }}</h1>
-          <p>{{ $t->customer->name ?? 'No client' }} · {{ $t->classMaster ? 'Class ' . $t->classMaster->name : '' }}{{ $t->country ? ' · ' . $t->country->name : '' }}</p>
+          <p>{{ $t->customer->name ?? 'No client' }} · {{ $t->classMaster ? 'Class ' . $t->classMaster->name : '' }}{{ $t->country_name ? ' · ' . $t->country_name : '' }}</p>
         </div>
         <div class="mz-right">
           <a class="mz-hb" href="{{ route('trademarks.index') }}"><i class="mdi mdi-arrow-left"></i> Trademarks</a>
@@ -157,7 +157,7 @@
           <div class="mz-card-h"><h3>Details</h3><small>added {{ $t->created_at ? sys_date($t->created_at) : '' }}{{ $t->user ? ' by ' . $t->user->name : '' }}</small></div>
           <div class="tmv-dl">
             <div><span>Class</span><b>{{ $t->classMaster ? 'Class ' . $t->classMaster->name : '–' }}</b></div>
-            <div><span>Country</span><b>{{ $t->country->name ?? '–' }}</b></div>
+            <div><span>Country</span><b>{{ $t->country_name ?? '–' }}</b></div>
             <div><span>Application no</span><b>{{ $t->application_no ?: '–' }}</b></div>
             <div><span>Application date</span><b>{{ $fmt($t->application_date) }}</b></div>
             <div><span>Publication date</span><b>{{ $fmt($t->publication_date) }}</b></div>

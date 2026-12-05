@@ -97,6 +97,14 @@ class Trademark extends Model
         return $this->belongsTo(Country::class, 'country_id'); // Add this relationship
     }
 
+    /** (2026-12-05) the country's name. The table also has an old text column "country", which hides the relation
+     *  when read as $t->country, so read the relation itself. */
+    public function getCountryNameAttribute(): ?string
+    {
+        $c = $this->relationLoaded('country') ? $this->getRelation('country') : $this->country()->first();
+        return $c->name ?? null;
+    }
+
     /** (2026-12-05) status changes, newest first */
     public function statusLog()
     {
