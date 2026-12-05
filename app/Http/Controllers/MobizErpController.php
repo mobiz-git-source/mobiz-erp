@@ -158796,46 +158796,15 @@ private function dms_saveFile(\Illuminate\Http\UploadedFile $file, int $docId): 
     $dir = storage_path('app/public/documents');
     if (!is_dir($dir)) @mkdir($dir, 0775, true);
     $src = $file->getRealPath();
-    $size = (int) $file->getSize();
-
-    try {
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && $size > 300 * 1024) {
-            $img = \Intervention\Image\Facades\Image::make($src)->orientate();
-            $img->resize(2000, 2000, function ($c) { $c->aspectRatio(); $c->upsize(); });
-            $alpha = false;
-            if ($ext === 'png' && function_exists('imagecolorat')) {
-                $core = $img->getCore();
-                if (is_resource($core) || $core instanceof \GdImage) {
-                    $w = imagesx($core); $h = imagesy($core);
-                    for ($i = 0; $i < 400 && !$alpha; $i++) {
-                        $a = (imagecolorat($core, random_int(0, $w - 1), random_int(0, $h - 1)) >> 24) & 0x7F;
-                        if ($a > 0) $alpha = true;
-                    }
-                }
-            }
-            $outExt = $alpha ? 'png' : 'jpg';
-            $data = (string) $img->encode($outExt, 80);
-            if (strlen($data) > 0 && strlen($data) < $size) {
-                $name = $prefix . $base . '.' . $outExt;
-                file_put_contents($dir . '/' . $name, $data);
-                return $name;
-            }
-        } elseif ($ext === 'pdf' && $size > 1024 * 1024 && function_exists('exec')) {
-            $gs = trim((string) @shell_exec('command -v gs 2>/dev/null'));
-            if ($gs !== '') {
-                $tmp = tempnam(sys_get_temp_dir(), 'dms') . '.pdf';
-                @exec(escapeshellarg($gs) . ' -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook -dNOPAUSE -dQUIET -dBATCH'
-                    . ' -sOutputFile=' . escapeshellarg($tmp) . ' ' . escapeshellarg($src) . ' 2>/dev/null', $o, $rc);
-                if ($rc === 0 && is_file($tmp) && filesize($tmp) > 0 && filesize($tmp) < $size * 0.9) {
-                    $name = $prefix . $base . '.pdf';
-                    rename($tmp, $dir . '/' . $name);
-                    return $name;
-                }
-                if (is_file($tmp)) @unlink($tmp);
-            }
+    $c = \App\Services\DmsFileCompressor::compress($src, $ext);
+    if ($c) {
+        $name = $prefix . $base . '.' . $c['ext'];
+        if (@rename($c['path'], $dir . '/' . $name) || @copy($c['path'], $dir . '/' . $name)) {
+            @chmod($dir . '/' . $name, 0644);
+            if (is_file($c['path'])) @unlink($c['path']);
+            return $name;
         }
-    } catch (\Throwable $e) {
-        Log::warning('DMS compress skipped: ' . $e->getMessage(), ['file' => $orig]);
+        @unlink($c['path']);
     }
 
     $name = $prefix . $base . ($ext !== '' ? '.' . $ext : '');
