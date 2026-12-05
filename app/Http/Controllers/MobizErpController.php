@@ -152971,7 +152971,7 @@ public function quotation_print_quotation($id)
             'quotationDetails.quotationActivities.activity.group',
             'quotationDetails.quotationActivities.activity.product',
             'contactPerson'
-        ])->find($id);
+        ])->where('store_id', Auth::user()->store_id)->findOrFail($id);   // (2026-12-05) own company only
         
         // Get selected groups from request - handle both string and array
         $selectedGroups = request()->get('groups');
@@ -153040,7 +153040,7 @@ public function quotation_print_quotation($id)
         ->whereNull('deleted_at')
         ->value('no_of_decimals') ?? 2;
         
-        return view('quotations.proforma-print-with-logo', [
+        return view('quotations.proforma', [   // (2026-12-05) redesigned (was quotations.proforma-print-with-logo)
             'results' => $quotation,
             'store' => $store,
             'storeSettings' => $storeSettings,
@@ -153194,7 +153194,7 @@ private function quotation_proposalData($quotation, $store, int $dec): array
         'pCur' => $cur ?: (string) ($store->currency ?? ''), 'pDec' => $dec, 'pLogo' => $logo];
 }
 
-public function quotation_generateProposalPdf($id)  
+public function quotation_generateProposalPdf($id)
 {
     // Eager load all necessary relationships
     $quotation = Quotation::with([
@@ -153221,17 +153221,27 @@ public function quotation_generateProposalPdf($id)
     ])
     ->where('store_id', Auth::user()->store_id)
     ->findOrFail($id);
+
+    return $this->quotation_proposalPdf($quotation)->stream('Proposal_' . $quotation->quotation_no . '.pdf');
+}
+
+/** (2026-12-05) the proposal PDF of a quotation (also used for the client link and the email; no login needed) */
+public function quotation_proposalPdf(Quotation $quotation)
+{
+    $sid = (int) $quotation->store_id;
+    $quotation->loadMissing(['customer', 'quotationDetails.job', 'quotationDetails.quotationActivities.activity.product.taax', 'quotationDetails.quotationActivities.activity.group',
+        'quotationDetails.trademark', 'quotationDetails.class', 'quotationDetails.country', 'store', 'customer.contacts', 'contactPerson']);
     
-    $store = Store::find(Auth::user()->store_id);
+    $store = Store::find($sid);
     $user = User::find($quotation->user_id);
-    $currencyDecimals = \App\Models\Currancy::Store()
+    $currencyDecimals = \App\Models\Currancy::where('store_id', $sid)
         ->where('is_default', 1)
         ->whereNull('deleted_at')
         ->value('no_of_decimals') ?? 2;
     $payroll = \App\Models\Payroll::with('designation')
-        ->where('salesman_id', $user->id)
+        ->where('salesman_id', $user->id ?? 0)
         ->whereNull('deleted_at')
-        ->Store()
+        ->where('store_id', $sid)
         ->first();
     
     $userName = $user->name ?? '';
@@ -153587,18 +153597,10 @@ public function quotation_generateProposalPdf($id)
         'currencyDecimals'  => $currencyDecimals
     ];
 
-    // Load view and generate PDF
-    // (2026-12-05) the new proposal (company branding, every line and fee, process, documents, terms, acceptance);
-    // ?template=classic keeps the old one
-    if (request('template') !== 'classic') {
-        $pdf = Pdf::loadView('pdf.trademark_proposal_modern', $data + $this->quotation_proposalData($quotation, $store, $currencyDecimals));
-        $pdf->setPaper('A4', 'portrait');
-        return $pdf->stream('Proposal_' . $quotation->quotation_no . '.pdf');
-    }
-    $pdf = Pdf::loadView('pdf.trademark_proposal', $data);
+    // (2026-12-05) the proposal (company branding, every line and fee, process, documents, terms, acceptance); the classic one is gone
+    $pdf = Pdf::loadView('pdf.trademark_proposal_modern', $data + $this->quotation_proposalData($quotation, $store, $currencyDecimals));
     $pdf->setPaper('A4', 'portrait');
-    
-    return $pdf->stream('Trademark_Proposal_'.$quotation->quotation_no.'.pdf');
+    return $pdf;
 }
 
 public function quotation_auditLogs($id)

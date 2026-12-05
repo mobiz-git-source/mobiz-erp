@@ -62,6 +62,19 @@
   .doc { display:inline-flex; align-items:center; gap:6px; margin:0 6px 6px 0; padding:6px 10px; border-radius:9px; background:#f6f7fb; border:1px solid #e8eaf0; color:#334155; text-decoration:none; font-size:.8rem; }
   .foot { text-align:center; padding:26px 16px 36px; font-size:.8rem; color:#64748b; }
   .foot a { color:#4338ca; font-weight:600; text-decoration:none; margin:0 6px; }
+  .sect { margin:22px 0 4px; font-size:.78rem; letter-spacing:.06em; text-transform:uppercase; color:#64748b; }
+  .pmsg { margin-top:14px; background:#e6f6ef; color:#12805c; border-radius:12px; padding:12px 16px; font-weight:600; font-size:.9rem; } .pmsg.err { background:#fdecec; color:#c2362f; }
+  .prop { background:#fff; border:1px solid #e8eaf0; border-left:4px solid #6366f1; border-radius:16px; padding:16px; margin-top:12px; }
+  .prop.done { border-left-color:#cbd5e1; padding:12px 16px; }
+  .prop .ph { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; } .prop .ph small { display:block; color:#64748b; font-size:.8rem; margin-top:2px; }
+  .prop .amt { font-size:1.2rem; font-weight:800; color:#312e81; white-space:nowrap; }
+  .pdfb { display:inline-block; margin:12px 0; padding:9px 14px; border-radius:10px; background:#eef0ff; color:#3730a3; font-weight:700; text-decoration:none; font-size:.86rem; }
+  .pans form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .pans input[type=text], .pans textarea { flex:1; min-width:200px; border:1px solid #dfe3ec; border-radius:10px; padding:10px 12px; font:inherit; font-size:.9rem; }
+  .pans .agree { display:flex; gap:6px; align-items:center; font-size:.84rem; color:#334155; width:100%; } .pans .agree input { width:18px; height:18px; accent-color:#10b981; }
+  .pans .go { background:#10b981; color:#fff; border:0; border-radius:10px; padding:11px 18px; font-weight:800; font-size:.9rem; cursor:pointer; }
+  .pans .no { background:#fff; color:#c2362f; border:1px solid #f3c9c9; border-radius:10px; padding:10px 16px; font-weight:700; cursor:pointer; }
+  .pans .dec { margin-top:10px; } .pans .dec summary { cursor:pointer; font-size:.82rem; color:#64748b; margin-bottom:8px; }
   .empty { background:#fff; border-radius:16px; padding:40px 16px; text-align:center; color:#64748b; margin-top:14px; }
 </style>
 </head>
@@ -77,6 +90,38 @@
       <div class="kpi"><span>In progress</span><b style="color:#4338ca">{{ $prog }}</b></div>
       <div class="kpi"><span>Renewals in 12 months</span><b style="color:#a86b0f">{{ $ren }}</b></div>
     </div>
+
+    @if(session('client_msg'))<div class="pmsg">{{ session('client_msg') }}</div>@endif
+    @if($errors->any())<div class="pmsg err">{{ $errors->first() }}</div>@endif
+    @php $open = ($proposals ?? collect())->filter(fn ($p) => !in_array($p->customer_status, ['Approved', 'Rejected'], true)); $done = ($proposals ?? collect())->filter(fn ($p) => in_array($p->customer_status, ['Approved', 'Rejected'], true))->take(4); @endphp
+    @if($open->count() || $done->count())
+      <h3 class="sect">Proposals</h3>
+      @foreach($open as $p)
+        <div class="prop" id="q{{ $p->id }}">
+          <div class="ph"><div><b>Proposal {{ $p->quotation_no }}</b><small>{{ $p->details->map(fn ($d) => trim(($d->trademark->trademark ?? '') . ' ' . ($d->job ? '· ' . $nice($d->job->name) : '')))->filter()->unique()->implode(', ') }}@if($p->valid_until) · valid until {{ \Carbon\Carbon::parse($p->valid_until)->format('d M Y') }}@endif</small></div>
+            <div class="amt">{{ $currency }} {{ number_format($p->grand, 2) }}</div></div>
+          <a class="pdfb" href="{{ route('client.proposal', [$token, $p->id]) }}" target="_blank" rel="noopener">📄 Read the proposal (PDF)</a>
+          <div class="pans">
+            <form method="POST" action="{{ route('client.proposal.answer', [$token, $p->id]) }}" class="acc">@csrf<input type="hidden" name="decision" value="accept">
+              <input type="text" name="name" placeholder="Your full name" required maxlength="150">
+              <label class="agree"><input type="checkbox" name="agree" value="1" required> I accept this proposal and its terms</label>
+              <button type="submit" class="go">Accept the proposal</button>
+            </form>
+            <details class="dec"><summary>Decline or ask for changes</summary>
+              <form method="POST" action="{{ route('client.proposal.answer', [$token, $p->id]) }}">@csrf<input type="hidden" name="decision" value="decline">
+                <input type="text" name="name" placeholder="Your full name" required maxlength="150">
+                <textarea name="note" rows="2" placeholder="What would you like to change? (optional)" maxlength="2000"></textarea>
+                <button type="submit" class="no">Decline</button>
+              </form>
+            </details>
+          </div>
+        </div>
+      @endforeach
+      @foreach($done as $p)
+        <div class="prop done" id="q{{ $p->id }}"><div class="ph"><div><b>Proposal {{ $p->quotation_no }}</b><small>{{ $p->customer_status === 'Approved' ? 'Accepted' : 'Declined' }}@if($p->answer) by {{ $p->answer->name }} on {{ $p->answer->created_at->format('d M Y') }}@endif</small></div><span class="st {{ $p->customer_status === 'Approved' ? 'Registered' : 'Expired' }}">{{ $p->customer_status === 'Approved' ? 'Accepted' : 'Declined' }}</span></div></div>
+      @endforeach
+      @if($marks->count())<h3 class="sect">Your trademarks</h3>@endif
+    @endif
 
     @forelse($marks as $m)
       @php

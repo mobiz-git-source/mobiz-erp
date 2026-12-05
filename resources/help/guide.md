@@ -529,6 +529,13 @@ Keywords: new quotation, quotation builder, edit quotation, quotation line, serv
 5. Once approved: **Proposal** opens the client proposal. When the client accepts, tick the stages they approved and click **Approve stages & create job**.
 6. Removing a line deletes it, unless a job was already made from it.
 
+## Send the proposal and get the client's answer online
+Keywords: email proposal, send quotation to client, client accept online, client decline, proposal opened, proforma invoice, e-acceptance
+1. On an approved quotation, the **Client** box shows the client's answer, each email sent and whether it was opened.
+2. **Email the proposal**: the client's email is filled in (add Cc if needed); edit the subject and message and send. The proposal PDF is attached and the email has a button to the client's page. The quotation becomes **Sent**.
+3. On their page (the client link, no login) the client reads the proposal and either **accepts** it (name + tick to accept the terms) or **declines** / asks for changes with a note. The quotation's client answer is set, the history records who answered and from where, and the person who made the quotation is notified.
+4. **Proforma invoice** opens the redesigned proforma (company details, every line with VAT, total in words, bank details, payment terms) ready to print or save as PDF.
+
 ## Quotations list (jobs / trademarks)
 Keywords: quotation list, quotation status, send quotation to client, client accepted, client declined, proposal pdf, proforma, create job from quotation
 1. [Quotations](/quotations) shows each quotation with its marks, countries, total, validity, internal approval and the client's answer. Click a status above the list to filter; **Waiting for the client** shows approved quotations sent and not yet answered.
