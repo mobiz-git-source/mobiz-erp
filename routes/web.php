@@ -1139,24 +1139,32 @@ Route::get('pos-sales/by-customer', [MobizErpController::class, 'sales_getInvoic
 Route::get('pos-sales/for-copy/{id}', [MobizErpController::class, 'sales_getInvoiceForCopy'])->name('pos-sales.for-copy');
 // (2026-11-22) product list as JSON: refreshes the open POS page when a product is added / edited in another tab
 Route::get('pos-sales/products', [MobizErpController::class, 'sales_posProducts'])->name('pos-sales.products');
+// (2026-12-05) Quotations & proformas: one desk and one builder; the old list / create / edit addresses open them.
+// The saves are the same (sales-quotation/store, proforma-invoice/store, proforma-invoice/{id} PUT); a quotation can now be changed.
+Route::get('sales-quotes', [\App\Http\Controllers\SalesQuoteController::class, 'index'])->name('sales-quotes');
+Route::get('sales-quotes/rows', [\App\Http\Controllers\SalesQuoteController::class, 'rows'])->name('sales-quotes.rows');
+Route::get('sales-quotes/{kind}/new', [\App\Http\Controllers\SalesQuoteController::class, 'create'])->where('kind', 'quotation|proforma')->name('sales-quotes.create');
+Route::get('sales-quotes/{kind}/{id}/edit', [\App\Http\Controllers\SalesQuoteController::class, 'edit'])->where('kind', 'quotation|proforma')->whereNumber('id')->name('sales-quotes.edit');
+Route::post('sales-quotes/{kind}/{id}/cancel', [\App\Http\Controllers\SalesQuoteController::class, 'cancel'])->where('kind', 'quotation|proforma')->whereNumber('id')->name('sales-quotes.cancel');
+Route::put('sales-quotation/{id}', [\App\Http\Controllers\SalesQuoteController::class, 'quoteUpdate'])->whereNumber('id')->name('sales-quotation.update');
 // proforma-invoice
-Route::get('/proforma-invoice/create', [MobizErpController::class, 'proforma_create'])->name('proforma-invoice.create');
+Route::get('/proforma-invoice/create', [\App\Http\Controllers\SalesQuoteController::class, 'legacyCreate'])->name('proforma-invoice.create');
 Route::post('/proforma-invoice/store', [MobizErpController::class, 'proforma_store'])->name('proforma-invoice/store');
-Route::get('/proforma-invoice/list', [MobizErpController::class, 'proforma_index'])->name('proforma-invoice/list');
+Route::get('/proforma-invoice/list', [\App\Http\Controllers\SalesQuoteController::class, 'legacyList'])->name('proforma-invoice/list');
 Route::get('/proforma-invoice.view/{id}', [MobizErpController::class, 'proforma_view'])->name('proforma-invoice.view');
 Route::post('/proforma-invoice.cancel/{id}', [MobizErpController::class, 'proforma_PosSales_cancel'])->name('proforma-invoice.cancel');
-Route::get('proforma-invoice/{id}/edit', [MobizErpController::class, 'proforma_edit'])->name('proforma-invoice.edit');
+Route::get('proforma-invoice/{id}/edit', [\App\Http\Controllers\SalesQuoteController::class, 'legacyEditProforma'])->name('proforma-invoice.edit');
 Route::put('proforma-invoice/{id}', [MobizErpController::class, 'proforma_update'])->name('proforma-invoice.update');
 
 Route::get('proforma-invoice/{id}/print_logo', [MobizErpController::class, 'proforma_print_logo'])->name('proforma-invoice.print-logo');;
 Route::get('proforma-invoice/{id}/print_without_logo', [MobizErpController::class, 'proforma_print_withoutlogo'])->name('proforma-invoice.print');;
 
 // sales-quotation
-Route::get('/sales-quotation/create', [MobizErpController::class, 'salesQuote_create'])->name('sales-quotation.create');
+Route::get('/sales-quotation/create', [\App\Http\Controllers\SalesQuoteController::class, 'legacyCreate'])->name('sales-quotation.create');
 Route::post('/sales-quotation/store', [MobizErpController::class, 'salesQuote_store'])->name('sales-quotation/store');
-Route::get('/sales-quotation/list', [MobizErpController::class, 'salesQuote_index'])->name('sales-quotation/list');
+Route::get('/sales-quotation/list', [\App\Http\Controllers\SalesQuoteController::class, 'legacyList'])->name('sales-quotation/list');
 Route::get('/sales-quotation.view/{id}', [MobizErpController::class, 'salesQuote_view'])->name('sales-quotation.view');
-Route::get('/sales-quotation.cancel/{id}', [MobizErpController::class, 'salesQuote_PosSales_cancel'])->name('sales-quotation.cancel');
+Route::get('/sales-quotation.cancel/{id}', [\App\Http\Controllers\SalesQuoteController::class, 'legacyList'])->name('sales-quotation.cancel');   // (2026-12-05) cancelling is a POST on the desk
 
 Route::get('sales-quotation/{id}/print_logo', [MobizErpController::class, 'salesQuote_print_logo'])->name('sales-quotation.print-logo');;
 Route::get('sales-quotation/{id}/print_without_logo', [MobizErpController::class, 'salesQuote_print_withoutlogo'])->name('sales-quotation.print');;

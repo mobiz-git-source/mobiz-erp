@@ -14,7 +14,8 @@
   $g = fn ($k) => $o->{$k} ?? null;
   $sched = $isEdit ? ($g('scheduled_date') ?: $g('schedule_date')) : null;
   $vatOn = $isEdit ? (int) $g('if_vat') === 1 : null;
-  $title = $isEdit ? 'Change order ' . $o->invoice_no : ($copy ? 'New order (copy of ' . $copy->invoice_no . ')' : 'New sales order');
+  $source = $source ?? null;
+  $title = $isEdit ? 'Change order ' . $o->invoice_no : ($copy ? 'New order (copy of ' . $copy->invoice_no . ')' : ($source ? 'New order from ' . strtolower($source->label) . ' ' . $source->no : 'New sales order'));
   $editUser = $isEdit ? optional($users->firstWhere('id', $o->user_id))->name : null;
   $editCust = $isEdit ? optional($customers->firstWhere('id', $o->customer_id)) : null;
   $num = fn ($v) => rtrim(rtrim(number_format((float) $v, 3, '.', ''), '0'), '.');
@@ -131,6 +132,9 @@
         @if($isEdit)
           <input type="hidden" name="salesOrderid" value="{{ $o->id }}">
         @endif
+        @if($source)
+          <input type="hidden" name="source_type" value="{{ $source->type }}"><input type="hidden" name="source_id" value="{{ $source->id }}">
+        @endif
 
         <div class="sb-wrap">
           <div>
@@ -190,7 +194,7 @@
                          value="{{ old('narration', $isEdit ? $g('narration') : '') }}">
                 </div>
                 <div class="sb-f sb-wide">
-                  @include('partials.currency-pick', ['curId' => $isEdit ? $g('currency_id') : ($copy->currency_id ?? null), 'curRate' => $isEdit ? $g('exchange_rate') : ($copy->exchange_rate ?? null)])
+                  @include('partials.currency-pick', ['curId' => $isEdit ? $g('currency_id') : ($copy->currency_id ?? ($source->currency_id ?? null)), 'curRate' => $isEdit ? $g('exchange_rate') : ($copy->exchange_rate ?? null)])
                 </div>
               </div>
             </div>
@@ -295,7 +299,7 @@
   var URL_LINES = @json(url('sales-orders')) + '/';
   var URL_SO = @json(url('sales-orders')) + '/';
   var DEC = {{ (int) $dec }};
-  var COPY_NO = @json($copy->invoice_no ?? null);
+  var COPY_NO = @json($copy->invoice_no ?? ($source->no ?? null));
   var cust = null;
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? 0 : n; };
