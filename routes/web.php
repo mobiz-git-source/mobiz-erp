@@ -548,8 +548,12 @@ Route::post('sales-order', [MobizErpController::class, 'sales_salesOrderStore'])
 Route::post('sales-order/import/parse',  [MobizErpController::class, 'orderImport_parse'])->name('sales-order.import.parse');
 Route::post('sales-order/import/learn',  [MobizErpController::class, 'orderImport_learn'])->name('sales-order.import.learn');
 Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImport_forget'])->name('sales-order.import.forget');
-      // Route::get('delivery-note', [MobizErpController::class, 'sales_invoice_confirmation']);
-       Route::get('delivery-note', [MobizErpController::class, 'sales_delivery_note']);
+      // (2026-12-05) Deliveries board: to pick / to deliver / to schedule / out for delivery / to invoice. The old list
+      // addresses open it on their tab; the saves (pick list, DN, schedule, invoice confirmation) are unchanged.
+      Route::get('deliveries', [\App\Http\Controllers\DeliveriesController::class, 'index'])->name('deliveries');
+      Route::get('deliveries/rows', [\App\Http\Controllers\DeliveriesController::class, 'rows'])->name('deliveries.rows');
+      Route::post('deliveries/dn/{id}/cancel', [\App\Http\Controllers\DeliveriesController::class, 'cancel'])->whereNumber('id')->name('deliveries.dn.cancel');
+      Route::get('delivery-note', [\App\Http\Controllers\DeliveriesController::class, 'legacyDeliver']);
       
       Route::get('delivery-note/{id}/edit', [MobizErpController::class, 'sales_delivery_note_edit'])->name('delivery-note.edit');
       
@@ -571,7 +575,7 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       Route::post('/customer-groups/{id}/add-customer', [MobizErpController::class, 'addCustomer'])->name('customer-group.store-customer');
       Route::delete('/customer-groups/{id}/remove-customer/{customerId}', [MobizErpController::class, 'removeCustomer'])->name('customer-group.remove-customer');
 
-      Route::get('sales-order-pending', [MobizErpController::class, 'sales_sales_order_pending']);
+      Route::get('sales-order-pending', [\App\Http\Controllers\DeliveriesController::class, 'legacyPick']);
       Route::get('sales-order-dashboard', [MobizErpController::class, 'sales_soDashboard'])->name('sales-order.dashboard');   // (2026-11-26)
       // (2026-12-04) Sales Backorders (was pending-sales-order: the old address and menu item still work)
       Route::get('sales-backorders', [MobizErpController::class, 'sales_pending_sales_order'])->name('sales-backorders');
@@ -589,7 +593,7 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       Route::get('picklist/{id}/print', [MobizErpController::class, 'sales_picklist_print']);
       Route::get('picklist/cancel/{id}', [MobizErpController::class, 'sales_picklist_cancel']);
       
-      Route::get('confirmation-invoice', [MobizErpController::class, 'sales_invoice_confirmation']);
+      Route::get('confirmation-invoice', [\App\Http\Controllers\DeliveriesController::class, 'legacyInvoice']);
       // ROUTE_CONSOLIDATION_FIX: invoice_edit_cancel() (this page's old
       // handler) is deleted - invoice_cancel() below now lists ALL sales
       // invoice types (VAN, SO, POS) in one place, under /invoice-cancel
@@ -624,10 +628,9 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       Route::post('invoice/cancel/confirm/{id}', [MobizErpController::class, 'sales_soSaleCancel'])->name('invoice.cancel.so.sale');
       Route::get('sale-to-confirm', [MobizErpController::class, 'sales_sale_to_confirm'])->name('sale.to.confirm');
       Route::post('sale-to-confirm.store', [MobizErpController::class, 'sales_sale_to_confirm_store']);
-      Route::get('sales-schedule-pending', [MobizErpController::class, 'sales_sales_schedule_pending']);
-      Route::get('sales-re-schedule-pending', [MobizErpController::class, 'sales_sales_re_schedule_pending']);
-      Route::get('delivery-note-cancel', [MobizErpController::class, 'sales_delivery_note_cancel']);
-      Route::get('delivery-note/{id}/cancel', [MobizErpController::class, 'sales_delivelry_cancel']);
+      Route::get('sales-schedule-pending', [\App\Http\Controllers\DeliveriesController::class, 'legacySchedule']);
+      Route::get('sales-re-schedule-pending', [\App\Http\Controllers\DeliveriesController::class, 'legacyOut']);
+      Route::get('delivery-note-cancel', [\App\Http\Controllers\DeliveriesController::class, 'legacyInvoice']);   // cancelling a DN is on the Deliveries board (To invoice)
       
       
       Route::post('sale-to-schedule.store', [MobizErpController::class, 'sales_sale_to_schedule_store']);
