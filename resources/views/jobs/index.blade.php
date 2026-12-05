@@ -94,7 +94,7 @@
                   <td><span class="jst {{ $sk }}">{{ $sl }}@if($sk === 'late') · {{ (int) $j->overdue }}@endif</span></td>
                   <td class="n"><span class="mz-act">
                     <a class="mz-btn" href="{{ route('jobs.show', $j->id) }}">Open</a>
-                    <a class="mz-btn pri" href="{{ route('jobs.edit-details', $j->id) }}" title="Work on the tasks"><i class="mdi mdi-play-circle-outline"></i></a>
+                    <a class="mz-btn pri" href="{{ route('jobs.work', $j->id) }}" title="Work on the tasks"><i class="mdi mdi-play-circle-outline"></i></a>
                     @if($isAccounts)<a class="mz-btn" href="{{ route('jobs.edit', $j->id) }}" title="Create invoice"><i class="mdi mdi-receipt-text-outline"></i></a>@endif
                   </span></td>
                 </tr>

@@ -118,7 +118,7 @@
               </div>
               <div class="tk-act">
                 @if($canReassign && $t->status !== 'Completed')<button type="button" class="mz-btn tk-re" data-id="{{ $t->id }}" data-name="{{ $t->task_name }}" data-user="{{ $t->assigned_to }}" data-due="{{ $t->expected_end_date ? substr($t->expected_end_date, 0, 10) : '' }}" title="Reassign or change the due date"><i class="mdi mdi-account-switch-outline"></i></button>@endif
-                <a class="mz-btn pri" href="{{ route('jobs.edit-details', $t->job_id) }}" title="Open the job workspace">Work</a>
+                <a class="mz-btn pri" href="{{ route('jobs.work', $t->job_id) }}" title="Open the job workspace">Work</a>
               </div>
             </div>
           @endforeach
