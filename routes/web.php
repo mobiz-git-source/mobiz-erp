@@ -2053,6 +2053,7 @@ Route::get('/get-task-reports', [MobizErpController::class, 'jobMaster_getTaskRe
 
 // (2026-11-16) was Route::resource('quotations', QuotationController::class) - explicit routes, only actions that exist
 Route::get('quotations', [MobizErpController::class, 'quotation_index'])->name('quotations.index');
+Route::post('quotations/{id}/customer-status', [MobizErpController::class, 'quotation_setCustomerStatus'])->name('quotations.customer-status');   // (2026-12-05)
 Route::get('quotations/create', [MobizErpController::class, 'quotation_create'])->name('quotations.create');
 Route::post('quotations', [MobizErpController::class, 'quotation_store'])->name('quotations.store');
 Route::get('quotations/{quotation}/edit', [MobizErpController::class, 'quotation_edit'])->name('quotations.edit');
@@ -2268,6 +2269,7 @@ Route::get('/print-jobs-data', [MobizErpController::class, 'production_printJobD
 
 // (2026-11-16) was Route::resource('trademarks', TrademarkController::class) - explicit routes, only actions that exist
 Route::get('trademarks', [MobizErpController::class, 'trademark_index'])->name('trademarks.index');
+Route::post('trademarks/{id}/status', [MobizErpController::class, 'trademark_setStatus'])->name('trademarks.status');   // (2026-12-05)
 Route::get('trademarks/create', [MobizErpController::class, 'trademark_create'])->name('trademarks.create');
 Route::post('trademarks', [MobizErpController::class, 'trademark_store'])->name('trademarks.store');
 Route::get('trademarks/{trademark}', [MobizErpController::class, 'trademark_show'])->name('trademarks.show');
