@@ -2285,6 +2285,14 @@ Route::get('/print-jobs-data', [MobizErpController::class, 'production_printJobD
 
 // (2026-11-16) was Route::resource('trademarks', TrademarkController::class) - explicit routes, only actions that exist
 Route::get('trademarks', [MobizErpController::class, 'trademark_index'])->name('trademarks.index');
+// (2026-12-05) import a client's existing trademarks from Excel / CSV
+Route::middleware('auth')->group(function () {
+    Route::get('trademark-import', [\App\Http\Controllers\TrademarkImportController::class, 'form'])->name('trademarks.import');
+    Route::get('trademark-import/template', [\App\Http\Controllers\TrademarkImportController::class, 'template'])->name('trademarks.import.template');
+    Route::post('trademark-import/preview', [\App\Http\Controllers\TrademarkImportController::class, 'preview'])->name('trademarks.import.preview');
+    Route::post('trademark-import/confirm', [\App\Http\Controllers\TrademarkImportController::class, 'confirm'])->name('trademarks.import.confirm');
+    Route::post('trademark-import/clear', [\App\Http\Controllers\TrademarkImportController::class, 'clear'])->name('trademarks.import.clear');
+});
 Route::post('trademarks/{id}/status', [MobizErpController::class, 'trademark_setStatus'])->name('trademarks.status');   // (2026-12-05)
 // (2026-12-05) stage 4: trademark documents, renewals, client status link (TrademarkCareController)
 Route::middleware('auth')->group(function () {
