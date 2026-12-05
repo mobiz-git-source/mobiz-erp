@@ -2269,6 +2269,7 @@ Route::get('/print-jobs-data', [MobizErpController::class, 'production_printJobD
 
 // (2026-11-16) was Route::resource('trademarks', TrademarkController::class) - explicit routes, only actions that exist
 Route::get('trademarks', [MobizErpController::class, 'trademark_index'])->name('trademarks.index');
+Route::post('trademarks/{id}/status', [MobizErpController::class, 'trademark_setStatus'])->name('trademarks.status');   // (2026-12-05)
 Route::get('trademarks/create', [MobizErpController::class, 'trademark_create'])->name('trademarks.create');
 Route::post('trademarks', [MobizErpController::class, 'trademark_store'])->name('trademarks.store');
 Route::get('trademarks/{trademark}', [MobizErpController::class, 'trademark_show'])->name('trademarks.show');
