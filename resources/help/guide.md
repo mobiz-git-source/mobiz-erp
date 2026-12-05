@@ -532,6 +532,20 @@ Keywords: jobs dashboard, trademark dashboard, job progress, overdue tasks, team
 2. **Jobs in progress** shows each job's progress (completed tasks out of all tasks), its next task, who has it and when it is due. A job with a task past its date is marked overdue.
 3. **Needs attention** lists only what is waiting: tasks past their date, quotations and activities to approve, draft invoices, open tasks with nobody assigned, trademarks without a renewal date and renewals already late.
 
+## Job types (job master): the services you sell
+Keywords: job master, job type, service, stages, activities, workflow, duplicate job type, switch off job type, fees
+1. [Job types](/job-master) shows each service as a card: its stages in order, client approvals and payment steps, the number of stages and tasks, the expected days, the fee and how many jobs and quotations use it.
+2. Click a card (eye) to see the **workflow**: every stage with its fee and VAT, time, approval and payment flags, tasks (with the department, sub-tasks, checklists and form fields) and required documents, and the fee summary on the right.
+3. **Duplicate** copies a job type with everything under it (for example to make a GCC version of a UAE service). The copy starts switched off: check it, then switch it on.
+4. The switch turns a job type off: it is no longer offered on new quotations; existing jobs are not affected. A job type used by jobs or quotations cannot be deleted; switch it off instead.
+5. **New job type** / **Edit** open the builder where the stages, tasks and documents are set.
+
+## Trademark classes and activity groups
+Keywords: trademark class, Nice classification, class 1-45, goods, services, activity group
+1. [Trademark classes](/class-master) lists the classes with goods (1–34) or services (35–45) and how many trademarks and jobs use each. **Load Nice classes** adds the standard classes 1–45 that are missing, with a short description; existing classes are not changed.
+2. [Activity groups](/activity-groups) group the stages of a job type (e.g. Government fees, Professional fees) and show which job types use each.
+3. A class or group in use cannot be deleted.
+
 ## Jobs board
 Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs
 1. [Jobs board](/jobs-board) (also **Board** on Jobs and the dashboard) shows every open job as a card: **To start**, **In progress**, **Ready to invoice** (all tasks done, not fully invoiced) and **Done** (finished in the last 60 days).

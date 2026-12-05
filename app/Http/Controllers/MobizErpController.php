@@ -117679,6 +117679,14 @@ public function classMaster_destroy(Request $request, $id)
 
     try {
         $class = ClassMaster::where('store_id', Auth::user()->store_id)->findOrFail($id);
+        // (2026-12-05) a class used by a trademark, job or quotation stays
+        $used = DB::table('trademarks')->where('class_id', $class->id)->whereNull('deleted_at')->count()
+              + DB::table('jobs')->where('class_id', $class->id)->whereNull('deleted_at')->count()
+              + DB::table('quotation_details')->where('class_id', $class->id)->whereNull('deleted_at')->count();
+        if ($used) {
+            DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
+            return redirect()->route('class-master.index')->with('error', 'Class ' . $class->name . ' is used by ' . $used . ' trademark(s), job(s) or quotation line(s), so it cannot be deleted.');
+        }
 
         // ✅ Record the result on the token BEFORE deleting
         DB::table('idempotency_tokens')
@@ -119240,6 +119248,12 @@ public function cashRegister_destroy(Request $request, $id)
 
         try {
             $activityGroup = ActivityGroup::Store()->findOrFail($id);
+            // (2026-12-05) a group used by job type activities stays
+            $used = DB::table('job_activity_master')->where('group_id', $activityGroup->id)->whereNull('deleted_at')->count();
+            if ($used) {
+                DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
+                return redirect()->route('activity-groups.index')->with('error', $activityGroup->name . ' is used by ' . $used . ' activit' . ($used === 1 ? 'y' : 'ies') . ' in the job types, so it cannot be deleted.');
+            }
             $activityGroup->delete();
 
             // ✅ Record the result on the token
@@ -158829,6 +158843,12 @@ public function jobMaster_update(Request $request, $id)
 public function jobMaster_destroy($id)
 {
     $job = JobMaster::where('store_id', Auth::user()->store_id)->findOrFail($id);
+    // (2026-12-05) a job type with jobs or quotations stays (switch it off instead)
+    $usedJobs = DB::table('jobs')->where('job_master_id', $job->id)->whereNull('deleted_at')->count();
+    $usedQuotes = DB::table('quotation_details')->where('job_id', $job->id)->whereNull('deleted_at')->count();
+    if ($usedJobs || $usedQuotes) {
+        return back()->with('error', $job->name . ' is used by ' . $usedJobs . ' job(s) and ' . $usedQuotes . ' quotation line(s). Switch it off instead so it is not offered any more.');
+    }
 
     foreach ($job->activities as $activity) {
         $activity->documents()->delete(); 
@@ -158842,7 +158862,7 @@ public function jobMaster_destroy($id)
 
 public function jobMaster_show($id)
 {
-    $job = JobMaster::with(['activities.documents','activities.tasks'])->findOrFail($id);
+    $job = JobMaster::with(['activities.documents','activities.tasks'])->where('store_id', Auth::user()->store_id)->findOrFail($id);   // (2026-12-05) own company only
 
     return view('job-master.view', compact('job'));
 }
