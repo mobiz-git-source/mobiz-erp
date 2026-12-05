@@ -24,13 +24,13 @@ class JobsBoardController extends Controller
             ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
             ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
             ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
-            ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+            ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
             ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
-            ->leftJoin('country as co', 'co.id', '=', 'j.country_id')
+            ->leftJoin('country as co', 'co.id', '=', DB::raw('COALESCE(j.country_id, qd0.country_id, tm.country_id)'))
             ->where('j.store_id', $sid)->whereNull('j.deleted_at')
-            ->when($typeId, fn ($q) => $q->where('j.job_master_id', $typeId))
-            ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.job_master_id', 'j.trademark_id', 'c.name', 'jm.name', 'tm.trademark', 'tm.logo', 'co.name')
-            ->select('j.id', 'j.job_number', 'j.created_at', 'j.job_master_id', 'j.trademark_id', 'c.name as customer', 'jm.name as job_type',
+            ->when($typeId, fn ($q) => $q->whereRaw('COALESCE(j.job_master_id, qd0.job_id) = ?', [$typeId]))
+            ->groupBy('j.id', 'j.job_number', 'j.created_at', 'jm.id', 'j.trademark_id', 'c.name', 'jm.name', 'tm.trademark', 'tm.logo', 'co.name')
+            ->select('j.id', 'j.job_number', 'j.created_at', 'jm.id as job_master_id', 'j.trademark_id', 'c.name as customer', 'jm.name as job_type',
                      'tm.trademark', 'tm.logo', 'co.name as country')
             ->selectRaw("COUNT(t.id) tasks, SUM(t.status = 'Completed') done, SUM(t.status <> 'Completed' AND t.expected_end_date < ?) overdue,
                          MAX(CASE WHEN t.status = 'Completed' THEN COALESCE(t.end_date, t.updated_at) END) last_done", [$today])
@@ -43,10 +43,11 @@ class JobsBoardController extends Controller
         // activities of each job in order, with their task counts: the current stage is the first one not finished
         $acts = DB::table('job_activities as a')
             ->leftJoin('job_activity_master as am', 'am.id', '=', 'a.activity_id')
+            ->leftJoin('products as p', 'p.id', '=', 'a.name')   // "name" holds the service product's id
             ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
             ->whereIn('a.job_id', $ids)->whereNull('a.deleted_at')
-            ->groupBy('a.job_id', 'a.id', 'a.name', 'a.activity_id', 'am.sequence')
-            ->select('a.job_id', 'a.id', 'a.name', 'a.activity_id', 'am.sequence')
+            ->groupBy('a.job_id', 'a.id', 'a.name', 'p.name', 'a.activity_id', 'am.sequence')
+            ->select('a.job_id', 'a.id', DB::raw('COALESCE(p.name, a.name) AS name'), 'a.activity_id', 'am.sequence')
             ->selectRaw("COUNT(t.id) n, SUM(t.status = 'Completed') d")
             ->orderBy('a.job_id')->orderByRaw('COALESCE(am.sequence, 9999)')->orderBy('a.id')->get()->groupBy('job_id');
 

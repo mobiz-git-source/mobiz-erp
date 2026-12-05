@@ -86,11 +86,11 @@
                         [$rTxt, $rCls] = $t->renewal_badge;
                         $lr = $last[$t->id] ?? null; $rq = $quotes[$t->id] ?? null;
                         $phone = preg_replace('/[^0-9]/', '', (string) (($t->customer->whatsapp_number ?? null) ?: ($t->customer->contact_number ?? '')));
-                        $wa = 'Dear ' . ($t->customer->name ?? '') . ', your trademark ' . $t->trademark . ($t->classMaster ? ' (Class ' . $t->classMaster->name . ($t->country ? ', ' . $t->country->name : '') . ')' : '') . ' is due for renewal on ' . $t->renewal_date->format('d M Y') . '. Shall we go ahead with the renewal?';
+                        $wa = 'Dear ' . ($t->customer->name ?? '') . ', your trademark ' . $t->trademark . ($t->classMaster ? ' (Class ' . $t->classMaster->name . ($t->country_name ? ', ' . $t->country_name : '') . ')' : '') . ' is due for renewal on ' . $t->renewal_date->format('d M Y') . '. Shall we go ahead with the renewal?';
                     @endphp
                     <tr>
                       <td><div class="mk">@if($t->logo_url)<span class="tmthumb" style="width:34px;height:34px;background-image:url('{{ $t->logo_url }}')"></span>@else<span class="tmthumb" style="width:34px;height:34px">{{ $t->initials }}</span>@endif
-                        <div><a href="{{ route('trademarks.show', $t->id) }}">{{ $t->trademark }}</a><span class="sub">{{ collect([$t->classMaster ? 'Class ' . $t->classMaster->name : null, $t->country->name ?? null, $t->registration_no])->filter()->implode(' · ') }}</span></div></div></td>
+                        <div><a href="{{ route('trademarks.show', $t->id) }}">{{ $t->trademark }}</a><span class="sub">{{ collect([$t->classMaster ? 'Class ' . $t->classMaster->name : null, $t->country_name, $t->registration_no])->filter()->implode(' · ') }}</span></div></div></td>
                       <td>{{ $t->customer->name ?? '–' }}<span class="sub">{{ $t->customer->email ?? '' }}</span></td>
                       <td class="dt">{{ sys_date($t->renewal_date) }}<br><span class="tmren {{ $rCls }}">{{ $rTxt }}</span></td>
                       <td>@if($lr){{ $chan[$lr->channel] ?? $lr->channel }}<span class="sub">{{ $lr->created_at ? $lr->created_at->diffForHumans() : '' }}</span>@else<span class="sub">Not reminded yet</span>@endif</td>
@@ -122,7 +122,7 @@
                 @foreach($missing as $t)
                   <tr>
                     <td>@if($t->application_date)<input type="checkbox" name="ids[]" value="{{ $t->id }}" class="rnCk">@endif</td>
-                    <td><a href="{{ route('trademarks.show', $t->id) }}" style="font-weight:700;color:var(--ink)">{{ $t->trademark }}</a><span class="sub">{{ collect([$t->classMaster ? 'Class ' . $t->classMaster->name : null, $t->country->name ?? null])->filter()->implode(' · ') }}</span></td>
+                    <td><a href="{{ route('trademarks.show', $t->id) }}" style="font-weight:700;color:var(--ink)">{{ $t->trademark }}</a><span class="sub">{{ collect([$t->classMaster ? 'Class ' . $t->classMaster->name : null, $t->country_name])->filter()->implode(' · ') }}</span></td>
                     <td>{{ $t->customer->name ?? '–' }}</td>
                     <td><span class="tms {{ \App\Models\Trademark::statusClass($t->status) }}">{{ $t->status }}</span></td>
                     <td class="dt">{{ $t->application_date ? sys_date($t->application_date) : '–' }}</td>

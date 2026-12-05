@@ -186,4 +186,15 @@ public function getFinalTaxAttribute()
     return $this->quotationActivity->tax ?? 0;
 }
 
+
+    /** (2026-12-05) the activity's name: "name" holds the service product's id, so show the product's name */
+    public function getTitleAttribute(): string
+    {
+        $n = (string) $this->name;
+        if (ctype_digit($n)) {
+            $p = $this->relationLoaded('product') ? $this->getRelation('product') : $this->product()->first();
+            if ($p && $p->name) return $p->name;
+        }
+        return $n;
+    }
 }

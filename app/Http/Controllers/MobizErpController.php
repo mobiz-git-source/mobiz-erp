@@ -150879,10 +150879,10 @@ public function jobsDash_index(Request $request)
         ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
         ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
         ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
-        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
         ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
-        ->leftJoin('country as co', 'co.id', '=', 'j.country_id')
-        ->leftJoin('class_masters as cl', 'cl.id', '=', 'j.class_id')
+        ->leftJoin('country as co', 'co.id', '=', DB::raw('COALESCE(j.country_id, qd0.country_id, tm.country_id)'))
+        ->leftJoin('class_masters as cl', 'cl.id', '=', DB::raw('COALESCE(j.class_id, qd0.class_id, tm.class_id)'))
         ->where('j.store_id', $sid)->whereNull('j.deleted_at')
         ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.expected_date', 'c.name', 'jm.name', 'tm.trademark', 'co.name', 'cl.name')
         ->select('j.id', 'j.job_number', 'j.created_at', 'j.expected_date', 'c.name as customer', 'jm.name as job_type', 'tm.trademark', 'co.name as country', 'cl.name as class')
@@ -150957,10 +150957,10 @@ public function job_index()
         ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
         ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
         ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
-        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
         ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
-        ->leftJoin('country as co', 'co.id', '=', 'j.country_id')
-        ->leftJoin('class_masters as cl', 'cl.id', '=', 'j.class_id')
+        ->leftJoin('country as co', 'co.id', '=', DB::raw('COALESCE(j.country_id, qd0.country_id, tm.country_id)'))
+        ->leftJoin('class_masters as cl', 'cl.id', '=', DB::raw('COALESCE(j.class_id, qd0.class_id, tm.class_id)'))
         ->leftJoin('quotations as q', 'q.id', '=', 'j.quotation_id')
         ->where('j.store_id', $sid)->whereNull('j.deleted_at')
         ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.trademark_id', 'c.name', 'jm.name', 'tm.trademark', 'tm.logo', 'co.name', 'cl.name', 'q.quotation_no', 'q.id')
@@ -150992,8 +150992,17 @@ public function job_show($id)
         'activities' => fn ($q) => $q->orderBy('id'),
         'activities.tasks' => fn ($q) => $q->orderBy('sequence')->orderBy('id'),
         'activities.tasks.assignedUser', 'activities.assignedUser', 'activities.department',
-        'activities.documents.user', 'activities.logs.user',
+        'activities.documents.user', 'activities.logs.user', 'activities.product:id,name',
     ])->where('store_id', $sid)->findOrFail($id);   // (2026-12-05) was not limited to the user's company
+
+    // job type, class and country: the job's own, else its quotation line's, else the trademark's
+    $qd = $job->quotation_detail_id ? DB::table('quotation_details')->where('id', $job->quotation_detail_id)->first(['job_id', 'class_id', 'country_id']) : null;
+    $tmRow = $job->trademark_id ? DB::table('trademarks')->where('id', $job->trademark_id)->first(['class_id', 'country_id']) : null;
+    $facts = [
+        'type' => $job->jobMaster->name ?? (($qd && $qd->job_id) ? DB::table('job_master')->where('id', $qd->job_id)->value('name') : null),
+        'class' => $job->class->name ?? (($cid = ($qd->class_id ?? null) ?: ($tmRow->class_id ?? null)) ? DB::table('class_masters')->where('id', $cid)->value('name') : null),
+        'country' => optional($job->getRelationValue('country'))->name ?? (($kid = ($qd->country_id ?? null) ?: ($tmRow->country_id ?? null)) ? DB::table('country')->where('id', $kid)->value('name') : null),
+    ];
 
     $tasks = $job->activities->flatMap->tasks;
     $today = now()->startOfDay();
@@ -151011,21 +151020,21 @@ public function job_show($id)
     foreach ($job->activities as $a) {
         foreach ($a->tasks->where('status', 'Completed') as $t) {
             $at = $t->end_date ?: $t->updated_at;
-            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-check', 'tone' => 'ok', 'text' => $t->task_name, 'sub' => ($t->assignedUser->name ?? 'Someone') . ' completed it · ' . $a->name]);
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-check', 'tone' => 'ok', 'text' => $t->task_name, 'sub' => ($t->assignedUser->name ?? 'Someone') . ' completed it · ' . $a->title]);
         }
         foreach ($a->logs as $l) {
             $at = $l->logged_at ?: $l->created_at;
-            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-message-text-outline', 'tone' => 'info', 'text' => trim(($l->status ? $l->status . ': ' : '') . ($l->remarks ?? '')) ?: 'Update', 'sub' => ($l->user->name ?? '') . ' · ' . $a->name]);
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-message-text-outline', 'tone' => 'info', 'text' => trim(($l->status ? $l->status . ': ' : '') . ($l->remarks ?? '')) ?: 'Update', 'sub' => ($l->user->name ?? '') . ' · ' . $a->title]);
         }
         foreach ($a->documents as $d) {
             $at = $d->uploaded_at ?: $d->created_at;
-            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-paperclip', 'tone' => 'doc', 'text' => $d->document_name ?: 'Document', 'sub' => ($d->user->name ?? '') . ' attached it · ' . $a->name]);
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-paperclip', 'tone' => 'doc', 'text' => $d->document_name ?: 'Document', 'sub' => ($d->user->name ?? '') . ' attached it · ' . $a->title]);
         }
     }
     $feed = $feed->sortByDesc('at')->take(25)->values();
     $isAccounts = (bool) (Auth::user()->role->is_accounts ?? false);
     $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
-    return view('jobs.show', compact('job', 'stats', 'feed', 'isAccounts', 'dec'));
+    return view('jobs.show', compact('job', 'stats', 'feed', 'isAccounts', 'dec', 'facts'));
 }
 
 public function job_edit($id)
@@ -151372,10 +151381,10 @@ public function job_update(Request $request, $id)
                                     'user_id' => $oldActivityAssignee,
                                     'type' => 'activity_unassigned',
                                     'title' => 'Activity Unassigned',
-                                    'message' => "Activity '{$activity->name}' has been reassigned",
+                                    'message' => "Activity '{$activity->title}' has been reassigned",
                                     'data' => [
                                         'activity_id' => $activity->id,
-                                        'activity_name' => $activity->name,
+                                        'activity_name' => $activity->title,
                                         'job_id' => $activity->job_id,
                                         'job_number' => $job->job_number,
                                         'reassigned_by' => Auth::user()->name,
@@ -151394,10 +151403,10 @@ public function job_update(Request $request, $id)
                                 'user_id' => $activity->assigned_to,
                                 'type' => 'activity_updated',
                                 'title' => 'Activity Status Updated',
-                                'message' => "Activity '{$activity->name}' status changed to {$activity->status}",
+                                'message' => "Activity '{$activity->title}' status changed to {$activity->status}",
                                 'data' => [
                                     'activity_id' => $activity->id,
-                                    'activity_name' => $activity->name,
+                                    'activity_name' => $activity->title,
                                     'job_id' => $activity->job_id,
                                     'job_number' => $job->job_number,
                                     'status_from' => $activityChanges['status']['from'],
@@ -151451,10 +151460,10 @@ public function job_update(Request $request, $id)
                                         'user_id' => $activity->assigned_to,
                                         'type' => 'document_uploaded',
                                         'title' => 'New Document Uploaded',
-                                        'message' => "New document added to activity: {$activity->name}",
+                                        'message' => "New document added to activity: {$activity->title}",
                                         'data' => [
                                             'activity_id' => $activity->id,
-                                            'activity_name' => $activity->name,
+                                            'activity_name' => $activity->title,
                                             'job_id' => $activity->job_id,
                                             'job_number' => $job->job_number,
                                             'document_name' => $document->document_name,
@@ -151562,10 +151571,10 @@ public function job_update(Request $request, $id)
                         'user_id' => $activity->assigned_to,
                         'type' => 'activity_log_added',
                         'title' => 'Activity Log Added',
-                        'message' => "New log entry added to activity: {$activity->name}",
+                        'message' => "New log entry added to activity: {$activity->title}",
                         'data' => [
                             'activity_id' => $activity->id,
-                            'activity_name' => $activity->name,
+                            'activity_name' => $activity->title,
                             'job_id' => $activity->job_id,
                             'job_number' => $job->job_number,
                             'log_status' => $log->status,
@@ -151971,7 +151980,7 @@ if ($request->has('existing_subtasks')) {
                                 'task_id' => $subtask->job_task_id,
                                 'task_name' => $task->task_name ?? 'N/A',
                                 'activity_id' => $task->job_activity_id ?? null,
-                                'activity_name' => $activity->name ?? 'N/A',
+                                'activity_name' => $activity->title ?? 'N/A',
                                 'job_id' => $activity->job_id ?? null,
                                 'job_number' => $job->job_number ?? 'N/A',
                                 'assigned_by' => Auth::user()->name
@@ -152122,7 +152131,7 @@ if ($request->has('new_subtasks')) {
                         'task_id' => $newSubtask->job_task_id,
                         'task_name' => $task->task_name ?? 'N/A',
                         'activity_id' => $task->job_activity_id ?? null,
-                        'activity_name' => $activity->name ?? 'N/A',
+                        'activity_name' => $activity->title ?? 'N/A',
                         'job_id' => $activity->job_id ?? null,
                         'job_number' => $job->job_number ?? 'N/A',
                         'assigned_by' => Auth::user()->name
@@ -152423,10 +152432,10 @@ if ($request->has('form_data')) {
                         'user_id' => $activity->assigned_to,
                         'type' => 'activity_deleted',
                         'title' => 'Activity Deleted',
-                        'message' => "Activity '{$activity->name}' has been removed from Job #{$job->job_number}",
+                        'message' => "Activity '{$activity->title}' has been removed from Job #{$job->job_number}",
                         'data' => [
                             'activity_id' => $activity->id,
-                            'activity_name' => $activity->name,
+                            'activity_name' => $activity->title,
                             'job_id' => $job->id,
                             'job_number' => $job->job_number,
                             'deleted_by' => Auth::user()->name,
@@ -152554,7 +152563,7 @@ private function job_sendTaskAssignmentNotification($task, $oldAssignedTo = null
             'task_id' => $task->id,
             'task_name' => $task->task_name,
             'activity_id' => $activity->id,
-            'activity_name' => $activity->name,
+            'activity_name' => $activity->title,
             'job_id' => $activity->job_id,
             'job_number' => $job->job_number ?? 'N/A',
             'assigned_by' => Auth::user()->name,
@@ -152577,7 +152586,7 @@ private function job_sendTaskAssignmentNotification($task, $oldAssignedTo = null
             'data' => [
                 'task_id' => $task->id,
                 'task_name' => $task->task_name,
-                'activity_name' => $activity->name,
+                'activity_name' => $activity->title,
                 'job_number' => $job->job_number ?? 'N/A',
                 'reassigned_by' => Auth::user()->name,
                 'new_assignee' => User::find($task->assigned_to)->name ?? 'Unknown',
@@ -153297,13 +153306,14 @@ public function job_report(Request $request)
         ->leftJoin('users as u', 'u.id', '=', 't.assigned_to')
         ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
         ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
-        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
+        ->leftJoin('products as p', 'p.id', '=', 'a.name')   // the activity's "name" is the service product's id
         ->where('t.store_id', $sid)->whereNull('t.deleted_at')->whereNull('a.deleted_at')->whereNull('j.deleted_at')
         ->where(fn ($w) => $w->where('t.status', '<>', 'Completed')->orWhere(fn ($x) => $x->where('t.status', 'Completed')
             ->whereRaw('COALESCE(t.end_date, t.updated_at) >= ?', [now()->subDays(30)->toDateString()])))
         ->orderByRaw('t.expected_end_date IS NULL, t.expected_end_date')->orderBy('j.id')->orderBy('t.sequence')
         ->get(['t.id', 't.task_name', 't.status', 't.expected_end_date', 't.start_date', 't.end_date', 't.updated_at', 't.assigned_to',
-               'u.name as assignee', 'a.name as activity', 'j.id as job_id', 'j.job_number', 'c.name as customer', 'tm.trademark', 'jm.name as job_type']);
+               'u.name as assignee', DB::raw('COALESCE(p.name, a.name) AS activity'), 'j.id as job_id', 'j.job_number', 'c.name as customer', 'tm.trademark', 'jm.name as job_type']);
     $users = User::Store()->orderBy('name')->get(['id', 'name']);
     $me = (int) Auth::id();
     $role = Auth::user()->role;

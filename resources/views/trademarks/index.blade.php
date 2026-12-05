@@ -90,9 +90,9 @@
               <tbody>
                 @foreach($trademarks as $t)
                   @php [$rTxt, $rCls] = $t->renewal_badge; $st = $t->status ?: 'New'; @endphp
-                  <tr data-st="{{ $st }}" data-cust="{{ $t->customer->name ?? '' }}" data-country="{{ $t->country->name ?? '' }}" data-class="{{ $t->classMaster->name ?? '' }}"
+                  <tr data-st="{{ $st }}" data-cust="{{ $t->customer->name ?? '' }}" data-country="{{ $t->country_name ?? '' }}" data-class="{{ $t->classMaster->name ?? '' }}"
                       data-days="{{ $t->renewal_days ?? '' }}" data-id="{{ $t->id }}" data-name="{{ mb_strtolower($t->trademark) }}"
-                      data-q="{{ mb_strtolower(implode(' ', [$t->trademark, $t->customer->name ?? '', $t->applicant_name, $t->application_no, $t->registration_no ?? '', $t->country->name ?? ''])) }}">
+                      data-q="{{ mb_strtolower(implode(' ', [$t->trademark, $t->customer->name ?? '', $t->applicant_name, $t->application_no, $t->registration_no ?? '', $t->country_name ?? ''])) }}">
                     <td>
                       <div class="mk">
                         @if($t->logo_url)<span class="tmthumb" style="background-image:url('{{ $t->logo_url }}')"></span>@else<span class="tmthumb">{{ $t->initials }}</span>@endif
@@ -100,7 +100,7 @@
                       </div>
                     </td>
                     <td>{{ $t->customer->name ?? '–' }}</td>
-                    <td>{{ $t->classMaster ? 'Class ' . $t->classMaster->name : '–' }}<span class="sub">{{ $t->country->name ?? '' }}</span></td>
+                    <td>{{ $t->classMaster ? 'Class ' . $t->classMaster->name : '–' }}<span class="sub">{{ $t->country_name ?? '' }}</span></td>
                     <td class="dt">{{ $t->application_no ?: '–' }}<span class="sub">{{ $t->application_date ? sys_date($t->application_date) : '' }}</span></td>
                     <td><span class="tms {{ $T::statusClass($st) }}">{{ $st }}</span></td>
                     <td class="dt">@if($t->renewal_date){{ sys_date($t->renewal_date) }}<br>@endif<span class="tmren {{ $rCls }}">{{ $rTxt }}</span></td>

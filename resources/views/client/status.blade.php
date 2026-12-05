@@ -86,7 +86,7 @@
       <div class="mark">
         <div class="mh">
           <span class="th" @if($m->logo) style="background-image:url('{{ rtrim((string) config('app.asset_base_url', url('/')), '/') }}/uploads/trademarks/{{ $m->logo }}');color:transparent" @endif>{{ $m->initials }}</span>
-          <div><h2>{{ $m->trademark }}</h2><small>{{ collect([$m->classMaster ? 'Class ' . $m->classMaster->name : null, $m->country->name ?? null])->filter()->implode(' · ') }}</small></div>
+          <div><h2>{{ $m->trademark }}</h2><small>{{ collect([$m->classMaster ? 'Class ' . $m->classMaster->name : null, $m->country_name])->filter()->implode(' · ') }}</small></div>
           <span class="st {{ str_replace(' ', '', $st) }}">{{ $st }}</span>
         </div>
         @if($st !== 'Expired')

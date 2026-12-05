@@ -31,8 +31,9 @@
   .jv-mark i.th { flex:none; width:38px; height:38px; border-radius:10px; border:1px solid var(--line); background:#f4f3ff center/contain no-repeat; display:grid; place-items:center; font-style:normal; font-weight:800; color:#4f46e5; font-size:.78rem; }
   .jv-prog { display:flex; align-items:center; gap:16px; padding:16px; }
   .jv-prog svg { flex:none; }
-  .jv-prog .big { font-size:1.5rem; font-weight:800; letter-spacing:-.02em; }
-  .jv-prog small { display:block; color:var(--muted); font-size:.76rem; }
+  .jv-prog .jv-big { display:block; font-size:1.5rem; line-height:1.15; font-weight:800; letter-spacing:-.02em; white-space:nowrap; color:var(--ink); position:static; }
+  .jv-prog .jv-sm { display:block; color:var(--muted); font-size:.76rem; line-height:1.4; position:static; }
+  .jv-prog .jv-txt { min-width:0; display:flex; flex-direction:column; }
   .jv-money { display:grid; grid-template-columns:repeat(3, 1fr); border-top:1px solid var(--line); }
   .jv-money div { padding:10px 12px; border-right:1px solid var(--line); }
   .jv-money div:last-child { border-right:0; }
@@ -76,7 +77,7 @@
       <div class="mz-hero">
         <div>
           <h1>{{ $job->job_number ?: 'Job #' . $job->id }}</h1>
-          <p>{{ collect([$tm->trademark ?? null, $job->customer->name ?? null, $nice($job->jobMaster->name ?? null)])->filter()->implode(' · ') }}</p>
+          <p>{{ collect([$tm->trademark ?? null, $job->customer->name ?? null, $nice($facts['type'])])->filter()->implode(' · ') }}</p>
         </div>
         <div class="mz-right">
           <a class="mz-hb" href="{{ route('jobs.index') }}"><i class="mdi mdi-arrow-left"></i> Jobs</a>
@@ -96,8 +97,8 @@
               @if($tm)<div class="jv-mark"><i class="th" @if($tm->logo) style="background-image:url('{{ asset('uploads/trademarks/' . $tm->logo) }}');color:transparent" @endif>{{ mb_strtoupper(mb_substr(preg_replace('/[^\p{L}\p{N}]/u', '', (string) $tm->trademark), 0, 2)) }}</i><div><a href="{{ route('trademarks.show', $tm->id) }}">{{ $tm->trademark }}</a><br><small style="color:var(--muted)">{{ $tm->status ?: 'New' }}</small></div></div>@else<b>–</b>@endif</div>
             <div><span>Client</span><b>{{ $job->customer->name ?? '–' }}</b></div>
             <div><span>Quotation</span>@if($job->quotation)<a href="{{ route('quotations.edit', $job->quotation->id) }}">{{ $job->quotation->quotation_no }}</a>@else<b>–</b>@endif</div>
-            <div><span>Job type</span><b>{{ $nice($job->jobMaster->name ?? '') ?: '–' }}</b></div>
-            <div><span>Class · country</span><b>{{ collect([$job->class ? 'Class ' . $job->class->name : null, $job->country->name ?? null])->filter()->implode(' · ') ?: '–' }}</b></div>
+            <div><span>Job type</span><b>{{ $nice($facts['type']) ?: '–' }}</b></div>
+            <div><span>Class · country</span><b>{{ collect([$facts['class'] ? 'Class ' . $facts['class'] : null, $facts['country']])->filter()->implode(' · ') ?: '–' }}</b></div>
             <div><span>Started</span><b>{{ $stats['start'] ? sys_date($stats['start']) : 'Not yet' }}</b></div>
             <div><span>Expected to finish</span><b>{{ $stats['due'] ? sys_date($stats['due']) : '–' }}</b></div>
           </div>
@@ -108,8 +109,8 @@
               <circle cx="42" cy="42" r="34" fill="none" stroke="{{ $stats['late'] ? '#ef4444' : ($pct === 100 ? '#10b981' : '#6366f1') }}" stroke-width="9" stroke-linecap="round"
                       stroke-dasharray="{{ round($ring * $pct / 100, 1) }} {{ round($ring, 1) }}" transform="rotate(-90 42 42)"/>
               <text x="42" y="47" text-anchor="middle" font-size="16" font-weight="800" fill="#111827">{{ $pct }}%</text></svg>
-            <div><div class="big">{{ $stats['done'] }} / {{ $stats['tasks'] }}</div><small>tasks completed</small>
-              @if($stats['late'])<small style="color:#c2362f;font-weight:700">{{ $stats['late'] }} overdue</small>@elseif($stats['tasks'] && $pct === 100)<small style="color:#12805c;font-weight:700">All done</small>@endif</div>
+            <div class="jv-txt"><span class="jv-big">{{ $stats['done'] }} / {{ $stats['tasks'] }}</span><span class="jv-sm">tasks completed</span>
+              @if($stats['late'])<span class="jv-sm" style="color:#c2362f;font-weight:700">{{ $stats['late'] }} overdue</span>@elseif($stats['tasks'] && $pct === 100)<span class="jv-sm" style="color:#12805c;font-weight:700">All done</span>@endif</div>
           </div>
           <div class="jv-money">
             <div><span>Value</span><b>{{ $m($stats['value']) }}</b></div>
@@ -126,7 +127,7 @@
             <div class="mz-card jv-act {{ $ak }}">
               <div class="jv-ah">
                 <span class="ix">@if($ak === 'done')<i class="mdi mdi-check"></i>@else{{ $i + 1 }}@endif</span>
-                <div class="nm"><b>{{ $a->name }}</b><small>{{ $tdone }} of {{ $a->tasks->count() }} tasks{{ $a->assignedUser ? ' · ' . $a->assignedUser->name : ($a->department ? ' · ' . $a->department->name : '') }}{{ $a->requires_approval ? ' · needs approval' : '' }}</small></div>
+                <div class="nm"><b>{{ $nice($a->title) }}</b><small>{{ $tdone }} of {{ $a->tasks->count() }} tasks{{ $a->assignedUser ? ' · ' . $a->assignedUser->name : ($a->department ? ' · ' . $a->department->name : '') }}{{ $a->requires_approval ? ' · needs approval' : '' }}</small></div>
                 <span class="ast {{ $ak }}">{{ $al }}</span>
                 <div class="jv-amt"><b>{{ $m($a->total_amount) }}</b>@if((float) $a->invoice_amount > 0)<small>invoiced {{ $m($a->invoice_amount) }}@if((float) $a->paid_amount > 0) · paid {{ $m($a->paid_amount) }}@endif</small>@else<small>not invoiced</small>@endif</div>
               </div>

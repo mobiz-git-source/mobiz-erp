@@ -192,7 +192,7 @@ class TrademarkCareController extends Controller
         $marks = Trademark::with(['classMaster:id,name', 'country:id,name', 'documents' => fn ($q) => $q->where('shared', 1)])
             ->where('store_id', $l->store_id)->where('customer_id', $l->customer_id)->orderBy('trademark')->get();
         $jobs = DB::table('jobs as j')
-            ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+            ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
             ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
             ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
             ->where('j.store_id', $l->store_id)->where('j.customer_id', $l->customer_id)->whereNull('j.deleted_at')
@@ -201,7 +201,8 @@ class TrademarkCareController extends Controller
             ->selectRaw("COUNT(t.id) tasks, SUM(t.status = 'Completed') done")->orderByDesc('j.id')->get();
         $stage = DB::table('job_activities as a')->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
             ->whereIn('a.job_id', $jobs->pluck('id')->all() ?: [0])->whereNull('a.deleted_at')
-            ->groupBy('a.job_id', 'a.id', 'a.name')->select('a.job_id', 'a.id', 'a.name')
+            ->leftJoin('products as p', 'p.id', '=', 'a.name')
+            ->groupBy('a.job_id', 'a.id', 'a.name', 'p.name')->select('a.job_id', 'a.id', DB::raw('COALESCE(p.name, a.name) AS name'))
             ->selectRaw("COUNT(t.id) n, SUM(t.status = 'Completed') d")->orderBy('a.id')->get()->groupBy('job_id')
             ->map(fn ($acts) => optional($acts->first(fn ($a) => (int) $a->n === 0 || (int) $a->d < (int) $a->n))->name);
         return view('client.status', compact('store', 'customer', 'marks', 'jobs', 'stage', 'token'));
