@@ -532,6 +532,13 @@ Keywords: jobs dashboard, trademark dashboard, job progress, overdue tasks, team
 2. **Jobs in progress** shows each job's progress (completed tasks out of all tasks), its next task, who has it and when it is due. A job with a task past its date is marked overdue.
 3. **Needs attention** lists only what is waiting: tasks past their date, quotations and activities to approve, draft invoices, open tasks with nobody assigned, trademarks without a renewal date and renewals already late.
 
+## Jobs board
+Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs
+1. [Jobs board](/jobs-board) (also **Board** on Jobs and the dashboard) shows every open job as a card: **To start**, **In progress**, **Ready to invoice** (all tasks done, not fully invoiced) and **Done** (finished in the last 60 days).
+2. Each card shows the mark and client, the current stage, task progress, the next task with who has it and its due date. A red edge means a task is overdue. Click a card to open the job.
+3. Choose a job type at the top to see its stages as columns (search, filing, publication …) with each job in the stage it has reached.
+4. Filter by search, person, **My jobs** or **Overdue**. The page remembers your filters.
+
 ## Trademarks
 Keywords: trademark, mark, renewal date, application number, registration, trademark status, class, country, logo
 1. [Trademarks](/trademarks) lists every client's marks. Click a coloured status above the list to see only those marks, or **Renewal in 90 days** / **No renewal date**. Search by mark, client or application number, and filter by client, country or class. **CSV** downloads what is shown.

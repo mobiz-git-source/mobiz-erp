@@ -47,6 +47,7 @@
       <div class="mz-hero">
         <div><h1>Jobs</h1><p>Every job with its progress, the next task, who has it and what is billed</p></div>
         <div class="mz-right">
+          <a class="mz-hb" href="{{ url('jobs-board') }}"><i class="mdi mdi-view-column-outline"></i> Board</a>
           <a class="mz-hb" href="{{ url('task-list') }}"><i class="mdi mdi-format-list-checks"></i> Task list</a>
           <a class="mz-hb" href="{{ url('jobs-dashboard') }}"><i class="mdi mdi-view-dashboard-outline"></i> Dashboard</a>
           <a class="mz-hb solid" href="{{ route('quotations.index', ['status' => 'Approved - internal']) }}" title="Jobs are created from approved quotations"><i class="mdi mdi-plus"></i> New job</a>
