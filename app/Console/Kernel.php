@@ -32,6 +32,8 @@ class Kernel extends ConsoleKernel
 
         // (2026-12-05) trademark renewal emails to clients (companies with System setup trademark_renewal_reminders = yes)
         $schedule->command('trademarks:renewal-reminders')->dailyAt('09:00')->withoutOverlapping();
+        // (2026-12-05) morning digest of job tasks and expiring documents (System setup jobs_daily_digest = yes)
+        $schedule->command('jobs:daily-digest')->dailyAt('07:30')->withoutOverlapping();
 
         // (2026-11-30) keep the slow dashboard widgets of companies in use warm (see DashboardWarmCommand)
         $schedule->command('dashboard:warm')->everyFourMinutes()->withoutOverlapping(10)->runInBackground();
