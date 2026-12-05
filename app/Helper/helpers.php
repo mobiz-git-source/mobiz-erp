@@ -162,3 +162,27 @@ if (!function_exists('aging_buckets')) {
         return array_fill_keys(array_keys($buckets ?? aging_buckets()), 0);
     }
 }
+
+if (!function_exists('amount_in_words')) {
+    /** (2026-12-05) "1250.5" -> "One Thousand Two Hundred Fifty and 50/100" (for invoices and proformas) */
+    function amount_in_words($amount, int $dec = 2): string
+    {
+        $ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+        $tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+        $three = function (int $n) use ($ones, $tens) {
+            $w = [];
+            if ($n >= 100) { $w[] = $ones[intdiv($n, 100)] . ' Hundred'; $n %= 100; }
+            if ($n >= 20) { $w[] = $tens[intdiv($n, 10)] . ($n % 10 ? ' ' . $ones[$n % 10] : ''); } elseif ($n > 0) { $w[] = $ones[$n]; }
+            return implode(' ', $w);
+        };
+        $amount = round(abs((float) $amount), $dec);
+        $int = (int) floor($amount);
+        $frac = (int) round(($amount - $int) * (10 ** $dec));
+        if ($int === 0) { $words = 'Zero'; } else {
+            $parts = []; $scales = ['', ' Thousand', ' Million', ' Billion'];
+            for ($i = 0; $int > 0 && $i < 4; $i++) { $chunk = $int % 1000; if ($chunk) array_unshift($parts, $three($chunk) . $scales[$i]); $int = intdiv($int, 1000); }
+            $words = implode(' ', $parts);
+        }
+        return $words . ($frac ? ' and ' . str_pad((string) $frac, $dec, '0', STR_PAD_LEFT) . '/' . (10 ** $dec) : '');
+    }
+}

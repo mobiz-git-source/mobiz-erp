@@ -2303,6 +2303,11 @@ Route::middleware('auth')->group(function () {
 // the client's status page: no login, the 40-character token is the key
 Route::get('client/{token}', [\App\Http\Controllers\TrademarkCareController::class, 'clientPage'])->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1')->name('client.status');
 Route::get('client/{token}/doc/{doc}', [\App\Http\Controllers\TrademarkCareController::class, 'clientDoc'])->where('token', '[A-Za-z0-9]{40}')->whereNumber('doc')->middleware('throttle:60,1')->name('client.doc');
+// (2026-12-05) proposals: the client opens and answers them from the status page; the email's open-tracking image
+Route::get('client/{token}/proposal/{q}', [\App\Http\Controllers\ClientProposalController::class, 'pdf'])->where('token', '[A-Za-z0-9]{40}')->whereNumber('q')->middleware('throttle:30,1')->name('client.proposal');
+Route::post('client/{token}/proposal/{q}/answer', [\App\Http\Controllers\ClientProposalController::class, 'answer'])->where('token', '[A-Za-z0-9]{40}')->whereNumber('q')->middleware('throttle:10,1')->name('client.proposal.answer');
+Route::get('p/o/{token}.gif', [\App\Http\Controllers\ClientProposalController::class, 'open'])->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:120,1')->name('proposal.open');
+Route::middleware('auth')->post('quotations/{id}/email-proposal', [\App\Http\Controllers\ClientProposalController::class, 'send'])->whereNumber('id')->name('quotations.email-proposal');
 Route::get('trademarks/create', [MobizErpController::class, 'trademark_create'])->name('trademarks.create');
 Route::post('trademarks', [MobizErpController::class, 'trademark_store'])->name('trademarks.store');
 Route::get('trademarks/{trademark}', [MobizErpController::class, 'trademark_show'])->name('trademarks.show');
