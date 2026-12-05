@@ -27,6 +27,9 @@ return [
         // (2026-12-04) "Sales orders to pick" is now the New pick list button on Pick Lists (one menu item for both)
         'sales-order-pending' => ['picklists', 'picklist-report', 'sales-order-pending'],
         'picklists' => ['picklists', 'picklist-report'],
+        // (2026-12-05) the order desk replaces SO, Edit SO and Close SO: any one of them opens it (and the old save address)
+        'sales-orders' => ['sales-orders', 'sales-order-index', 'sales-order', 'close-so-report'],
+        'sales-order'  => ['sales-orders', 'sales-order-index', 'sales-order', 'close-so-report'],
     ],
     // never checked (and their sub-pages)
     'exempt' => ['login', 'logout', 'password', 'profile', 'home', 'share', 's', 'storage', 'broadcasting', 'notifications', 'vat-alert',

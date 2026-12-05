@@ -64,6 +64,14 @@ Keywords: share, email invoice, whatsapp invoice, send to customer, send credit 
 3. Or click **WhatsApp** and choose WhatsApp app, Copy message (then paste in your open WhatsApp Web) or WhatsApp Web.
 The link works for 30 days without signing in; the customer can print it or save it as PDF.
 
+## Sales orders: the order desk
+Keywords: sales orders, so, edit so, close so, change sales order, cancel sales order, close sales order, copy sales order, repeat order, open orders, late delivery, sales order status, so list
+1. [Sales Orders](/sales-orders) lists every order with where it stands: **Waiting for pick list**, **On a pick list**, **Delivered, to invoice**, **Part invoiced**, **Invoiced**, **Closed**, **Cancelled**. Click a figure at the top or a tab to list those orders; **Late** shows open orders whose delivery date has passed. Search by SO no, customer or PO no, and filter by sales executive. Open orders are listed whatever their date; the dates apply to invoiced, closed and cancelled orders and to "Ordered in the period".
+2. **New order** ([New sales order](/sales-orders/new)): pick the customer (their terms, balance due, overdue, open orders, credit limit and last orders show on the right), the sales executive, PO no and date, delivery date and location (filled from the customer's address). Add items with **Add item**, or type a product code in the box above the items and press Enter. The rate is the customer's last rate or the list price, as set in Store settings. **Copy lines** next to a last order adds its lines. A warning shows when the order takes the customer over the credit limit, when they have overdue invoices, or when a line asks for more than the stock. **Save & new** saves and starts the next order. Keys: Enter in Qty goes to Rate, Enter in Rate adds the next line, Ctrl+S saves. **Import order** reads a pasted or dropped customer PO as before.
+3. Click an order to open it: the items with ordered, delivered, invoiced and pending quantities, its pick lists, delivery notes and invoices, a **History** of everything done to it, and a line saying what comes next with a button to that screen.
+4. **Change** an order while it has no delivery note and nothing invoiced (lines already on a pick list move with it). The customer and sales executive stay; items, quantities, rates, VAT, discount, PO, dates, location and notes can change.
+5. **Copy** makes a new order with the same customer and lines (handy for repeat orders). **Close** ends an open order: what was not invoiced will not be delivered and it leaves backorders. **Cancel** is only for an order with no pick list, delivery note or invoice yet; otherwise close it.
+
 ## Sales order dashboard and orders to pick
 Keywords: sales order dashboard, open sales orders, pending sales order, pick lists, picklist report, backorders, sales backorders, sales order status, orders to pick, create pick list, order fill rate
 1. [Sales order dashboard](/sales-order-dashboard): every open order by stage — **waiting for a pick list**, **on a pick list**, **delivered, to invoice**, **part invoiced** — with the value still to invoice (click a stage to go to the page that moves it on), the age of open orders, orders per day, delivered and invoiced % of the ordered quantity, by salesman, the customers with most open and the oldest open orders. Choose the dates and a salesman at the top.
@@ -130,14 +138,14 @@ Expense payments without a supplier: [New expense payment](/payment/create). Pet
 ## Sales: quotation, sales order, invoice
 Keywords: sales, sale, invoice, sales order, quotation, proforma, sell, billing customer, tax invoice
 1. Optional quotation: [New sales quotation](/sales-quotation/create).
-2. Sales order: [New Sales Order](/sales-order-create) - customer, items, quantities.
+2. Sales order: [New sales order](/sales-orders/new) - customer, items, quantities. All orders and where they stand: [Sales Orders](/sales-orders).
 3. The order goes through the sales flow (schedule / confirm / deliver) and becomes the tax invoice. Pending steps are under the Sales menus (for example Sales order pending, Sale to confirm).
 4. Other income invoices (services, rent): [New Invoice](/other-invoice/create).
 Invoices whose cost is above the selling price wait in [Invoice Approvals](/invoice/approvals).
 
 ## Export invoice / invoice in another currency (USD)
 Keywords: export, export invoice, zero rated, zero-rated, foreign currency, usd, dollar, currency, exchange rate, exporter, importer, incoterms, port of loading, shipping details
-1. On the sales order ([New Sales Order](/sales-order-create)) choose the **Currency** (e.g. USD) and its **Rate** (AED for 1 USD; filled from Currency setup, can be changed). Enter the prices in that currency.
+1. On the sales order ([New Sales Order](/sales-orders/new)) choose the **Currency** (e.g. USD) and its **Rate** (AED for 1 USD; filled from Currency setup, can be changed). Enter the prices in that currency.
 2. On [Sale to confirm](/sale-to-confirm) the currency and rate come from the order. For an export choose **No Vat** and fill **Export & shipping details**: date of supply, mode of transport, port of loading / exit, destination port, Incoterms (shown for a customer outside the UAE, a foreign currency or Invoice Type "Export").
 3. The print is the UAE export tax invoice: Supplier (Exporter) / Recipient (Importer), VAT 0% zero-rated export, the totals in USD and the VAT and total in AED with the rate.
 The books are in AED: the ledger, customer balance, VAT return and all reports use the AED amounts at the invoice's rate; the USD figures are kept for the print. A foreign-currency invoice cannot be edited: cancel it and invoice again.

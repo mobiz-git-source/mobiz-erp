@@ -413,6 +413,7 @@
         }
 
         $('#customer_id').val(String(o.customer_id)).trigger('change.select2');   // no re-pricing storm
+        if (window.SO && SO.customerChanged) { SO.customerChanged(); }            // (2026-12-05) the builder's customer panel
 
         $('#customer_order_no').val(o.po_no || '');
         $('#customer_order_date').val(o.po_date || '');
@@ -458,7 +459,8 @@
         $row.addClass('oi-loaded').data('oi', {
             key: l.key, text: l.text, barcode: l.barcode, source: l.source
         });
-        $row.find('.item-select').val(String(l.product_id)).trigger('change.select2'); // UI only, no AJAX chain
+        // UI only, no AJAX chain (2026-12-05: the order builder's product box has no option list, SO.setProduct adds it)
+        if (window.SO && SO.setProduct) { SO.setProduct($row, l.product_id); } else { $row.find('.item-select').val(String(l.product_id)).trigger('change.select2'); }
         $row.find('.quantity').val(l.qty != null ? l.qty : '');
 
         var $unit = $row.find('.unit-select');

@@ -460,10 +460,10 @@ Route::get('search-invoice-no', [MobizErpController::class, 'vanSaleReport_searc
     Route::get('receipt/data', [MobizErpController::class, 'receiptReport_receiptDatatable'])->name('receipt.data');
 
     Route::get('van-salesorder-report', [MobizErpController::class, 'sales_salesOrderReport']);
-    Route::get('van-salesorder/{id}/view', [MobizErpController::class, 'sales_salesOrderView'])->name('van-salesorder.view');;
+    Route::get('van-salesorder/{id}/view', [\App\Http\Controllers\SalesOrderDeskController::class, 'legacyView'])->name('van-salesorder.view');   // (2026-12-05) -> sales-orders/{id}
     Route::get('van-salesorder/{id}/print', [MobizErpController::class, 'sales_salesOrderPrint'])->name('van-salesorder.print');
     
-    Route::get('close-so-report', [MobizErpController::class, 'sales_salesOrderCloseReport']);
+    Route::get('close-so-report', [\App\Http\Controllers\SalesOrderDeskController::class, 'legacyClose']);   // (2026-12-05) closing is on the order desk
 
     Route::get('van-salesreturn-report', [MobizErpController::class, 'vanReturn_report']);
     Route::get('van-salesreturn/{id}/view', [MobizErpController::class, 'vanReturn_view'])->name('van-salesreturn.view');;
@@ -535,11 +535,21 @@ Route::get('expense-audit-log/{id}', [MobizErpController::class, 'expenseMaster_
 
       Route::post('van-offload-request.update', [MobizErpController::class, 'vanOffload_update'])->name('van-offload-request.update');;
     
-      Route::get('sales-order', [MobizErpController::class, 'sales_sales_order']);
-      Route::get('sales-order/{id}/edit', [MobizErpController::class, 'sales_salesOrderEdit'])->name('van-salesorder.edit');
-      Route::get('sales-order/{id}/cancel', [MobizErpController::class, 'sales_salesOrderCancel'])->name('van-salesorder.cancel');
-Route::get('sales-order-create', [MobizErpController::class, 'sales_salesOrderCreate'])
-    ->name('sales-order.create');
+      // (2026-12-05) Sales orders: one order desk (was SO, Edit SO and Close SO) and one order builder (new / edit / copy).
+      // The old addresses open the new pages. The saves are the same (sales-order.store / sales-order.update).
+      Route::get('sales-orders', [\App\Http\Controllers\SalesOrderDeskController::class, 'index'])->name('sales-orders');
+      Route::get('sales-orders/rows', [\App\Http\Controllers\SalesOrderDeskController::class, 'rows'])->name('sales-orders.rows');
+      Route::get('sales-orders/new', [\App\Http\Controllers\SalesOrderDeskController::class, 'create'])->name('sales-order.create');
+      Route::get('sales-orders/customer/{id}', [\App\Http\Controllers\SalesOrderDeskController::class, 'customer'])->name('sales-orders.customer');
+      Route::get('sales-orders/{id}', [MobizErpController::class, 'sales_salesOrderView'])->whereNumber('id')->name('sales-orders.show');
+      Route::get('sales-orders/{id}/edit', [\App\Http\Controllers\SalesOrderDeskController::class, 'edit'])->name('sales-orders.edit');
+      Route::get('sales-orders/{id}/lines', [\App\Http\Controllers\SalesOrderDeskController::class, 'lines'])->name('sales-orders.lines');
+      Route::post('sales-orders/{id}/close', [\App\Http\Controllers\SalesOrderDeskController::class, 'close'])->name('sales-orders.close');
+      Route::post('sales-orders/{id}/cancel', [\App\Http\Controllers\SalesOrderDeskController::class, 'cancel'])->name('sales-orders.cancel');
+      Route::get('sales-order', [\App\Http\Controllers\SalesOrderDeskController::class, 'legacyList']);
+      Route::get('sales-order-create', [\App\Http\Controllers\SalesOrderDeskController::class, 'legacyNew']);
+      Route::get('sales-order/{id}/edit', [\App\Http\Controllers\SalesOrderDeskController::class, 'legacyEdit'])->name('van-salesorder.edit');
+      Route::get('sales-order/{id}/cancel', [\App\Http\Controllers\SalesOrderDeskController::class, 'legacyView'])->name('van-salesorder.cancel');
 
 Route::post('sales-order', [MobizErpController::class, 'sales_salesOrderStore'])
     ->name('sales-order.store');
@@ -577,7 +587,7 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       Route::get('sales-backorders', [MobizErpController::class, 'sales_pending_sales_order'])->name('sales-backorders');
       Route::get('sales-backorders/rows', [MobizErpController::class, 'sales_backorders_rows'])->name('sales-backorders.rows');
       Route::redirect('pending-sales-order', '/sales-backorders', 301);
-      Route::get('sales-order-index', [MobizErpController::class, 'sales_salesOrderIndex']) ->name('sales-order.index');
+      Route::get('sales-order-index', [\App\Http\Controllers\SalesOrderDeskController::class, 'legacyIndex'])->name('sales-order.index');
       Route::post('sale-to-picklist.store', [MobizErpController::class, 'sales_sale_to_picklist_store']);
       Route::post('sale-to-detail-picklist.store', [MobizErpController::class, 'sales_sale_to_detail_picklist_store']);
       

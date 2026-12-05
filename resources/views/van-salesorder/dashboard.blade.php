@@ -160,7 +160,7 @@
           <thead><tr><th>SO no</th><th>Date</th><th class="n">Age</th><th>Customer</th><th>Salesman</th><th>Stage</th><th class="n">Still to invoice</th></tr></thead>
           <tbody>
           @forelse($oldest as $o)
-            <tr><td><a href="{{ route('van-salesorder.view', $o->id) }}"><b>{{ $o->invoice_no }}</b></a></td><td>{{ $fmtD($o->in_date) }}</td>
+            <tr><td><a href="{{ route('sales-orders.show', $o->id) }}"><b>{{ $o->invoice_no }}</b></a></td><td>{{ $fmtD($o->in_date) }}</td>
               <td class="n" style="{{ $o->age > 14 ? 'color:#b91c1c;font-weight:800' : ($o->age > 7 ? 'color:#b45309;font-weight:700' : '') }}">{{ $o->age }} d</td>
               <td>{{ html_entity_decode((string) $o->customer_name, ENT_QUOTES) }}</td><td>{{ $o->user_name ?? '—' }}</td>
               <td><span class="sd-pill" style="background:{{ $stageCol[$o->stage] }}">{{ $stageLbl[$o->stage] }}</span></td>
