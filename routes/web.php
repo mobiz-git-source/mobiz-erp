@@ -2053,6 +2053,7 @@ Route::get('/get-task-reports', [MobizErpController::class, 'jobMaster_getTaskRe
 
 // (2026-11-16) was Route::resource('quotations', QuotationController::class) - explicit routes, only actions that exist
 Route::get('quotations', [MobizErpController::class, 'quotation_index'])->name('quotations.index');
+Route::post('quotations/{id}/customer-status', [MobizErpController::class, 'quotation_setCustomerStatus'])->name('quotations.customer-status');   // (2026-12-05)
 Route::get('quotations/create', [MobizErpController::class, 'quotation_create'])->name('quotations.create');
 Route::post('quotations', [MobizErpController::class, 'quotation_store'])->name('quotations.store');
 Route::get('quotations/{quotation}/edit', [MobizErpController::class, 'quotation_edit'])->name('quotations.edit');

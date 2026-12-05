@@ -508,6 +508,12 @@ Accounts › Cash flow statement › **Fund flow** (or open `fund-flow-statement
 
 Working capital is every Current asset and Current liability as filed on the balance sheet, with cash and bank. Nothing to set up: to move an account between current and non-current, change it on the balance sheet (its section, or its group in the chart of accounts). Click a line to see its entries; Excel exports the three tables. Anyone with the Cash flow statement menu can open it.
 
+## Quotations list (jobs / trademarks)
+Keywords: quotation list, quotation status, send quotation to client, client accepted, client declined, proposal pdf, proforma, create job from quotation
+1. [Quotations](/quotations) shows each quotation with its marks, countries, total, validity, internal approval and the client's answer. Click a status above the list to filter; **Waiting for the client** shows approved quotations sent and not yet answered.
+2. Search by quotation number, client or mark. 30 quotations a page.
+3. Once a quotation is **Approved** internally: **Proposal** opens the proposal PDF; the **⋯** menu has the proforma invoice, **Create job**, and the client's answer: **Sent to the client**, **Accepted by the client**, **Declined by the client**. Each answer is kept in the quotation's change history.
+4. A validity date in amber is close (7 days or less); in red it has passed. Accepted, declined or converted quotations are not flagged.
 ## Jobs & Trademarks dashboard
 Keywords: jobs dashboard, trademark dashboard, job progress, overdue tasks, team workload, renewals
 1. Open [Jobs & Trademarks](/jobs-dashboard) (or click **Jobs** in the sidebar). The tiles show quotations, approved quotations with no job yet, jobs in progress, overdue tasks, invoices to approve and trademarks; click a tile to open that list.
