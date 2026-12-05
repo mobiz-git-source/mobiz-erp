@@ -614,6 +614,13 @@ Keywords: approve quotation, quotation approval, send back quotation, reject quo
 2. [Invoices to approve](/job-invoice-draft) lists the job invoices in draft, oldest first, with how long each has waited and the total waiting. **Review** opens the invoice to approve it (it is then posted to the accounts) or reject it.
 3. [Stage follow-up](/unapproved-activities) lists the quotations whose stage is finished while the next stage still waits for the client's go-ahead, longest waiting first. The green button opens WhatsApp with a ready reminder to the client; **Approve stage** opens the quotation.
 
+## Import trademarks from Excel or CSV
+Keywords: import trademarks, upload trademarks, bulk trademarks, trademark excel, onboarding portfolio
+1. Trademarks › **Import**: download the **template** (one row per mark; the Help sheet explains the columns).
+2. Fill it in: client (exactly as in the system), mark, class (number or name), country, status, application and registration numbers and dates. Leave the renewal date empty to have it filled in (application date + 10 years) for filed and registered marks.
+3. **Check the file**: every row is shown with ✓ ready or what is wrong (client not found, unknown class, missing dates, already in the system…). Nothing is saved yet.
+4. **Import** saves the ready rows (each with a timeline entry); fix the others in the file and upload again.
+
 ## Trademark renewals and reminders
 Keywords: renewal, renew trademark, renewal reminder, renewal quotation, expiry, automatic reminder, renewed
 1. [Renewals](/trademark-renewals) (also the **Renewals** button on Trademarks) lists every mark due in the next 12 months: overdue, next 30 days, 31–90 days and 3–12 months, with the client, the last reminder and the renewal quotation.
