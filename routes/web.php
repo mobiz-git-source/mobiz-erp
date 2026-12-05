@@ -2045,11 +2045,12 @@ Route::delete('lead-sources/{id}', [MobizErpController::class, 'lead_sourceDestr
 Route::middleware('auth')->get('job-master', [\App\Http\Controllers\JobSetupController::class, 'types'])->name('job-master.index');   // (2026-12-05) was jobMaster_index
 Route::middleware('auth')->post('job-master/{id}/toggle', [\App\Http\Controllers\JobSetupController::class, 'toggle'])->name('job-master.toggle');
 Route::middleware('auth')->post('job-master/{id}/duplicate', [\App\Http\Controllers\JobSetupController::class, 'duplicate'])->name('job-master.duplicate');
-Route::get('job-master/create', [MobizErpController::class, 'jobMaster_create'])->name('job-master.create');
-Route::post('job-master', [MobizErpController::class, 'jobMaster_store'])->name('job-master.store');
+Route::middleware('auth')->get('job-master/create', [\App\Http\Controllers\JobSetupController::class, 'builder'])->name('job-master.create');   // (2026-12-05) builder, was jobMaster_create
+Route::middleware('auth')->post('job-master', [\App\Http\Controllers\JobSetupController::class, 'save'])->name('job-master.store');   // (2026-12-05) builder save (JSON), was jobMaster_store
 Route::middleware('auth')->get('job-master/{job_master}', [\App\Http\Controllers\JobSetupController::class, 'show'])->name('job-master.show');   // (2026-12-05) was jobMaster_show
-Route::get('job-master/{job_master}/edit', [MobizErpController::class, 'jobMaster_edit'])->name('job-master.edit');
-Route::match(['put', 'patch'], 'job-master/{job_master}', [MobizErpController::class, 'jobMaster_update'])->name('job-master.update');
+Route::middleware('auth')->get('job-master/{job_master}/edit', [\App\Http\Controllers\JobSetupController::class, 'builder'])->name('job-master.edit');   // (2026-12-05) builder, was jobMaster_edit
+Route::middleware('auth')->match(['put', 'patch'], 'job-master/{job_master}', [\App\Http\Controllers\JobSetupController::class, 'save'])->name('job-master.update');   // (2026-12-05) builder save (JSON), was jobMaster_update
+Route::middleware('auth')->post('job-master/{job_master}/save', [\App\Http\Controllers\JobSetupController::class, 'save'])->name('job-master.save');
 Route::delete('job-master/{job_master}', [MobizErpController::class, 'jobMaster_destroy'])->name('job-master.destroy');
 Route::get('/get-task-reports', [MobizErpController::class, 'jobMaster_getTaskReports'])->name('get-task-reports');
 

@@ -167,6 +167,152 @@ class JobSetupController extends Controller
         return redirect()->route('job-master.show', $new->id)->with('success', 'Copied to "' . $new->name . '". It is switched off until you are ready: check the fees and stages, then switch it on.');
     }
 
+    // ------------------------------------------------------------------ job type builder (create / edit)
+
+    public function builder($id = null)
+    {
+        $sid = $this->sid();
+        $job = $id ? JobMaster::where('store_id', $sid)->findOrFail($id) : null;
+        $tree = ['name' => $job->name ?? '', 'description' => $job->description ?? '', 'active' => $job ? (bool) $job->active : true, 'stages' => []];
+        if ($job) {
+            $acts = JobActivityMaster::with(['documents' => fn ($q) => $q->orderBy('id'), 'tasks' => fn ($q) => $q->orderBy('sequence')->orderBy('id'),
+                    'tasks.subtasks' => fn ($q) => $q->orderBy('sequence'), 'tasks.checklists' => fn ($q) => $q->orderBy('sequence'),
+                    'tasks.taskForms' => fn ($q) => $q->orderBy('sequence'), 'tasks.reports' => fn ($q) => $q->orderBy('sequence')])
+                ->where('job_id', $job->id)->orderByRaw('COALESCE(sequence, 9999)')->orderBy('id')->get();
+            $used = $this->usedStages($job->id);
+            $flag = fn ($v) => $v === 1 || $v === '1' || $v === true || $v === 'Yes';
+            foreach ($acts as $a) {
+                $tree['stages'][] = [
+                    'id' => $a->id, 'product_id' => (int) $a->name, 'group_id' => $a->group_id, 'cost' => (float) $a->cost, 'days' => (int) $a->expected_days,
+                    'requires_approval' => $flag($a->requires_approval), 'payment_required' => $flag($a->payment_required), 'is_skippable' => $flag($a->is_skippable),
+                    'include_in_quotation' => $a->include_in_quotation === null || $flag($a->include_in_quotation), 'active' => $a->active === null || $flag($a->active),
+                    'prerequisites' => $a->prerequisites, 'used' => $used[$a->id] ?? 0,
+                    'docs' => $a->documents->map(fn ($d) => ['id' => $d->id, 'name' => $d->document_name, 'mandatory' => $flag($d->mandatory)])->values(),
+                    'tasks' => $a->tasks->map(fn ($t) => [
+                        'id' => $t->id, 'name' => $t->task_name, 'department_id' => $t->department_id, 'is_skippable' => $flag($t->is_skippable),
+                        'allow_without_complete' => $flag($t->allow_without_complete), 'active' => $t->active === null || $flag($t->active),
+                        'subtasks' => $t->subtasks->map(fn ($x) => ['id' => $x->id, 'name' => $x->name])->values(),
+                        'checklists' => $t->checklists->map(fn ($x) => ['id' => $x->id, 'name' => $x->name, 'validity_required' => $flag($x->validity_required)])->values(),
+                        'forms' => $t->taskForms->map(fn ($x) => ['id' => $x->id, 'field_name' => $x->field_name, 'field_type' => $x->field_type ?: 'text',
+                            'options' => $x->options ? implode(', ', (array) (json_decode($x->options, true) ?: [])) : '', 'required' => $flag($x->required),
+                            'alert_required' => $flag($x->alert_required), 'alert_value' => $x->alert_value])->values(),
+                        'reports' => $t->reports->map(fn ($x) => ['id' => $x->id, 'report_id' => $x->report_id])->values(),
+                    ])->values(),
+                ];
+            }
+        }
+        $services = \App\Models\Product::with('taxx:id,percentage')->where('store_id', $sid)->where('product_type', 'Service')->orderBy('name')->get(['id', 'name', 'tax_id', 'price']);
+        $groups = \App\Models\ActivityGroup::where('store_id', $sid)->orderBy('name')->get(['id', 'name']);
+        $departments = DB::table('department')->where('store_id', $sid)->whereNull('deleted_at')->orderBy('name')->get(['id', 'name']);
+        $reports = DB::table('task_reports')->orderBy('name')->get(['id', 'name']);
+        $dec = $this->dec();
+        return view('job-master.builder', compact('job', 'tree', 'services', 'groups', 'departments', 'reports', 'dec'));
+    }
+
+    /** how many quotation lines and job stages use each stage of a job type */
+    private function usedStages(int $jobTypeId): array
+    {
+        $ids = JobActivityMaster::where('job_id', $jobTypeId)->pluck('id')->all() ?: [0];
+        $q = DB::table('quotation_activities')->whereIn('activity_id', $ids)->whereNull('deleted_at')->groupBy('activity_id')->selectRaw('activity_id, COUNT(*) n')->pluck('n', 'activity_id');
+        $j = DB::table('job_activities as ja')->join('job_activity_master as am', fn ($x) => $x->on('am.id', '=', 'ja.activity_id')->on('am.name', '=', 'ja.name'))
+            ->whereIn('ja.activity_id', $ids)->whereNull('ja.deleted_at')->groupBy('ja.activity_id')->selectRaw('ja.activity_id, COUNT(*) n')->pluck('n', 'activity_id');
+        $out = [];
+        foreach ($ids as $i) $out[$i] = (int) ($q[$i] ?? 0) + (int) ($j[$i] ?? 0);
+        return $out;
+    }
+
+    /** save the whole job type (JSON from the builder): updates in place by id, adds new, removes what was taken out */
+    public function save(Request $request, $id = null)
+    {
+        $sid = $this->sid(); $uid = (int) Auth::id();
+        $v = $request->validate([
+            'name' => 'required|string|max:255', 'description' => 'nullable|string|max:2000', 'active' => 'boolean',
+            'stages' => 'required|array|min:1', 'stages.*.product_id' => 'required|integer', 'stages.*.tasks' => 'array',
+            'stages.*.tasks.*.name' => 'required|string|max:255',
+        ], ['stages.required' => 'Add at least one stage.', 'stages.*.product_id.required' => 'Choose the service of every stage.', 'stages.*.tasks.*.name.required' => 'Every task needs a name.']);
+        $job = $id ? JobMaster::where('store_id', $sid)->findOrFail($id) : null;
+        $okProducts = \App\Models\Product::where('store_id', $sid)->whereIn('id', collect($v['stages'])->pluck('product_id')->all())->pluck('id')->all();
+        foreach ($v['stages'] as $i => $st) abort_unless(in_array((int) $st['product_id'], $okProducts), 422, 'Stage ' . ($i + 1) . ': unknown service.');
+        $b = fn ($x) => !empty($x) && $x !== 'false' ? 1 : 0;
+        $in = $request->input('stages');
+
+        // stages taken out that quotations or jobs use cannot go
+        if ($job) {
+            $keep = collect($in)->pluck('id')->filter()->map(fn ($x) => (int) $x)->all();
+            $used = $this->usedStages($job->id);
+            $gone = JobActivityMaster::where('job_id', $job->id)->whereNotIn('id', $keep ?: [0])->get();
+            $blocked = $gone->filter(fn ($a) => ($used[$a->id] ?? 0) > 0);
+            if ($blocked->count()) {
+                $names = \App\Models\Product::whereIn('id', $blocked->pluck('name')->all())->pluck('name')->implode(', ');
+                return response()->json(['message' => 'These stages are used by quotations or jobs and cannot be removed (switch them off instead): ' . $names], 422);
+            }
+        }
+
+        $job = DB::transaction(function () use ($job, $v, $in, $sid, $uid, $b, $request) {
+            if (!$job) { $job = new JobMaster(); $job->store_id = $sid; $job->user_id = $uid; }
+            $job->name = trim($v['name']); $job->description = $v['description'] ?? null; $job->active = $request->boolean('active', true) ? 1 : 0;
+            $job->save();
+            $keepActs = [];
+            foreach ($in as $i => $st) {
+                $a = !empty($st['id']) ? JobActivityMaster::where('job_id', $job->id)->find((int) $st['id']) : null;
+                $a = $a ?: new JobActivityMaster(['job_id' => $job->id, 'store_id' => $sid, 'user_id' => $uid]);
+                $a->fill(['name' => (int) $st['product_id'], 'group_id' => $st['group_id'] ?: null, 'cost' => (float) ($st['cost'] ?? 0), 'expected_days' => (int) ($st['days'] ?? 0),
+                    'requires_approval' => $b($st['requires_approval'] ?? 0), 'payment_required' => $b($st['payment_required'] ?? 0), 'is_skippable' => $b($st['is_skippable'] ?? 0),
+                    'include_in_quotation' => $b($st['include_in_quotation'] ?? 1), 'active' => $b($st['active'] ?? 1), 'prerequisites' => $st['prerequisites'] ?? null, 'sequence' => $i + 1]);
+                $a->save(); $keepActs[] = $a->id;
+
+                $keep = [];
+                foreach ($st['docs'] ?? [] as $d) {
+                    if (trim((string) ($d['name'] ?? '')) === '') continue;
+                    $m = !empty($d['id']) ? JobActivityDocsMaster::where('activity_id', $a->id)->find((int) $d['id']) : null;
+                    $m = $m ?: new JobActivityDocsMaster(['activity_id' => $a->id, 'store_id' => $sid, 'user_id' => $uid]);
+                    $m->fill(['document_name' => trim($d['name']), 'mandatory' => $b($d['mandatory'] ?? 0)])->save(); $keep[] = $m->id;
+                }
+                JobActivityDocsMaster::where('activity_id', $a->id)->whereNotIn('id', $keep ?: [0])->delete();
+
+                $keepTasks = [];
+                foreach ($st['tasks'] ?? [] as $k => $td) {
+                    $t = !empty($td['id']) ? JobMasterActivityTask::where('activity_id', $a->id)->find((int) $td['id']) : null;
+                    $t = $t ?: new JobMasterActivityTask(['activity_id' => $a->id, 'store_id' => $sid, 'user_id' => $uid]);
+                    $t->fill(['task_name' => trim($td['name']), 'sequence' => $k + 1, 'department_id' => $td['department_id'] ?: null, 'is_skippable' => $b($td['is_skippable'] ?? 0),
+                        'allow_without_complete' => $b($td['allow_without_complete'] ?? 0), 'active' => $b($td['active'] ?? 1)])->save();
+                    $keepTasks[] = $t->id;
+                    $link = ['job_id' => $job->id, 'activity_id' => $a->id, 'task_id' => $t->id, 'store_id' => $sid, 'user_id' => $uid];
+                    $sync = function ($cls, array $rows, callable $vals) use ($t, $link) {
+                        $keep = [];
+                        foreach ($rows as $n => $r) {
+                            $vals2 = $vals($r); if ($vals2 === null) continue;
+                            $m = !empty($r['id']) ? $cls::where('task_id', $t->id)->find((int) $r['id']) : null;
+                            $m = $m ?: new $cls($link);
+                            $m->fill($vals2 + ['sequence' => $n + 1, 'active' => 1, 'job_id' => $link['job_id'], 'activity_id' => $link['activity_id']])->save(); $keep[] = $m->id;
+                        }
+                        $cls::where('task_id', $t->id)->whereNotIn('id', $keep ?: [0])->delete();
+                    };
+                    $sync(JobTaskSubtask::class, $td['subtasks'] ?? [], fn ($r) => trim((string) ($r['name'] ?? '')) === '' ? null : ['name' => trim($r['name'])]);
+                    $sync(JobTaskChecklist::class, $td['checklists'] ?? [], fn ($r) => trim((string) ($r['name'] ?? '')) === '' ? null : ['name' => trim($r['name']), 'validity_required' => $b($r['validity_required'] ?? 0)]);
+                    $sync(JobMasterTaskForm::class, $td['forms'] ?? [], function ($r) use ($b) {
+                        if (trim((string) ($r['field_name'] ?? '')) === '') return null;
+                        $opts = array_values(array_filter(array_map('trim', explode(',', (string) ($r['options'] ?? ''))), 'strlen'));
+                        return ['field_name' => trim($r['field_name']), 'field_type' => in_array($r['field_type'] ?? '', ['text', 'number', 'date', 'select', 'textarea'], true) ? $r['field_type'] : 'text',
+                            'options' => $opts ? json_encode($opts) : null, 'required' => $b($r['required'] ?? 0), 'alert_required' => $b($r['alert_required'] ?? 0),
+                            'alert_value' => ($r['alert_value'] ?? '') !== '' ? $r['alert_value'] : null];
+                    });
+                    $sync(JobTaskReport::class, $td['reports'] ?? [], fn ($r) => empty($r['report_id']) ? null : ['report_id' => (int) $r['report_id']]);
+                }
+                $gone = JobMasterActivityTask::where('activity_id', $a->id)->whereNotIn('id', $keepTasks ?: [0])->get();
+                foreach ($gone as $g) { foreach ([JobTaskSubtask::class, JobTaskChecklist::class, JobMasterTaskForm::class, JobTaskReport::class] as $cls) $cls::where('task_id', $g->id)->delete(); $g->delete(); }
+            }
+            foreach (JobActivityMaster::where('job_id', $job->id)->whereNotIn('id', $keepActs ?: [0])->get() as $g) {
+                JobActivityDocsMaster::where('activity_id', $g->id)->delete();
+                foreach (JobMasterActivityTask::where('activity_id', $g->id)->get() as $t) { foreach ([JobTaskSubtask::class, JobTaskChecklist::class, JobMasterTaskForm::class, JobTaskReport::class] as $cls) $cls::where('task_id', $t->id)->delete(); $t->delete(); }
+                $g->delete();
+            }
+            return $job;
+        });
+        session()->flash('success', 'Saved "' . $job->name . '".');
+        return response()->json(['ok' => true, 'url' => route('job-master.show', $job->id)]);
+    }
+
     public function classes()
     {
         $sid = $this->sid();
