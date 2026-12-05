@@ -58,7 +58,7 @@
       <div class="mz-hero">
         <div><h1>Sales order dashboard</h1><p>Where every open order stands · orders taken {{ $fmtD($from) }} to {{ $fmtD($to) }}</p></div>
         <div class="mz-right">
-          <a class="mz-hb" href="{{ url('sales-order-pending') }}"><i class="mdi mdi-clipboard-plus-outline"></i> To pick</a>
+          <a class="mz-hb" href="{{ url('deliveries?tab=pick') }}"><i class="mdi mdi-clipboard-plus-outline"></i> To pick</a>
           <a class="mz-hb" href="{{ url('picklists') }}"><i class="mdi mdi-clipboard-list-outline"></i> Pick lists</a>
           <a class="mz-hb solid" href="{{ route('sales-order.create') }}"><i class="mdi mdi-plus"></i> New order</a>
         </div>

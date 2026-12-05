@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * (2026-12-05) Sales orders, stage 2: one Deliveries board for the warehouse and delivery steps, instead of
+ * Create PickList / Delivery Note / Delivery Schedule / Delivery Reschedule / Invoice Confirmation / DN Cancel.
+ * Each tab is a queue, and its button does the step with the same save as before:
+ *   pick      open orders not on a pick list          -> Create pick list   (sale-to-picklist.store, order_id[id])
+ *   deliver   pick lists without a live delivery note -> Create DN          (delivery-note/{pick list}/edit, unchanged)
+ *   schedule  delivery notes with no delivery date    -> Schedule           (sale-to-schedule.store, sales_id[dn], driver, date)
+ *   out       scheduled, not delivered yet            -> Reschedule         (same save)
+ *   invoice   delivery notes not invoiced yet         -> Confirm invoice    (sale-to-confirm?orders[]=so|dn|pl, unchanged)
+ * Cancelling a delivery note is here too (cancel()), with checks the old link did not have.
+ */
+class DeliveriesController extends Controller
+{
+    public const TABS = ['pick' => 'To pick', 'deliver' => 'To deliver', 'schedule' => 'To schedule', 'out' => 'Out for delivery', 'invoice' => 'To invoice'];
+
+    private function sid(): int { return (int) Auth::user()->store_id; }
+
+    public static function version(int $sid): int { return (int) Cache::get('deliv:v:' . $sid, 0); }
+    public static function bump(?int $sid = null): void
+    {
+        $sid = $sid ?: (int) Auth::user()->store_id;
+        Cache::forever('deliv:v:' . $sid, self::version($sid) + 1);
+        if (class_exists(SalesOrderDeskController::class)) { try { SalesOrderDeskController::bump($sid); } catch (\Throwable $e) {} }
+    }
+
+    public function index(Request $request)
+    {
+        $sid = $this->sid();
+        return view('deliveries.index', [
+            'tab' => array_key_exists((string) $request->tab, self::TABS) ? $request->tab : 'pick',
+            'tabs' => self::TABS,
+            'users' => User::Sales()->Store()->orderBy('name')->get(['id', 'name']),
+            'drivers' => User::Driver()->Store()->orderBy('name')->get(['id', 'name']),
+            'dec' => (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2),
+        ]);
+    }
+
+    /** every queue of the company, as plain rows (kept a minute; any step done on the board starts afresh) */
+    private function queues(int $sid, bool $fresh): array
+    {
+        $key = 'deliv:' . $sid . ':' . self::version($sid);
+        if ($fresh) Cache::forget($key);
+        return Cache::remember($key, 60, function () use ($sid) {
+            $has = fn ($c) => Schema::hasColumn('goods_out_order', $c);
+            $sched = $has('scheduled_date') ? 'scheduled_date' : 'schedule_date';
+
+            // pick: open orders not on a pick list (as Orders to pick)
+            $pick = DB::table('goods_out_order as o')->where('o.store_id', $sid)->whereNull('o.deleted_at')
+                ->where('o.convert_to_picklist', 0)->where('o.status', '!=', 0)->where('o.close_status', 0)
+                ->orderByDesc('o.id')->get(['o.id', 'o.invoice_no', 'o.in_date', 'o.grand_total', 'o.user_id', 'o.customer_id', 'o.' . $sched . ' as sched']);
+            $agg = [];
+            foreach (array_chunk($pick->pluck('id')->all(), 2000) as $ch) {
+                foreach (DB::table('goods_out_order_detail')->whereIn('goods_out_id', $ch)->whereNull('deleted_at')->groupBy('goods_out_id')
+                    ->selectRaw('goods_out_id, COUNT(*) n, COALESCE(SUM(quantity),0) q')->get() as $r) $agg[$r->goods_out_id] = $r;
+            }
+            $pick = $pick->filter(fn ($o) => isset($agg[$o->id]))->values();   // an order with no lines has nothing to pick
+
+            // deliver: live pick lists without a live delivery note, one row per pick list + order
+            $plIds = DB::table('pick_list')->where('store_id', $sid)->whereNull('deleted_at')->where('status', 1)
+                ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('delivery_note as dn')->whereColumn('dn.picklist_id', 'pick_list.id')
+                    ->where('dn.status', 1)->whereNull('dn.deleted_at'))->pluck('id')->all();
+            $deliver = collect();
+            foreach (array_chunk($plIds, 2000) as $ch) {
+                $deliver = $deliver->concat(DB::table('pick_list_detail as d')->join('pick_list as pl', 'pl.id', '=', 'd.goods_out_id')
+                    ->join('goods_out_order as o', 'o.id', '=', 'd.so_id')
+                    ->whereIn('d.goods_out_id', $ch)->whereNull('d.deleted_at')->where('d.status', 1)->where('o.status', '!=', 0)->where('o.close_status', 0)
+                    ->groupBy('pl.id', 'pl.invoice_no', 'pl.in_date', 'pl.picking_status', 'pl.user_id', 'o.id', 'o.invoice_no', 'o.customer_id', 'o.user_id', 'o.' . $sched)
+                    ->selectRaw('pl.id pl_id, pl.invoice_no pl_no, pl.in_date pl_date, pl.picking_status, pl.user_id pl_user, o.id so_id, o.invoice_no so_no, o.customer_id,
+                        o.user_id, o.' . $sched . ' sched, COUNT(*) n, COALESCE(SUM(d.quantity),0) q')->get());
+            }
+
+            // delivery notes not invoiced yet (schedule / out / invoice)
+            $dnCols = ['dn.id', 'dn.invoice_no as dn_no', 'dn.in_date', 'dn.so_id', 'dn.picklist_id', 'dn.driver_id', 'dn.schedule_date', 'dn.deliverd', 'dn.invoice_id',
+                'o.invoice_no as so_no', 'o.customer_id', 'o.user_id', 'o.grand_total', 'pl.invoice_no as pl_no'];
+            $dns = DB::table('delivery_note as dn')->join('goods_out_order as o', 'o.id', '=', 'dn.so_id')
+                ->leftJoin('pick_list as pl', 'pl.id', '=', 'dn.picklist_id')
+                ->where('dn.store_id', $sid)->where('o.store_id', $sid)->where('dn.status', 1)->whereNull('dn.deleted_at')->where('dn.convert_to_sale', 0)
+                ->where('o.status', '!=', 0)->where('o.close_status', 0)
+                ->orderByDesc('dn.id')->get($dnCols);
+
+            $names = function ($ids, $table) { return DB::table($table)->whereIn('id', collect($ids)->filter()->unique()->values()->all() ?: [0])->pluck('name', 'id'); };
+            $cust = DB::table('customers')->whereIn('id', $pick->pluck('customer_id')->merge($deliver->pluck('customer_id'))->merge($dns->pluck('customer_id'))->filter()->unique()->values()->all() ?: [0])
+                ->get(['id', 'name', 'code'])->keyBy('id');
+            $users = $names($pick->pluck('user_id')->merge($deliver->pluck('user_id'))->merge($dns->pluck('user_id'))->merge($dns->pluck('driver_id')), 'users');
+            $d = fn ($v) => $v ? substr((string) $v, 0, 10) : null;
+
+            $out = ['pick' => [], 'deliver' => [], 'schedule' => [], 'out' => [], 'invoice' => []];
+            foreach ($pick as $o) {
+                $c = $cust[$o->customer_id] ?? null;
+                $out['pick'][] = ['id' => $o->id, 'so_id' => $o->id, 'so' => $o->invoice_no, 'date' => $d($o->in_date), 'customer' => $c->name ?? '—', 'code' => $c->code ?? null,
+                    'user_id' => (int) $o->user_id, 'user' => $users[$o->user_id] ?? null, 'due' => $d($o->sched), 'lines' => (int) $agg[$o->id]->n, 'qty' => (float) $agg[$o->id]->q,
+                    'value' => (float) $o->grand_total];
+            }
+            foreach ($deliver as $r) {
+                $c = $cust[$r->customer_id] ?? null;
+                $out['deliver'][] = ['id' => $r->pl_id . '-' . $r->so_id, 'pl_id' => $r->pl_id, 'pl' => $r->pl_no, 'date' => $d($r->pl_date), 'so_id' => $r->so_id, 'so' => $r->so_no,
+                    'customer' => $c->name ?? '—', 'code' => $c->code ?? null, 'user_id' => (int) $r->user_id, 'user' => $users[$r->user_id] ?? null, 'due' => $d($r->sched),
+                    'picked' => strtoupper((string) $r->picking_status) === 'Y', 'lines' => (int) $r->n, 'qty' => (float) $r->q];
+            }
+            foreach ($dns as $r) {
+                $c = $cust[$r->customer_id] ?? null;
+                $row = ['id' => $r->id, 'dn' => $r->dn_no, 'date' => $d($r->in_date), 'so_id' => $r->so_id, 'so' => $r->so_no, 'pl_id' => $r->picklist_id, 'pl' => $r->pl_no,
+                    'customer' => $c->name ?? '—', 'code' => $c->code ?? null, 'user_id' => (int) $r->user_id, 'user' => $users[$r->user_id] ?? null,
+                    'driver_id' => (int) $r->driver_id, 'driver' => $r->driver_id ? ($users[$r->driver_id] ?? null) : null, 'due' => $d($r->schedule_date),
+                    'delivered' => (int) $r->deliverd === 1, 'value' => (float) $r->grand_total, 'key' => $r->so_id . '|' . $r->id . '|' . $r->picklist_id];
+                $out['invoice'][] = $row;
+                if (!$row['delivered'] && empty($r->invoice_id)) $out[$r->schedule_date ? 'out' : 'schedule'][] = $row;
+            }
+            return $out;
+        });
+    }
+
+    public function rows(Request $request)
+    {
+        $sid = $this->sid();
+        $tab = array_key_exists((string) $request->tab, self::TABS) ? $request->tab : 'pick';
+        $all = $this->queues($sid, $request->boolean('fresh'));
+        $today = Carbon::today()->toDateString();
+        $q = mb_strtolower(trim((string) $request->input('q', '')));
+        $uid = (int) $request->input('user_id');
+        $drv = (int) $request->input('driver_id');
+        $when = (string) $request->input('when', '');
+
+        $list = collect($all[$tab])->map(function ($r) use ($today, $tab) {
+            $r['late'] = $r['due'] && $r['due'] < $today && $tab !== 'invoice';
+            $r['today'] = $r['due'] === $today;
+            return $r;
+        });
+        if ($uid) $list = $list->where('user_id', $uid);
+        if ($drv && in_array($tab, ['out', 'invoice'], true)) $list = $list->where('driver_id', $drv);
+        if ($when === 'today') $list = $list->where('today', true);
+        if ($when === 'late') $list = $list->where('late', true);
+        if ($q !== '') {
+            $list = $list->filter(fn ($r) => str_contains(mb_strtolower(implode(' ', array_filter([$r['so'] ?? '', $r['pl'] ?? '', $r['dn'] ?? '', $r['customer'] ?? '', $r['code'] ?? '', $r['user'] ?? '', $r['driver'] ?? '']))), $q));
+        }
+        $sort = (string) $request->input('sort', 'due');
+        $dir = $request->input('dir') === 'desc' ? -1 : 1;
+        $list = $list->sort(function ($a, $b) use ($sort, $dir) {
+            $k = fn ($r) => $sort === 'date' ? ($r['date'] ?? '') : ($sort === 'customer' ? mb_strtolower($r['customer']) : ($r['due'] ?? '9999-12-31') . ($r['date'] ?? ''));
+            return $dir * (strcmp($k($a), $k($b)));
+        })->values();
+
+        $per = min(200, max(10, (int) $request->input('per', 50)));
+        $page = max(1, (int) $request->input('page', 1));
+        $counts = [];
+        foreach (self::TABS as $t => $_) $counts[$t] = count($all[$t]);
+        $outRows = collect($all['out']);
+        $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+        return response()->json([
+            'rows' => $list->slice(($page - 1) * $per, $per)->values(), 'total' => $list->count(), 'page' => $page, 'per' => $per, 'counts' => $counts,
+            'kpi' => [
+                'today' => $outRows->filter(fn ($r) => $r['due'] === $today)->count(),
+                'late' => $outRows->filter(fn ($r) => $r['due'] && $r['due'] < $today)->count(),
+                'inv_v' => round(collect($all['invoice'])->unique('so_id')->sum('value'), $dec),
+                'unpicked' => collect($all['deliver'])->where('picked', false)->count(),
+            ],
+        ]);
+    }
+
+    /** cancel a delivery note not invoiced yet: its quantities go back to "to deliver" and the pick list waits for a new DN */
+    public function cancel($id)
+    {
+        $sid = $this->sid();
+        $dn = DB::table('delivery_note')->where('id', (int) $id)->where('store_id', $sid)->whereNull('deleted_at')->first();
+        if (!$dn) abort(404);
+        if ((int) $dn->status === 0) return back()->with('error', 'Delivery note ' . $dn->invoice_no . ' is already cancelled.');
+        if ((int) $dn->convert_to_sale === 1 || !empty($dn->invoice_id)) {
+            return back()->with('error', 'Delivery note ' . $dn->invoice_no . ' is invoiced. Cancel the invoice first (Sales return / invoice cancel).');
+        }
+        DB::transaction(function () use ($dn) {
+            // the delivered quantity of each line of this DN (pick_list_detail.delivered_qty, written when the DN was made);
+            // the old link took each line's whole ordered quantity off, which went below 0 after a part delivery
+            $lines = DB::table('pick_list_detail')->where('goods_out_id', $dn->picklist_id)->where('so_id', $dn->so_id)->whereNull('deleted_at')->get();
+            $hasDelivered = Schema::hasColumn('pick_list_detail', 'delivered_qty');
+            foreach ($lines as $l) {
+                if (!$l->so_detail_id) continue;
+                $sub = $hasDelivered && $l->delivered_qty !== null ? (float) $l->delivered_qty : (float) $l->quantity;
+                DB::table('goods_out_order_detail')->where('id', $l->so_detail_id)
+                    ->update(['approved_quantity' => DB::raw('GREATEST(COALESCE(approved_quantity,0) - ' . $sub . ', 0)')]);
+            }
+            if ($hasDelivered) DB::table('pick_list_detail')->where('goods_out_id', $dn->picklist_id)->where('so_id', $dn->so_id)->whereNull('deleted_at')->update(['delivered_qty' => 0]);
+            DB::table('delivery_note')->where('id', $dn->id)->update(['status' => 0, 'updated_at' => now()]);
+        });
+        try { \App\Models\AuditLog::saveaccount((string) $dn->invoice_no, (int) $dn->so_id, 'Delivery note ' . $dn->invoice_no . ' cancelled', 'DN cancelled', 'Sales Order'); } catch (\Throwable $e) {}
+        Cache::forget('backorders:' . $sid);
+        self::bump($sid);
+        return back()->with('success', 'Delivery note ' . $dn->invoice_no . ' cancelled. Its pick list is back under "To deliver".');
+    }
+
+    /** old addresses: open the board on the matching tab (keeping the message of a save that sent the user there) */
+    private function to(string $tab)
+    {
+        session()->reflash();
+        self::bump();
+        return redirect()->route('deliveries', ['tab' => $tab]);
+    }
+    public function legacyPick() { return $this->to('pick'); }
+    public function legacyDeliver(Request $request) { if ($request->ajax() || $request->has('draw')) abort(410); return $this->to('deliver'); }
+    public function legacySchedule() { return $this->to('schedule'); }
+    public function legacyOut() { return $this->to('out'); }
+    public function legacyInvoice() { return $this->to('invoice'); }
+}

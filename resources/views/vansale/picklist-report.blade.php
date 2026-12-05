@@ -43,7 +43,7 @@
         </div>
         <div class="mz-right">
           <a class="mz-hb" href="{{ url('sales-backorders') }}"><i class="mdi mdi-clipboard-alert-outline"></i> Backorders</a>
-          <a class="mz-hb solid" href="{{ url('sales-order-pending') }}"><i class="mdi mdi-plus"></i> New pick list</a>
+          <a class="mz-hb solid" href="{{ url('deliveries?tab=pick') }}"><i class="mdi mdi-plus"></i> New pick list</a>
         </div>
       </div>
 
@@ -100,7 +100,7 @@
                   </td>
                 </tr>
               @empty
-                <tr><td colspan="7" class="mz-empty">No pick lists for this period. <a href="{{ url('sales-order-pending') }}">Make a new pick list</a></td></tr>
+                <tr><td colspan="7" class="mz-empty">No pick lists for this period. <a href="{{ url('deliveries?tab=pick') }}">Make a new pick list</a></td></tr>
               @endforelse
               <tr id="plNone" style="display:none"><td colspan="7" class="mz-empty">No pick list matches the search.</td></tr>
             </tbody>

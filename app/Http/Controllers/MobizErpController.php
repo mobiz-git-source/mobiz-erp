@@ -20213,9 +20213,12 @@ private function sales_findBlockingReceiptNo($goodsOut)
         //   return $request->all();
         try {
             $selectedOrderIds = array_keys($request->input('order_id', []));
+            // (2026-12-05) only open orders of this company that are not on a pick list yet (two people picking the same order)
+            $selectedOrderIds = GoodsOutOrder::where('store_id', Auth::user()->store_id)->whereIn('id', $selectedOrderIds ?: [0])
+                ->where('status', '!=', 0)->where('close_status', 0)->where('convert_to_picklist', 0)->pluck('id')->all();
 
             if (empty($selectedOrderIds)) {
-                return redirect()->back()->with('error', 'No Invoice selected.');
+                return redirect()->back()->with('error', 'No order selected, or the orders are already on a pick list.');
             }
             DB::transaction(function () use ($request,$selectedOrderIds) {
            
@@ -20273,6 +20276,11 @@ private function sales_findBlockingReceiptNo($goodsOut)
         ->update(['convert_to_picklist' => 1,'pick_list_id'=>$goods_out->id]);
         // ✅ FIX: removed — was double-incrementing alongside nextInvoiceNumber() above.
      }); 
+            \App\Http\Controllers\DeliveriesController::bump();
+            // (2026-12-05) made from the Deliveries board: back to it (its next queue is "To deliver")
+            if (str_contains((string) url()->previous(), '/deliveries')) {
+                return redirect()->route('deliveries', ['tab' => 'deliver'])->with('success', 'Pick list made for ' . count($selectedOrderIds) . ' order(s).');
+            }
             return redirect('picklists');
 
            
@@ -20386,68 +20394,7 @@ $toDate = $request->to_date ?? date('Y-m-d');
     $customers = Customer::whereIn('id', $customer_list)->Store()->get();
     return response()->json($customers);
 }
-    public function sales_invoice_confirmation(Request $request)
-    {
-        
-        try {
-            $user=User::SaleManandExecutive()->Store()->get();
-            // (2026-11-24) three company-wide id lists (pick lists, pick list lines, delivery notes) were loaded here
-            // and never used: removed (most of the 3.3 s of this page)
-            // $results = GoodsOutOrder::with('van','user','customer','picklist','details')
-            // ->Store()
-            // ->User($request->user_id)
-            // ->CustomerData($request->customer_id)
-            // ->whereIn('id', $pickListDetail)  // Corrected to filter by so_id
-            // ->whereIn('id', $deliveryNote)
-            // ->where('close_status',0)
-            // ->orderBy('id','desc')->get();
-            
-            // $results = DB::table('goods_out_order as goo')
-            // ->join(DB::raw('(SELECT so_id, MAX(id) AS max_id FROM pick_list_detail WHERE status = 1 GROUP BY so_id) as pld'), function($join) {
-            //     $join->on('goo.id', '=', 'pld.so_id');
-            // })
-            // ->join('delivery_note as dn', 'goo.id', '=', 'dn.so_id')
-            // ->where('goo.store_id', Auth::user()->store_id)
-            // ->where('dn.convert_to_sale', 0)
-            // ->where('dn.status', 1)
-            // ->where('goo.close_status', 0)
-            // ->orderByDesc('goo.id')
-            // ->select('goo.invoice_no','goo.in_date', 'dn.invoice_no DNInvoice')
-            // ->get();  
-           
-            $results = DB::table('goods_out_order as goo')
-            ->join('delivery_note as dn', 'goo.id', '=', 'dn.so_id')
-            ->whereNull('dn.deleted_at')
-              ->where('dn.status', 1) 
-            ->join('customers as c', 'c.id', '=', 'goo.customer_id')
-            ->whereNull('c.deleted_at')
-            ->join('pick_list as pl', 'pl.id', '=', 'dn.picklist_id')
-             ->whereNull('pl.deleted_at')
-            ->where('goo.store_id',Auth::user()->store_id)
-            ->where('dn.convert_to_sale', 0)
-            ->where('dn.status', 1)
-            ->where('goo.close_status', 0)
-            ->orderByDesc('goo.id')
-            ->select([
-                'goo.invoice_no as goods_out_invoice',
-                'dn.invoice_no as delivery_note_invoice',
-                'pl.invoice_no as pick_list_invoice',
-                'c.name as customer_name',
-                'c.code as customer_code',
-                 'goo.id as goods_out_order_id',
-                 'dn.id as delivery_note_id',
-                 'pl.id as pick_list_id',
-        
-            ])
-            ->get();
-           
-            return view('vansale.pending-invoice',['results'=>$results,'user'=>$user]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
-    }
- 
+// (2026-12-05) sales_invoice_confirmation() removed: Deliveries board (DeliveriesController).
     public function sales_sale_to_confirm(Request $request)
     {
            
@@ -20572,43 +20519,7 @@ $toDate = $request->to_date ?? date('Y-m-d');
         }
     }
   
-    public function sales_sales_schedule_pending(Request $request)
-    {
-        try {
-            $user=User::Sale()->Store()->get();
-          $driver=User::Driver()->Store()->get();
-            // ✅ FIX (2026-10-16): only delivery notes still waiting for a
-            // schedule. It listed every unscheduled DN ever made - 12,872 in
-            // store 16, of which 12,872 - 4 were already converted to a sale /
-            // invoiced. Now: DN active and not deleted, not converted to a
-            // sale, not invoiced, not delivered, SO not closed.
-            $results = GoodsOutOrder::join('delivery_note', 'delivery_note.so_id', '=', 'goods_out_order.id')
-            ->where('delivery_note.status', 1)
-            ->whereNull('delivery_note.deleted_at')
-            ->where('delivery_note.convert_to_sale', 0)
-            ->where(function ($q) {
-                $q->whereNull('delivery_note.invoice_id')->orWhere('delivery_note.invoice_id', 0);
-            })
-            ->where('delivery_note.deliverd', 0)
-            ->where('goods_out_order.status', '!=', 0)
-            ->where('goods_out_order.close_status', 0)
-            ->where('delivery_note.schedule_date',null)
-            ->select('goods_out_order.*','delivery_note.invoice_no as DeliveryNoteNo','delivery_note.id as deliveryNoteId')
-            ->with(['van','user','customer'])
-            ->store()
-            ->orderByDesc('goods_out_order.id')
-            ->get();
-
-            
-            // with('van','user','customer')->Store()->where('goods_out_order.status',2)->where('delivery_note_create',1)->where('convert_to_sale',0)->where('schedule_date',null)->orderBy('id','desc')->get();
-           
-            return view('vansale.pending-schedule',['results'=>$results,'user'=>$user,'driver'=>$driver]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
-    }
-
+// (2026-12-05) sales_sales_schedule_pending() removed: Deliveries board (DeliveriesController).
     // (2026-11-30) per-request memory for the invoice confirm save: the same product, its tax, type setup,
     // unit row and BOM flag were read 2-4 times for every line (878 queries on one invoice)
     private array $stcMemo = [];
@@ -21793,6 +21704,7 @@ if ($product) {
         }
         
         DB::commit();
+        \App\Http\Controllers\DeliveriesController::bump();   // (2026-12-05) the Deliveries board lists it no more
         return redirect('vansale-report?invoice_no=' . urlencode($invoice_no))
             ->with('success', 'Sales invoice created successfully');
         
@@ -22409,86 +22321,9 @@ private function sales_resolveProductUnitCostRaw($productId, $unitId, $storeId, 
     //     return $this->sales_friendlyStockError($e);
     //   } 
     // }   
-    public function sales_sales_re_schedule_pending(Request $request)
-    {
-        try {
-            $user=User::Sale()->Store()->get();
-          $driver=User::Driver()->Store()->get();
-            $results = GoodsOutOrder::join('delivery_note', 'delivery_note.so_id', '=', 'goods_out_order.id')
-            ->where('delivery_note.status', 1)
-            ->where('goods_out_order.status', '!=', 0)
-            ->where('delivery_note.schedule_date','!=',null)
-            ->where('delivery_note.deliverd', 0)
-            ->select('goods_out_order.*','delivery_note.invoice_no as DeliveryNoteNo','delivery_note.id as deliveryNoteId')
-            ->with(['van','user','customer'])
-            ->store()
-            ->orderByDesc('goods_out_order.id')
-            ->get();
-            // with('van','user','customer')->Store()
-            // ->whereNotNull('schedule_date') // Condition: schedule_date is not null
-            // // ->where('delivery_loading', 0)
-            // ->where('deliverd', 0)->WithUser($request->user_id)->orderBy('id','desc')->get();
-           
-            return view('vansale.pending-schedule',['results'=>$results,'user'=>$user,'driver'=>$driver]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
-    }
-    
-    public function sales_delivery_note_cancel(Request $request)
-    {
-        try {
-            $user=User::Sale()->Store()->get();
-          $driver=User::Driver()->Store()->get();
-            $results = GoodsOutOrder::join('delivery_note', 'delivery_note.so_id', '=', 'goods_out_order.id')
-            ->where('delivery_note.convert_to_sale', 0)
-            ->where('delivery_note.status', 1)
-            ->whereNull('delivery_note.deleted_at')
-            ->select('goods_out_order.*','delivery_note.invoice_no as DeliveryNoteNo','delivery_note.id as deliveryNoteId')
-            ->with(['van','user','customer'])
-            ->store()
-            ->orderByDesc('goods_out_order.id')
-            ->get();
-            return view('delivery-note.cancel',['results'=>$results,'user'=>$user,'driver'=>$driver]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
-    }
-    public function sales_delivelry_cancel($id)
-    {
-        try {
-       
-            $results = DeliveryNote::find($id);
-            if (!$results) {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Record not found.',
-                ], 404);
-            }
-            $details = GoodsOutOrderDetail::where('goods_out_id', $results->so_id)->get(); 
-            foreach ($details as $detail)
-            {
-            $detail->approved_quantity -= $detail->quantity;
-            $detail->save();
-
-            }
-            $results->status=0;
-            $results->save();
-            return back();
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      } 
-    }
-    
-// DEAD_CODE_REMOVED: invoice_edit_cancel() (the so-cancel listing) and the
-// pre-existing commented-out duplicate invoice_cancel() stub that used to
-// sit here were both deleted - so-cancel now just redirects to invoice-cancel
-// (see web.php), and invoice_cancel() below is the single remaining
-// implementation, widened to cover every bill_type the two pages used to
-// split between them.
+// (2026-12-05) sales_sales_re_schedule_pending() removed: Deliveries board (DeliveriesController).
+// (2026-12-05) sales_delivery_note_cancel() removed: Deliveries board (DeliveriesController).
+// (2026-12-05) sales_delivelry_cancel() removed: Deliveries board (DeliveriesController).
 public function sales_invoice_cancel(Request $request)
 {
     try {
@@ -22893,7 +22728,8 @@ public function sales_invoice_cancel(Request $request)
             
             
             DB::transaction(function () use ($request, $selectedSalesIds) {
-                DeliveryNote::whereIn('id', $selectedSalesIds)
+                // (2026-12-05) only this company's delivery notes
+                DeliveryNote::where('store_id', Auth::user()->store_id)->whereIn('id', $selectedSalesIds)
                 ->update([
                     'driver_id' => $request->driver_id,
                     'schedule_date' => $request->schedule_date,
@@ -22906,8 +22742,8 @@ public function sales_invoice_cancel(Request $request)
                        
                 //     ]);
             });
-        
-            return back()->with('success', 'Orders updated successfully.');
+            \App\Http\Controllers\DeliveriesController::bump();
+            return back()->with('success', count($selectedSalesIds) . ' delivery note(s) scheduled for ' . \Carbon\Carbon::parse($request->schedule_date)->format('d-M-Y') . '.');
         } catch (\Exception $e) {
             return redirect()->back()->with('error', 'An error occurred: ' . $this->sales_friendlyStockError($e));
         }
@@ -24611,20 +24447,7 @@ foreach ($deliveryNotes as $deliveryNote) {
       }
     }
     
-    public function sales_sales_invoice_pending(Request $request)
-    {
-        try {
-            $user=User::Sale()->Store()->get();
-          $driver=User::Driver()->Store()->get();
-            $results = PendingGoodsOut::with('van','user','customer')->Store()->PendingPicklist()->User($request->user_id)->orderBy('id','desc')->get();
-           
-            return view('vansale.pending-invoice',['results'=>$results,'user'=>$user,'driver'=>$driver]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
-    }
-   
+// (2026-12-05) sales_sales_invoice_pending() removed: Deliveries board (DeliveriesController).
     public function sales_view_confirm($id) 
     {
   
@@ -32998,9 +32821,10 @@ public function sales_checkProductCost(Request $request)
             ]);
 
         DB::commit();
-
-        return redirect('delivery-note')
-            ->with('success', 'Sales order updated successfully.');
+        \App\Http\Controllers\DeliveriesController::bump();
+        // (2026-12-05) to the Deliveries board, where the new DN waits to be scheduled
+        return redirect()->route('deliveries', ['tab' => 'schedule'])
+            ->with('success', 'Delivery note ' . $invoice_no . ' created.');
 
     } catch (\Exception $e) {
         DB::rollBack();
@@ -33528,111 +33352,7 @@ private function sales_orderCurrency(Request $request): array
 // (2026-12-05) sales_salesOrderIndex / sales_sales_order / sales_salesOrderCreate / sales_salesOrderEdit / sales_salesOrderCancel /
 // sales_salesOrderCloseReport removed: the order desk and builder are in SalesOrderDeskController (sales-orders...).
 
-public function sales_delivery_note(Request $request)
-{
-    // ✅ CHANGED (2026-10-16): server-side (AJAX) pagination. The page loads
-    // empty and DataTables asks for one page at a time (draw/start/length/
-    // search/order) - previously every open pick list was loaded at once.
-    if (!$request->ajax() && !$request->has('draw')) {
-        return view('delivery-note.index');
-    }
-
-    try {
-        $storeId = Auth::user()->store_id;
-
-        // (2026-11-25) the pick lists without an active DN first (few), then only their lines: counting through every
-        // pick-list line of the company with NOT EXISTS took 1.5 s on store 16
-        $openIds = DB::table('pick_list')->where('store_id', $storeId)->whereNull('deleted_at')
-            ->whereNotExists(function ($q) {
-                $q->select(DB::raw(1))->from('delivery_note as dn')
-                    ->whereColumn('dn.picklist_id', 'pick_list.id')->where('dn.status', 1)->whereNull('dn.deleted_at');
-            })->pluck('id')->all();
-
-        // one row per pick list + sales order, pick lists without an active DN
-        $base = DB::table('pick_list')
-            ->join('pick_list_detail as pld', 'pick_list.id', '=', 'pld.goods_out_id')
-            ->join('goods_out_order as goo', 'goo.id', '=', 'pld.so_id')
-            ->join('customers as c', 'c.id', '=', 'goo.customer_id')
-            ->leftJoin('users as u', 'u.id', '=', 'pick_list.user_id')
-            ->whereIn('pick_list.id', $openIds ?: [0])
-            ->select(
-                'pick_list.id',
-                'pick_list.invoice_no',
-                'pick_list.in_date',
-                'goo.id as goods_out_order_id',
-                'goo.invoice_no as orderNo',
-                'c.name as customerName',
-                'c.code as customerCode',
-                'u.name as userName'
-            )
-            ->distinct();
-
-        // (2026-11-23) total counted as distinct pick list + order pairs, without the name joins / columns
-        // (counting the full DISTINCT row list took 1-1.6 s for store 16)
-        // (2026-11-30) from pick_list_detail alone (index goods_out_id, so_id - pick_list_dn_v1.sql): the joins to orders and
-        // customers only confirmed rows that always exist and took 1.1 s
-        $recordsTotal = 0;
-        foreach (array_chunk($openIds, 5000) as $chunk) {
-            $recordsTotal += (int) DB::table('pick_list_detail as pld')->whereIn('pld.goods_out_id', $chunk)->whereNotNull('pld.so_id')
-                ->selectRaw('COUNT(DISTINCT pld.goods_out_id, pld.so_id) n')->value('n');
-        }
-
-        $search = trim((string) $request->input('search.value', ''));
-        if ($search !== '') {
-            $base->where(function ($q) use ($search) {
-                $like = '%' . $search . '%';
-                $q->where('goo.invoice_no', 'like', $like)
-                  ->orWhere('pick_list.invoice_no', 'like', $like)
-                  ->orWhere('c.name', 'like', $like)
-                  ->orWhere('c.code', 'like', $like)
-                  ->orWhere('u.name', 'like', $like);
-            });
-        }
-        // (2026-12-05) one COUNT(DISTINCT) instead of counting a sub-select of every distinct row with all its columns (1.2 s)
-        $recordsFiltered = $search !== '' ? (int) (clone $base)->distinct(false)->select([])
-            ->selectRaw('COUNT(DISTINCT pick_list.id, goo.id) AS n')->value('n') : $recordsTotal;
-
-        // sortable columns, in table order: SO No, Picklist, Date, Name, User
-        $sortable = ['goo.invoice_no', 'pick_list.invoice_no', 'pick_list.in_date', 'c.name', 'u.name'];
-        $orderCol = (int) $request->input('order.0.column', -1);
-        $orderDir = strtolower((string) $request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
-        if (isset($sortable[$orderCol])) {
-            $base->orderBy($sortable[$orderCol], $orderDir);
-        }
-        $base->orderByDesc('goo.id')->orderByDesc('pick_list.id');
-
-        $start  = max(0, (int) $request->input('start', 0));
-        $length = (int) $request->input('length', 25);
-        if ($length > 0) {
-            $base->offset($start)->limit(min($length, 500));
-        }
-
-        $data = $base->get()->map(function ($r) {
-            return [
-                e($r->orderNo),
-                e($r->invoice_no),
-                sys_date($r->in_date),
-                e($r->customerName),
-                e($r->userName ?? ''),
-                '<a class="btn btn-minier btn-warning btn-edit" href="' . url('delivery-note/' . $r->id . '/edit') . '">Create DN</a>',
-            ];
-        });
-
-        return response()->json([
-            'draw'            => (int) $request->input('draw'),
-            'recordsTotal'    => $recordsTotal,
-            'recordsFiltered' => $recordsFiltered,
-            'data'            => $data,
-        ]);
-    } catch (\Exception $e) {
-        \Log::error('delivery_note list failed: ' . $e->getMessage());
-        return response()->json([
-            'draw' => (int) $request->input('draw'), 'recordsTotal' => 0, 'recordsFiltered' => 0,
-            'data' => [], 'error' => 'Could not load delivery notes.',
-        ], 500);
-    }
-}
-
+// (2026-12-05) sales_delivery_note() removed: Deliveries board (DeliveriesController).
     public function sales_delivery_note_edit($id) 
     {
       try {
@@ -33680,36 +33400,8 @@ public function sales_delivery_note(Request $request)
         return $this->sales_friendlyStockError($e);
     }
     }
-    /**
-     * (2026-11-26) Sales orders waiting for a pick list: open, confirmed orders not yet put on one. Select and
-     * "Create pick list" (posts order_id[id] to sale-to-picklist.store, unchanged). Filters: salesman, search.
-     */
-    public function sales_sales_order_pending(Request $request)
-    {
-        try {
-            $storeId = (int) Auth::user()->store_id;
-            $q = DB::table('goods_out_order as o')
-                ->leftJoin('customers as c', 'c.id', '=', 'o.customer_id')
-                ->leftJoin('users as u', 'u.id', '=', 'o.user_id')
-                ->where('o.store_id', $storeId)->whereNull('o.deleted_at')
-                ->where('o.convert_to_picklist', 0)->where('o.status', '!=', 0)->where('o.close_status', 0);
-            if ((int) $request->user_id > 0) $q->where('o.user_id', (int) $request->user_id);
-            $results = $q->orderByDesc('o.id')->get(['o.id', 'o.invoice_no', 'o.in_date', 'o.grand_total', 'o.user_id', 'o.customer_id',
-                'c.name as customer_name', 'c.code as customer_code', 'u.name as user_name']);
-            $lines = [];
-            foreach (array_chunk($results->pluck('id')->all(), 2000) as $ch) {
-                foreach (DB::table('goods_out_order_detail')->whereIn('goods_out_id', $ch)->whereNull('deleted_at')
-                    ->groupBy('goods_out_id')->selectRaw('goods_out_id, COUNT(*) n, COALESCE(SUM(quantity),0) q')->get() as $r) $lines[$r->goods_out_id] = $r;
-            }
-            foreach ($results as $r) { $r->lines = (int) ($lines[$r->id]->n ?? 0); $r->qty = (float) ($lines[$r->id]->q ?? 0); }
-            $user = User::Sales()->Store()->orderBy('name')->get(['id', 'name']);
-            return view('van-salesorder.pending-report', ['results' => $results, 'user' => $user, 'decimals' => $this->sales_decimalsForCurrency(null, $storeId)]);
-        } catch (\Exception $e) {
-            return $this->sales_friendlyStockError($e);
-        }
-    }
-
-    /**
+    // (2026-12-05) sales_sales_order_pending() removed: Deliveries board (DeliveriesController).
+/**
      * (2026-11-26) Sales order dashboard. Where every open order stands, from its own documents:
      *   new         - confirmed, not on a pick list yet (convert_to_picklist = 0)
      *   picking     - on a pick list, no live delivery note yet

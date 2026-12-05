@@ -75,8 +75,18 @@ Keywords: sales orders, so, edit so, close so, change sales order, cancel sales 
 ## Sales order dashboard and orders to pick
 Keywords: sales order dashboard, open sales orders, pending sales order, pick lists, picklist report, backorders, sales backorders, sales order status, orders to pick, create pick list, order fill rate
 1. [Sales order dashboard](/sales-order-dashboard): every open order by stage — **waiting for a pick list**, **on a pick list**, **delivered, to invoice**, **part invoiced** — with the value still to invoice (click a stage to go to the page that moves it on), the age of open orders, orders per day, delivered and invoiced % of the ordered quantity, by salesman, the customers with most open and the oldest open orders. Choose the dates and a salesman at the top.
-2. [Pick lists](/picklists): the pick lists of a period (choose user and dates; search by pick list, customer or SO), with **View**, **Print** and **Cancel**. **New pick list** opens [Orders to pick](/sales-order-pending): confirmed orders not on a pick list yet. Filter by salesman or search, tick the orders (the total of the ticked ones shows), then **Create pick list**.
+2. [Pick lists](/picklists): the pick lists of a period (choose user and dates; search by pick list, customer or SO), with **View**, **Print** and **Cancel**. **New pick list** opens the **To pick** tab of [Deliveries](/deliveries).
 3. [Sales backorders](/sales-backorders): order lines already invoiced but not delivered in full. Tick the lines (on any page) and **Create pick list** for the remaining quantity; **Close SO** closes the whole order. Click an SO number to open the order.
+
+## Deliveries: pick, deliver, schedule, invoice
+Keywords: deliveries, delivery note, dn, create dn, delivery schedule, reschedule, driver, out for delivery, invoice confirmation, confirm invoice, dn cancel, cancel delivery note, create pick list, orders to pick
+[Deliveries](/deliveries) shows the five steps from a confirmed order to its invoice, with how many wait at each; click a step to list them. Search, and filter by sales executive, driver, due today or late. Ticked rows stay ticked when you change page.
+1. **To pick**: confirmed orders not on a pick list yet. Tick the orders and **Create pick list** (one pick list for all of them).
+2. **To deliver**: pick lists without a delivery note. "picked" means the picking was done in the app. **Create DN** opens the delivery note of that pick list (it reads what was picked); **print** prints the pick list.
+3. **To schedule**: delivery notes without a delivery date. Tick them, choose the driver and the date, **Schedule**.
+4. **Out for delivery**: scheduled and not delivered yet, late ones in red. Tick and **Reschedule** to change the driver or date.
+5. **To invoice**: delivery notes not invoiced yet, with their delivery status. Tick them and **Confirm invoice** (the invoice confirmation, credit checks and approvals are as before).
+The cancel button on a delivery note (steps 3 to 5) cancels it: only the quantities of that delivery note go back to the order, and its pick list returns to **To deliver**. An invoiced delivery note cannot be cancelled here (cancel or return the invoice).
 
 ## Create a customer
 Keywords: customer, new customer, add customer, business partner, client, credit customer, cash customer
