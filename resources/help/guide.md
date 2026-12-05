@@ -520,6 +520,15 @@ Keywords: jobs, job list, job progress, job page, tasks, overdue job, job billin
 2. A job is created from an approved quotation (Quotations › ⋯ › **Create job**).
 3. Open a job to see the mark, client, quotation, job type, start and expected finish, the progress ring and the value, invoiced and collected amounts. Each activity shows its tasks (done, due, overdue, who has it), its fee and invoicing, and its documents. **Activity** on the right lists what happened last.
 4. **Work on tasks** opens the job workspace where tasks are started, completed, reassigned and documents added. **Invoice** (accounts users) and **Purchase** are at the top.
+## Make or change a quotation (jobs / trademarks)
+Keywords: new quotation, quotation builder, edit quotation, quotation line, service, trademark quotation, VAT, send for approval, approve quotation, create job from quotation
+1. **New quotation**: search the client (contacts and trademarks load), set the validity (30 days by default), fast track and remarks. **Start from an earlier quotation** copies the lines of one of the client's quotations.
+2. **Add a line** for each mark and service: choose the service (job type) and its stages fill in with their standard fees and VAT. Choose the trademark (its class and country fill in; **+ New trademark** opens a new mark for this client, then **reload**), the country, class, currency and the goods / services covered.
+3. Change any stage's amount or untick VAT; the line total and the summary (professional fees, government fees, VAT, total) update as you type. Internal stages are kept but not shown to the client.
+4. **Save quotation** saves it as a draft. Open it again to **Save & send for approval** to an approver. The approver opens it and can **Approve**, **Send back** (say what to change) or **Reject** (say why).
+5. Once approved: **Proposal** opens the client proposal. When the client accepts, tick the stages they approved and click **Approve stages & create job**.
+6. Removing a line deletes it, unless a job was already made from it.
+
 ## Quotations list (jobs / trademarks)
 Keywords: quotation list, quotation status, send quotation to client, client accepted, client declined, proposal pdf, proforma, create job from quotation
 1. [Quotations](/quotations) shows each quotation with its marks, countries, total, validity, internal approval and the client's answer. Click a status above the list to filter; **Waiting for the client** shows approved quotations sent and not yet answered.

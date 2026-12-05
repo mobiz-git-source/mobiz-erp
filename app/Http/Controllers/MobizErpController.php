@@ -152320,17 +152320,7 @@ if ($q->audit_logs_count > 0) {
     ]);
 }
 
-public function quotation_create() 
-    {
-        $customers = Customer::where('is_customer','Yes')->store()->get();
-        $jobs = JobMaster::where('active', 1)->store()->get();
-        $countries = Country::Store()->get();
-        $classes = ClassMaster::Store()->get(); 
-        $currencies = Currancy::Store()->get();
-        $trademarks = [];
-
-        return view('quotations.create', compact('customers', 'jobs', 'countries', 'classes','trademarks','currencies'));
-    }
+// (2026-12-05) quotation_create removed: the quotation builder (QuotationBuilderController) shows the page
 
 public function quotation_getQuotationsByCustomer(Request $request)
 {
@@ -152358,7 +152348,7 @@ public function quotation_getQuotationForCopy($id)
         'details.currency',
         'details.activities.activity',
         'details.activities.group'
-    ])->find($id);
+    ])->where('store_id', Auth::user()->store_id)->find($id);   // (2026-12-05) own company only
     
     if (!$quotation) {
         return response()->json(['success' => false, 'message' => 'Quotation not found']);
@@ -152509,29 +152499,7 @@ public function quotation_store(Request $request)
     return redirect()->route('quotations.index')->with('success', 'Quotation created successfully!');
 }
 
-public function quotation_edit($id)
-{
-    $quotation = Quotation::with('details.activities','details.trademark')->where('store_id', Auth::user()->store_id)->findOrFail($id);   // (2026-12-05) was any company's
-    $customers = Customer::store()->get();
-    $jobs = JobMaster::store()->get();
-    $countries = Country::store()->get();
-    $classes = ClassMaster::store()->get();
-$currencies = Currancy::store()->get();
-    $approvers = User::Store()->whereHas('role', function($query) {
-       $query->where('is_operations_manager', 1)
-      ->orWhere('is_operations_executive', 1)
-      ->orWhere('is_marketing_manager', 1);
-    })->get();
-    return view('quotations.edit', compact(
-        'quotation',
-        'customers',
-        'jobs',
-        'countries',
-        'classes',
-        'currencies',
-        'approvers'
-    ))->with('selectedContactId', $quotation->contact_person_id);
-}
+// (2026-12-05) quotation_edit removed: the quotation builder (QuotationBuilderController) shows the page
 
 public function quotation_update(Request $request, $id)
 {
@@ -152691,6 +152659,16 @@ public function quotation_update(Request $request, $id)
             ]);
         }
         
+        // (2026-12-05) lines removed in the builder: deleted when no job was made from them
+        foreach ((array) $request->input('removed_details', []) as $rid) {
+            $rd = QuotationDetail::where('store_id', $storeId)->where('quotation_id', $quotation->id)->find((int) $rid);
+            if (!$rd || DB::table('jobs')->where('quotation_detail_id', $rd->id)->whereNull('deleted_at')->exists()) continue;
+            QuotationAuditLog::create(['quotation_id' => $quotation->id, 'user_id' => Auth::id(), 'store_id' => $storeId,
+                'field_name' => 'Line removed', 'old_value' => (\App\Models\JobMaster::find($rd->job_id)->name ?? ('Line ' . $rd->id)), 'new_value' => '-']);
+            QuotationActivity::where('quotation_detail_id', $rd->id)->delete();
+            $rd->delete();
+        }
+
         if ($request->has('jobs')) {
             foreach ($request->jobs as $jobIndex => $jobData) {
                 // Find or create quotation detail
