@@ -153220,59 +153220,33 @@ Kind Regards,
 HTML; 
 }
 
+/**
+ * (2026-12-05) Task list: every task of every job, open ones grouped by when they are due (overdue, today, this week,
+ * later, no date), completed ones of the last 30 days on request; who has each, the job, mark and client; reassign
+ * (person and due date) through tasks.reassign. Filters in the page.
+ */
 public function job_report(Request $request)
 {
-  $query = Job::with([
-    'customer',
-    'quotation',
-    'activities.jobDetail.trademark',
-    'activities.jobDetail.country',
-    'activities.jobDetail.class',
-    'activities.tasks.assignedUser',
-    'activities.tasks.activity.jobDetail' // ✅ IMPORTANT
-])->where('store_id', auth()->user()->store_id);
-
-    if ($request->trademark_id) {
-        $query->where('trademark_id', $request->trademark_id);
-    }
-
-    $jobs = $query->get();
-
-    foreach ($jobs as $job) {
-        foreach ($job->activities as $activity) {
-
-            $activity->tasks = $activity->tasks->filter(function ($task) use ($request) {
-
-                // ✅ Only tasks with assigned_to
-                if (!$task->assigned_to) {
-                    return false;
-                }
-
-                $matchesStatus = !$request->status || $task->status == $request->status;
-                $matchesUser   = !$request->user_id || $task->assigned_to == $request->user_id;
-
-                return $matchesStatus && $matchesUser;
-            })
-            // ✅ Order by Assigned User Name
-            ->sortBy(function ($task) {
-                return optional($task->assignedUser)->name;
-            })
-            ->values();
-        }
-
-        $job->activities = $job->activities->filter(function ($activity) {
-            return $activity->tasks->count() > 0;
-        });
-    }
-
-    $jobs = $jobs->filter(function ($job) {
-        return $job->activities->count() > 0;
-    });
-
-    $users = User::Store()->get();
-    $trademarks = Trademark::Store()->get();
-
-    return view('jobs.job-report', compact('jobs', 'users', 'trademarks'));
+    $sid = (int) Auth::user()->store_id;
+    $tasks = DB::table('job_activity_tasks as t')
+        ->join('job_activities as a', 'a.id', '=', 't.job_activity_id')
+        ->join('jobs as j', 'j.id', '=', 'a.job_id')
+        ->leftJoin('users as u', 'u.id', '=', 't.assigned_to')
+        ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
+        ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
+        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->where('t.store_id', $sid)->whereNull('t.deleted_at')->whereNull('a.deleted_at')->whereNull('j.deleted_at')
+        ->where(fn ($w) => $w->where('t.status', '<>', 'Completed')->orWhere(fn ($x) => $x->where('t.status', 'Completed')
+            ->whereRaw('COALESCE(t.end_date, t.updated_at) >= ?', [now()->subDays(30)->toDateString()])))
+        ->orderByRaw('t.expected_end_date IS NULL, t.expected_end_date')->orderBy('j.id')->orderBy('t.sequence')
+        ->get(['t.id', 't.task_name', 't.status', 't.expected_end_date', 't.start_date', 't.end_date', 't.updated_at', 't.assigned_to',
+               'u.name as assignee', 'a.name as activity', 'j.id as job_id', 'j.job_number', 'c.name as customer', 'tm.trademark', 'jm.name as job_type']);
+    $users = User::Store()->orderBy('name')->get(['id', 'name']);
+    $me = (int) Auth::id();
+    $role = Auth::user()->role;
+    $canReassign = $role && ((int) $role->is_admin === 1 || (int) $role->is_operations_manager === 1 || (int) $role->is_operations_executive === 1
+        || (int) $role->is_marketing_manager === 1 || (int) $role->is_accounts === 1);
+    return view('jobs.job-report', compact('tasks', 'users', 'me', 'canReassign', 'sid'));
 }
 
 private function job_logTaskReassignment($task, $oldAssignedTo, $newAssignedTo, $storeId, $userId, $job)
