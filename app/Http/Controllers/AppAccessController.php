@@ -30,7 +30,8 @@ class AppAccessController extends Controller
         $users = $this->appUsers();
         $custom = DB::table('app_user_icons')->where('store_id', $this->sid())->groupBy('user_id')->selectRaw('user_id, COUNT(*) n')->pluck('n', 'user_id');
         $sel = $users->firstWhere('id', (int) $request->user) ?? null;
-        $data = ['ready' => true, 'users' => $users, 'custom' => $custom, 'sel' => $sel, 'company' => AppAccess::companyIcons($this->sid())];
+        $data = ['ready' => true, 'users' => $users, 'custom' => $custom, 'sel' => $sel, 'company' => AppAccess::companyIcons($this->sid()),
+            'companyName' => (string) DB::table('store')->where('id', $this->sid())->value('name')];
         if ($sel) {
             $data['access'] = AppAccess::forUser((object) ['id' => $sel->id, 'store_id' => $this->sid(), 'app_rol_id' => $sel->app_rol_id]);
             $on = [];

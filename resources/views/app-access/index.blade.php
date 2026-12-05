@@ -31,6 +31,7 @@
   .aa-row select:disabled { opacity:.35; }
   .aa-row.moved label small { color:#b45309; font-weight:700; }
   .aa-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 14px; border-top:1px solid var(--line); position:sticky; bottom:0; background:#fff; border-radius:0 0 14px 14px; }
+  .aa-src { margin:0 0 10px; font-size:.78rem; color:var(--muted); }
   .aa-foot .aa-sum { font-size:.8rem; color:var(--muted); }
   .aa-empty { padding:40px 20px; text-align:center; color:var(--muted); font-size:.86rem; }
 </style>
@@ -85,6 +86,7 @@
                   @endif
                 </div>
               </div>
+              <p class="aa-src">Listed: the {{ count($company) }} program(s) switched on for <b>{{ $companyName ?: 'this company' }}</b> (company #{{ auth()->user()->store_id }}) in the erpadmin icon settings. A program set to No there is not listed and no user gets it.</p>
               <div class="aa-grid">
                 @foreach(\App\Services\AppAccess::SCREENS as $scr)
                   @php $list = collect($company)->filter(fn ($i) => $i->screen === $scr); @endphp
@@ -96,7 +98,7 @@
                       @php $isOn = isset($on[$i->id]); $showOn = $on[$i->id] ?? (in_array($scr, $screensOf, true) ? $scr : ($screensOf[0] ?? $scr)); @endphp
                       <div class="aa-row {{ $isOn && $showOn !== $scr ? 'moved' : '' }}">
                         <input type="checkbox" id="aa{{ $i->id }}" data-id="{{ $i->id }}" data-scr="{{ $scr }}" {{ $isOn ? 'checked' : '' }}>
-                        <label for="aa{{ $i->id }}">{{ $i->name }}<small>{{ $isOn && $showOn !== $scr ? 'shown on ' . $showOn : ($i->url ?: '') }}</small></label>
+                        <label for="aa{{ $i->id }}">{{ $i->name }}<small>{{ $isOn && $showOn !== $scr ? 'shown on ' . $showOn . ' · ' : '' }}#{{ $i->id }}{{ $i->url ? ' · ' . $i->url : '' }}</small></label>
                         <select name="icons[{{ $i->id }}]" {{ $isOn ? '' : 'disabled' }} title="The screen it shows on">
                           @foreach(\App\Services\AppAccess::SCREENS as $s2)<option value="{{ $s2 }}" {{ $showOn === $s2 ? 'selected' : '' }}>on {{ $s2 }}</option>@endforeach
                         </select>
