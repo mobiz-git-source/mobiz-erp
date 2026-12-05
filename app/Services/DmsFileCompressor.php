@@ -55,6 +55,24 @@ class DmsFileCompressor
         return null;
     }
 
+    /**
+     * Compresses a saved file where it is: same name and type, replaced only when smaller. Returns the bytes saved.
+     * Used right after an upload is moved into place (expense attachments: app and web).
+     */
+    public static function compressInPlace(string $path): int
+    {
+        if (!is_file($path)) return 0;
+        $before = (int) filesize($path);
+        $c = self::compress($path, pathinfo($path, PATHINFO_EXTENSION), true);
+        if (!$c) return 0;
+        $ok = @copy($c['path'], $path);
+        @unlink($c['path']);
+        if (!$ok) return 0;
+        @chmod($path, 0644);
+        clearstatcache(true, $path);
+        return max(0, $before - (int) filesize($path));
+    }
+
     private static function hasAlpha($img): bool
     {
         $core = $img->getCore();

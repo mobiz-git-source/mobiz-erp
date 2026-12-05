@@ -105253,6 +105253,7 @@ $customers = collect();
                     $name = $base . '_' . $n . '.' . $ext;
                 }
                 $file->move($dir, $name);
+                \App\Services\DmsFileCompressor::compressInPlace($dir . '/' . $name);   // (2026-12-05) photos / big PDFs shrunk, same name
                 \App\Models\ExpenseDocumentDetail::create([
                     'expense_detail_id' => $expense->id,
                     'document_name'     => $name,
