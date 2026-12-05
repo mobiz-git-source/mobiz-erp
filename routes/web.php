@@ -1331,21 +1331,25 @@ Route::get('journal-entry-view/{id}', [MobizErpController::class, 'je_view'])->n
 
 
 
-Route::get('so-return', [MobizErpController::class, 'sales_soReturnIndex']);
+// (2026-12-05) Sales returns: one page (drafts, confirmed, reversed, cancelled); create / edit / confirm / reversal unchanged
+Route::get('sales-returns', [\App\Http\Controllers\SalesReturnsController::class, 'index'])->name('sales-returns');
+Route::get('sales-returns/rows', [\App\Http\Controllers\SalesReturnsController::class, 'rows'])->name('sales-returns.rows');
+Route::post('sales-returns/{id}/cancel', [\App\Http\Controllers\SalesReturnsController::class, 'cancelDraft'])->whereNumber('id')->name('sales-returns.cancel');
+Route::get('so-return', [\App\Http\Controllers\SalesReturnsController::class, 'legacyList']);
 Route::get('so-return/create', [MobizErpController::class, 'sales_soReturnCreate']);
 Route::post('so-return/store', [MobizErpController::class, 'sales_soReturnStore']);
 // Route::get('so-return/edit/{id}', [MobizErpController::class, 'sales_soReturnEdit']);
 // Route::post('so-return/update', [MobizErpController::class, 'sales_soReturnUpdate']);
 Route::get('so-return/{id}/view', [MobizErpController::class, 'sales_soReturnView'])->name('so-return.view');
 Route::get('so-return/{id}/print', [MobizErpController::class, 'sales_soReturnPrint'])->name('soreturn.print');;
-Route::get('so-return/{id}/cancel', [MobizErpController::class, 'sales_soReturnCancel'])->name('soreturn.cancel');;
+Route::get('so-return/{id}/cancel', [\App\Http\Controllers\SalesReturnsController::class, 'legacyList'])->name('soreturn.cancel');   // (2026-12-05) cancelling a draft is a POST on Sales returns
 Route::get('/check-product-cost', [MobizErpController::class, 'sales_checkProductCost'])->name('check-product-cost');
 Route::get('so-return/edit/{id}', [MobizErpController::class, 'sales_soReturnEdit'])->name('so-return.edit');
 Route::put('so-return/update/{id}', [MobizErpController::class, 'sales_soReturnUpdate'])->name('so-return.update');
 Route::post('so-return/confirm/{id}', [MobizErpController::class, 'sales_soReturnConfirm'])->name('so-return.confirm');
 
 //Added on 13 April 2026
-Route::get('so-return/cancel-index', [MobizErpController::class, 'sales_soReturnCancelIndex'])->name('so-return.cancel-index');
+Route::get('so-return/cancel-index', [\App\Http\Controllers\SalesReturnsController::class, 'legacyCancelList'])->name('so-return.cancel-index');
 Route::post('so-return/reversal/{id}', [MobizErpController::class, 'sales_soReturnReversal'])->name('so-return.reversal');
 Route::get('so-return/audit-log/{id}', [MobizErpController::class, 'sales_soReturnAuditLog']);
 // Add this route with your other routes
