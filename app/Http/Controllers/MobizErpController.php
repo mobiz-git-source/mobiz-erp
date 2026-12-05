@@ -153420,11 +153420,12 @@ public function quotation_generateProposalPdf($id)
 
 public function quotation_auditLogs($id)
 {
-    $logs = QuotationAuditLog::where('quotation_id', $id)
-        ->orderBy('created_at', 'desc')
+    $quotation = Quotation::with('customer:id,name')->where('store_id', Auth::user()->store_id)->findOrFail($id);   // (2026-12-05) own company only
+    $logs = QuotationAuditLog::with('user:id,name')->where('quotation_id', $quotation->id)
+        ->orderBy('created_at', 'desc')->orderByDesc('id')
         ->get();
 
-    return view('quotations.audit_logs', compact('logs'));
+    return view('quotations.audit_logs', compact('logs', 'quotation'));
 }
 
 private function quotation_getReadableValue($field, $value)
