@@ -28,6 +28,8 @@ return [
         'supplier-allocation'          => ['accounts-payment-advance-allocation', 'accounts-payment', 'credit-note-supplier', 'debit-note-supplier'],
         // (2026-12-02) the fund flow statement opens from the cash flow statement: whoever has that menu has both
         'fund-flow-statement' => ['cash-flow-statement', 'fund-flow-statement'],
+        // (2026-12-06) App access: whoever has Users (or the App access menu, SQL 26)
+        'app-access' => ['app-access', 'user'],
         // (2026-12-05) Sales returns replaces SO Return and SO Return Cancel
         'sales-returns' => ['sales-returns', 'so-return', 'so-return/cancel-index'],
         // (2026-12-04) "Sales orders to pick" is now the New pick list button on Pick Lists (one menu item for both)

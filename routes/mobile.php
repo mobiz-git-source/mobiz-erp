@@ -268,6 +268,8 @@ Route::get('store_app_icons', [StoreAppiconController::class,'icons']);
 Route::get('store_app_icons_customer', [StoreAppiconController::class,'icons_customer']);
 Route::get('store_app_icons_driver', [StoreAppiconController::class,'icons_driver']);
 Route::get('store_app_icons_store', [StoreAppiconController::class,'icons_store']);
+// (2026-12-06) the logged-in user's icons by screen (role + their own access from the ERP's App access page)
+Route::get('app-access', [\App\Mobile\Http\Controllers\AppAccessApiController::class, 'show'])->name('app-access');
 
 
 Route::get('aging-report', [MainApiController::class,'agingReport']);

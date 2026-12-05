@@ -77,6 +77,7 @@
                             <td><form action="{{ route('user.destroy',$user->id) }}" method="post">
                             <a class="btn btn-minier btn-warning btn-info btn-sm" href="{{ route('user.password',$user->id) }}">Password Update </a>
                             <a class="btn btn-minier btn-warning btn-edit btn-sm" href="{{ route('user.edit',$user->id) }}"><i class="fa fa-edit"></i> </a>
+                            @if(in_array($user->user_type, ['app', 'both'], true))<a class="btn btn-minier btn-info btn-sm" href="{{ route('app-access', ['user' => $user->id]) }}" title="Which icons this user sees in the app">App access</a>@endif
                            @if($user->user_type != 'app')
 
     <a class="btn btn-minier btn-info btn-edit btn-sm"

@@ -48,8 +48,11 @@ class InvoiceApprovalApiController extends Controller
         try {
             $pending = (int) DB::table('goods_out')->where('store_id', $user->store_id)->where('approver_id', $user->id)
                 ->where('status', 5)->whereNull('deleted_at')->count();
-            $isMgmt = DB::table('users')->join('user_rol', 'user_rol.id', '=', 'users.rol_id')
-                ->where('users.id', $user->id)->where('user_rol.is_management', 1)->whereNull('user_rol.deleted_at')->exists();
+            // (2026-12-06) the "Invoice approval" program of the user's app access; with no list yet, the web role's management flag
+            $isMgmt = \App\Services\AppAccess::has($user, \App\Services\AppAccess::INVOICE_APPROVAL)
+                ?? DB::table('users')->join('user_rol', 'user_rol.id', '=', 'users.rol_id')
+                    ->where('users.id', $user->id)->where('user_rol.is_management', 1)->whereNull('user_rol.deleted_at')->exists();
+            // invoices assigned to the user to approve always show, so none get stuck
             return $this->ok(['is_approver' => $isMgmt || $pending > 0, 'pending_count' => $pending]);
         } catch (\Throwable $e) {
             return $this->fail($e, 'Could not load approvals');
