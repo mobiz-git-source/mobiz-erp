@@ -508,6 +508,12 @@ Accounts › Cash flow statement › **Fund flow** (or open `fund-flow-statement
 
 Working capital is every Current asset and Current liability as filed on the balance sheet, with cash and bank. Nothing to set up: to move an account between current and non-current, change it on the balance sheet (its section, or its group in the chart of accounts). Click a line to see its entries; Excel exports the three tables. Anyone with the Cash flow statement menu can open it.
 
+## Jobs list and the job page
+Keywords: jobs, job list, job progress, job page, tasks, overdue job, job billing, work on tasks
+1. [Jobs](/jobs) lists every job with its progress (completed tasks out of all tasks), the next task with who has it and its due date, and how much is invoiced. Click **In progress**, **Overdue**, **Not planned** or **Completed** to filter; search by job, client, mark or quotation; filter by job type or person.
+2. A job is created from an approved quotation (Quotations › ⋯ › **Create job**).
+3. Open a job to see the mark, client, quotation, job type, start and expected finish, the progress ring and the value, invoiced and collected amounts. Each activity shows its tasks (done, due, overdue, who has it), its fee and invoicing, and its documents. **Activity** on the right lists what happened last.
+4. **Work on tasks** opens the job workspace where tasks are started, completed, reassigned and documents added. **Invoice** (accounts users) and **Purchase** are at the top.
 ## Quotations list (jobs / trademarks)
 Keywords: quotation list, quotation status, send quotation to client, client accepted, client declined, proposal pdf, proforma, create job from quotation
 1. [Quotations](/quotations) shows each quotation with its marks, countries, total, validity, internal approval and the client's answer. Click a status above the list to filter; **Waiting for the client** shows approved quotations sent and not yet answered.
