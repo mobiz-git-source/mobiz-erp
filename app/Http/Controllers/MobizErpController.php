@@ -110157,115 +110157,8 @@ Campaign: " . $d['utm'] : '')),
      | never imported); info / warning logs removed (errors only).
      * ===================================================================== */
 
-    /** old GET /jobs/{id}/invoice-confirmation had no method — back to the job */
-    public function jobInv_invoiceConfirmation($id)
-    {
-        return redirect()->route('jobs.show', $id)->with('error', 'Select the activities to invoice on the job page, then use Create invoice.');
-    }
-
-
-public function jobInv_createInvoice($id)
-{
-    try {
-        $storeId = Auth::user()->store_id ?? null;
-        
-        // Load job with selected activities and their tax information
-        $job = Job::with([
-            'customer',
-            'activities' => function($query) {
-                $query->with([
-                    'product',
-                    'quotationActivity'  // Load the quotation activity which has tax
-                ]);
-            },
-            'activities.master',
-            'quotation.quotationDetails.quotationActivities'
-        ])
-        ->where('store_id', $storeId)
-        ->findOrFail($id);
-        
-        // Get selected activities from request
-        $selectedActivitiesJson = request()->input('selected_activities_json');
-        $selectedActivitiesArray = json_decode($selectedActivitiesJson, true) ?? [];
-        
-        if (empty($selectedActivitiesArray)) {
-            return back()->with('error', 'Please select at least one activity to create an invoice.');
-        }
-        
-        // Prepare selected activities with their tax information
-        $selectedActivities = [];
-        foreach ($selectedActivitiesArray as $selected) {
-            $jobActivity = $job->activities->firstWhere('id', $selected['id']);
-            if ($jobActivity) {
-                $selectedActivities[] = [
-                    'id' => $jobActivity->id,
-                    'name' => $jobActivity->product->name ?? $selected['name'] ?? 'N/A',
-                    'cost' => $jobActivity->cost ?? 0,
-                    'invoice_amount' => $selected['invoice_amount'] ?? $jobActivity->invoice_amount ?? 0,
-                    'product_tax_id' => $jobActivity->product->tax_id ?? 0,
-                    'product_tax_percentage' => $this->jobInv_activityTaxPercentage($jobActivity),
-                    'tax_id' => $jobActivity->quotationActivity->tax_id ?? $jobActivity->product->tax_id ?? 0,
-                    'currency_id' => $jobActivity->currency_id ?? 1,
-                ];
-            }
-        }
-        
-        // Get invoice settings
-        $storeSettings = StoreSettings::where('store_id', $storeId)->first();
-        $integrationType = IntegrationType::where('store_id', $storeId)->get();
-        $warehouse = Warehouse::where('store_id', $storeId)->get();
-        $productType = ProductType::get();
-        $banks = BankMaster::where('type', 'BANK')->Store()->get();
-        $storeVat = Store::where('id', Auth::user()->store_id)->value('vat_percentage') ?? 0;
-        $currencies = Currancy::store()->get();
-        $baseCurrency = Currancy::store()
-    ->where('is_default', 1)
-    ->first();
-        $exchangeRates = [];
-        foreach ($currencies as $currency) {
-            $rate = CurrencyExRate::where('currency_id', $currency->id)
-                ->where('store_id', $storeId)
-                ->latest('effective_date')
-                ->first();
-            $exchangeRates[$currency->id] = $rate ? $rate->selling_rate : 1;
-        }
-        
-        return view('jobs.invoice_confirmation', compact(
-            'job',
-            'selectedActivities',
-            'storeSettings', 
-            'integrationType',
-            'warehouse',
-            'productType',
-            'storeVat',
-            'currencies',
-            'exchangeRates', 
-            'banks',
-            'baseCurrency'
-        ));
-        
-    } catch (\Exception $e) {
-        Log::error('Invoice creation failed: ' . $e->getMessage());
-        return back()->with('error', 'Failed to prepare invoice: ' . $e->getMessage());
-    }
-}
-
-private function jobInv_activityTaxPercentage($jobActivity)
-{
-    // Priority 1: Tax from quotation activity
-    if ($jobActivity->quotationActivity && $jobActivity->quotationActivity->tax) {
-        return (float)$jobActivity->quotationActivity->tax;
-    }
-    
-    // Priority 2: Tax from product
-    if ($jobActivity->product && $jobActivity->product->tax_percentage) {
-        return (float)$jobActivity->product->tax_percentage;
-    }
-    
-    // Priority 3: Store default VAT
-    $storeVat = Store::where('id', Auth::user()->store_id)->value('vat_percentage') ?? 0;
-    return (float)$storeVat;
-}
+    // (2026-12-05) jobInv_invoiceConfirmation / jobInv_createInvoice / jobInv_activityTaxPercentage removed: the job invoice
+    // page is JobInvoicePageController@create (one page), posting here.
 
     public function jobInv_storeInvoice(Request $request)
 {
@@ -110505,8 +110398,8 @@ private function jobInv_activityTaxPercentage($jobActivity)
         // Clear any stored form data
         session()->forget('_old_input');
         
-        return redirect('vansale-report')
-            ->with('success', 'Invoice #' . $invoice_no . ' created as DRAFT successfully! Please review and confirm to post accounting entries.');
+        return redirect()->route('jobs.show', $request->job_id)   // (2026-12-05) was vansale-report
+            ->with('success', 'Invoice ' . $invoice_no . ' created as a draft. It is in Invoices to approve; the accounts entries are made when it is approved.');
             
     } catch (\App\Exceptions\DuplicateSubmissionException $e) {
         DB::rollBack();
@@ -151039,91 +150932,15 @@ public function job_show($id)
     return view('jobs.show', compact('job', 'stats', 'feed', 'isAccounts', 'dec', 'facts'));
 }
 
-public function job_edit($id)
-    {
-        try {
-            $storeId = Auth::user()->store_id ?? null;
-            
-            // Load job with all necessary relationships
-            $job = Job::with([
-                'customer',
-                'jobMaster',
-                'country',
-                'class',
-                'quotation',
-                'activities' => function($query) {
-                    // Only load activities where invoice_id is null
-                   $query->whereRaw('(invoice_amount - COALESCE(paid_amount,0)) > 0')
-      ->with(['department', 'assignedUser']);
-                },
-                'activities.documents'
-            ])
-            ->where('store_id', $storeId)
-            ->findOrFail($id);
-            
-            // Get all departments and users for dropdowns
-            $departments = Department::where('store_id', $storeId)->get();
-            $users = User::where('store_id', $storeId)->get();
-            
-            return view('jobs.edit', compact('job', 'departments', 'users'));
-            
-        } catch (\Exception $e) {
-            Log::error('Error loading job for edit: ' . $e->getMessage());
-            return redirect()->route('jobs.index')->with('error', 'Job not found or you do not have permission to edit it.');
-        }
-    }
+// (2026-12-05) job_edit removed: JobInvoicePageController@create
 
-public function job_createPurchase($jobId)
-{
-    $job = Job::with([
-        'activities' => function ($q) {
-            $q->whereNull('purchase_id');
-        },
-        'activities.product',
-        'customer'
-    ])->findOrFail($jobId);
-
-    $suppliers = Customer::where('is_supplier', 'Yes')
-        ->where('store_id', Auth::user()->store_id)
-        ->get();
-
-   $currencies = Currancy::orderBy('is_default', 'DESC')
-                         ->orderBy('code', 'ASC')
-                         ->store()->get();
-    
-    // Get default currency ID
-    $defaultCurrency = Currancy::where('is_default', '1')->store()->first();
-    
-
-    // Exchange rates
-    $exchangeRates = [];
-    foreach ($currencies as $currency) {
-        $rate = CurrencyExRate::where('currency_id', $currency->id)
-            ->where('store_id', Auth::user()->store_id)
-            ->latest('effective_date')
-            ->first();
-
-        $exchangeRates[$currency->id] = $rate ? $rate->selling_rate : 1;
-    }
-
-    // Store VAT
-    $storeVat = Store::where('id', Auth::user()->store_id)
-        ->value('vat_percentage') ?? 0;
-
-    return view('jobs.create-purchase', compact(
-        'job',
-        'suppliers',
-        'currencies',
-        'exchangeRates',
-        'storeVat'
-    ));
-}
+// (2026-12-05) job_createPurchase removed: JobInvoicePageController@purchase
 
 public function job_storePurchase(Request $request)
 {
     // return $request->all();
     $request->validate([
-        'job_id' => 'required|exists:jobs,id',
+        'job_id' => ['required', \Illuminate\Validation\Rule::exists('jobs', 'id')->where('store_id', Auth::user()->store_id)],   // (2026-12-05) own company's job
         'supplier_id' => 'required|integer',
         'in_date' => 'required|date',
         'ref_no' => 'nullable|unique:purchase,ref_no',
@@ -151221,8 +151038,8 @@ public function job_storePurchase(Request $request)
         // (2026-11-18) number already claimed by nextInvoiceNumber() above
     });
 
-    return redirect()->route('warehouse-purchase/list', $request->job_id)
-        ->with('success', 'Purchase created successfully and linked to job activities.');
+    return redirect()->route('jobs.show', $request->job_id)   // (2026-12-05) back to the job
+        ->with('success', 'Purchase created and linked to the job\'s stages.');
 }
 
 // (2026-12-05) job_update (the classic workspace's one big save) removed: the job workspace saves one action at a time (JobWorkController)

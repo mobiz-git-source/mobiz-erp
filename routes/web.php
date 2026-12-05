@@ -2266,10 +2266,10 @@ Route::post('warehouse-purchase/budget/{id}/delete', [MobizErpController::class,
 Route::get('warehouse-purchase/budget-suppliers-for-product', [MobizErpController::class, 'warehouse_getSuppliersForProduct'])
     ->name('warehouse-purchase.budget.suppliers-for-product');
 
-Route::get('/jobs-{id}-edit', [MobizErpController::class, 'job_edit'])->name('jobs.edit');
+Route::middleware('auth')->get('/jobs-{id}-edit', [\App\Http\Controllers\JobInvoicePageController::class, 'create'])->name('jobs.edit');   // (2026-12-05) invoice a job on one page, was job_edit
 // (2026-12-05) PUT /jobs/{id} (job_update, classic workspace save) removed
 
-Route::get('/jobs/{id}/create-purchase', [MobizErpController::class, 'job_createPurchase'])->name('jobs.create-purchase');
+Route::middleware('auth')->get('/jobs/{id}/create-purchase', [\App\Http\Controllers\JobInvoicePageController::class, 'purchase'])->name('jobs.create-purchase');   // (2026-12-05) was job_createPurchase
     
 Route::post('/jobs/store-purchase', [MobizErpController::class, 'job_storePurchase'])->name('jobs.store-purchase');
 
@@ -2809,8 +2809,8 @@ Route::post('/customer/check-duplicate', [MobizErpController::class, 'sales_cust
 Route::post('/tasks/reassign', [MobizErpController::class, 'job_reassignTask'])->name('tasks.reassign');
 
 
-Route::post('/jobs/{id}/create-invoice', [MobizErpController::class, 'jobInv_createInvoice'])->name('jobs.create.invoice');
-Route::get('/jobs/{id}/invoice-confirmation', [MobizErpController::class, 'jobInv_invoiceConfirmation'])->name('jobs.invoice.confirmation');
+// (2026-12-05) jobs.create.invoice (step 2 of the old two-step invoice) removed
+Route::get('/jobs/{id}/invoice-confirmation', [\App\Http\Controllers\JobInvoicePageController::class, 'legacy'])->name('jobs.invoice.confirmation');   // (2026-12-05) old address
 Route::post('/jobs/store-invoice', [MobizErpController::class, 'jobInv_storeInvoice'])->name('jobs.store.invoice');
 Route::get('job-invoice-draft', [MobizErpController::class, 'jobInv_draftInvoices'])->name('invoices.draft.index');
 Route::get('invoices/view/{id}', [MobizErpController::class, 'jobInv_viewInvoice'])->name('invoices.view');
