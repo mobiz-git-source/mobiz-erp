@@ -2084,7 +2084,8 @@ Route::get('/jobs/{id}', [MobizErpController::class, 'job_show'])->name('jobs.sh
 // (2026-12-05) job workspace, rebuilt: one action at a time (JobWorkController); the classic one stays at jobs.edit-details
 Route::middleware('auth')->prefix('jobs/{id}/work')->name('jobs.work')->group(function () {
     Route::get('/', [\App\Http\Controllers\JobWorkController::class, 'show'])->name('');
-    foreach (['assign', 'start', 'finish', 'checklist', 'forms', 'subtask', 'note', 'document'] as $act) {
+    Route::get('report/{task}/{report}', [\App\Http\Controllers\JobWorkController::class, 'report'])->whereNumber('task')->whereNumber('report')->name('.report');
+    foreach (['assign', 'start', 'finish', 'checklist', 'forms', 'subtask', 'note', 'document', 'addStage', 'addTask'] as $act) {
         Route::post($act, [\App\Http\Controllers\JobWorkController::class, $act])->name('.' . $act);
     }
 });
@@ -2264,14 +2265,15 @@ Route::get('warehouse-purchase/budget-suppliers-for-product', [MobizErpControlle
     ->name('warehouse-purchase.budget.suppliers-for-product');
 
 Route::get('/jobs-{id}-edit', [MobizErpController::class, 'job_edit'])->name('jobs.edit');
-Route::put('/jobs/{id}', [MobizErpController::class, 'job_update'])->name('jobs.update');
+// (2026-12-05) PUT /jobs/{id} (job_update, classic workspace save) removed
 
 Route::get('/jobs/{id}/create-purchase', [MobizErpController::class, 'job_createPurchase'])->name('jobs.create-purchase');
     
 Route::post('/jobs/store-purchase', [MobizErpController::class, 'job_storePurchase'])->name('jobs.store-purchase');
 
 
-    Route::get('/view/edit/job/{id}/', [MobizErpController::class, 'job_view'])->name('jobs.edit-details');
+    // (2026-12-05) the classic workspace is gone; the old address (used by notifications) opens the job workspace
+    Route::get('/view/edit/job/{id}/', [\App\Http\Controllers\JobWorkController::class, 'legacy'])->name('jobs.edit-details');
 
 
 Route::get('/print-jobs', [MobizErpController::class, 'production_printJobIndex'])->name('print-jobs.index');

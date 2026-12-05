@@ -554,7 +554,9 @@ Keywords: work on tasks, start task, complete task, end task, assign task, hand 
 4. **Skip ahead** (only on tasks that allow it): the task stays open and the next task is handed over now; complete it later.
 5. Open a task's details to tick its **checklist** (with remarks and a valid-until date where needed), fill its **form** (fields marked * are required before completing) and update its **sub-tasks**.
 6. Each stage has **Notes** for the team and **Documents** (upload several files at once).
-7. **Classic** at the top opens the previous workspace, still used for task reports and for adding stages or tasks to a job.
+7. A task with a report (e.g. search report) shows a button under it that opens the report filled with the job's details, ready to print or save as PDF.
+8. **Add stage** (top) adds a service to the job with its amount, VAT and cost; **Add a task to this stage** adds a task of your own, with a person and due date if you like.
+9. **Purchase** and **Invoice** at the top open the job's purchase and invoice screens. Each stage shows its value and whether it is invoiced and paid.
 
 ## Jobs board
 Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs

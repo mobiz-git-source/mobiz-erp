@@ -63,6 +63,12 @@
   .jw-doc { display:inline-flex; align-items:center; gap:5px; margin:0 6px 6px 0; padding:4px 9px; border-radius:8px; border:1px solid var(--line); background:#fff; font-size:.76rem; color:#334155 !important; }
   .jw-in { display:flex; gap:6px; margin-top:8px; } .jw-in input[type=text] { flex:1; height:32px; border:1px solid #e3e7ef; border-radius:9px; padding:0 9px; font:inherit; font-size:.8rem; }
   .jw-in input[type=file] { flex:1; font-size:.74rem; }
+  .jw-money { text-align:right; font-size:.7rem; color:var(--muted); white-space:nowrap; } .jw-money b { display:block; font-size:.86rem; color:var(--ink); }
+  .jw-reps { margin:6px 0 0 38px; }
+  .jw-addt { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:10px 16px; border-top:1px solid #f0f1f6; color:#94a3b8; }
+  .jw-addt input[type=text] { flex:1; min-width:180px; height:32px; border:1px dashed #d5d9e4; border-radius:9px; padding:0 9px; font:inherit; font-size:.8rem; }
+  .jw-addt select, .jw-addt input[type=datetime-local] { height:32px; border:1px solid #e3e7ef; border-radius:9px; padding:0 7px; font-size:.76rem; background:#fff; }
+  .jw-addt .mz-btn { height:32px; }
   dialog.jw-dlg { border:0; border-radius:16px; padding:0; width:min(460px, 94vw); box-shadow:0 30px 80px -20px rgba(30,27,58,.45); font-family:inherit; --accent:var(--mz-accent, #4f46e5); }
   dialog.jw-dlg * { box-sizing:border-box; } dialog.jw-dlg::backdrop { background:rgba(17,24,39,.45); }
   .jw-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
@@ -80,7 +86,9 @@
         <div><h1>{{ $job->job_number ?: 'Job #' . $job->id }}</h1><p>{{ collect([$tm->trademark ?? null, $job->customer->name ?? null, $nice($type)])->filter()->implode(' · ') }}</p></div>
         <div class="mz-right">
           <a class="mz-hb" href="{{ route('jobs.show', $job->id) }}"><i class="mdi mdi-arrow-left"></i> Job</a>
-          <a class="mz-hb" href="{{ route('jobs.edit-details', $job->id) }}" title="The previous workspace: reports, adding stages and tasks"><i class="mdi mdi-table-cog"></i> Classic</a>
+          <a class="mz-hb" href="{{ route('jobs.create-purchase', $job->id) }}"><i class="mdi mdi-cart-outline"></i> Purchase</a>
+          @if($isAccounts)<a class="mz-hb" href="{{ route('jobs.edit', $job->id) }}"><i class="mdi mdi-receipt-text-outline"></i> Invoice</a>@endif
+          @if($all)<button type="button" class="mz-hb solid" id="jwAddStage"><i class="mdi mdi-plus"></i> Add stage</button>@endif
         </div>
       </div>
 
@@ -115,6 +123,8 @@
               <summary>
                 <span class="no">@if($s['done'])<i class="mdi mdi-check"></i>@else{{ $i + 1 }}@endif</span>
                 <div class="sp"><h3>{{ $nice($a->title) }}<small>{{ collect([$s['type'] ? $nice($s['type']) : null, $s['done'] ? 'complete' : (!$s['open'] ? 'opens when the stage before it is complete' : 'in progress')])->filter()->implode(' · ') }}</small></h3></div>
+                @php $bill = (float) $a->total_amount; @endphp
+                @if($bill > 0)<div class="jw-money" title="Value · invoiced · paid"><b>{{ number_format($bill, $dec) }}</b><span>{{ (float) $a->invoice_amount > 0 && $a->invoice_id ? 'invoiced' : 'not invoiced' }}{{ (float) $a->paid_amount > 0 ? ' · paid ' . number_format((float) $a->paid_amount, $dec) : '' }}{{ $a->purchase_id ? ' · purchase' : '' }}</span></div>@endif
                 <div class="pr"><div class="jw-bar" style="margin:0 0 3px"><i style="width: {{ $s['n'] ? round($s['d'] / $s['n'] * 100) : 0 }}%"></i></div><span>{{ $s['d'] }} of {{ $s['n'] }} tasks</span></div>
                 <i class="mdi mdi-chevron-down chev"></i>
               </summary>
@@ -147,7 +157,7 @@
                     </div>
                     <div class="jw-acts">
                       @if($r['can_assign'])
-                        <button type="button" class="mz-btn jw-assign" data-act="{{ $a->id }}" data-mt="{{ $m->id ?? '' }}" data-name="{{ $name }}" data-dept="{{ $m->department_id ?? '' }}" data-user="{{ $t->assigned_to ?? '' }}"><i class="mdi mdi-account-plus-outline"></i> {{ $t && $t->assigned_to ? 'Reassign' : 'Assign' }}</button>
+                        <button type="button" class="mz-btn jw-assign" data-act="{{ $a->id }}" data-mt="{{ $m->id ?? '' }}" data-task="{{ $m ? '' : ($t->id ?? '') }}" data-name="{{ $name }}" data-dept="{{ $m->department_id ?? '' }}" data-user="{{ $t->assigned_to ?? '' }}"><i class="mdi mdi-account-plus-outline"></i> {{ $t && $t->assigned_to ? 'Reassign' : 'Assign' }}</button>
                       @endif
                       @if($r['can_start'])
                         <form method="POST" action="{{ route('jobs.work.start', $job->id) }}">@csrf<input type="hidden" name="activity_id" value="{{ $a->id }}"><input type="hidden" name="task_id" value="{{ $t->id }}"><button class="mz-btn pri" type="submit"><i class="mdi mdi-play"></i> Start</button></form>
@@ -161,6 +171,9 @@
                     </div>
                   </div>
 
+                  @if($t && $r['reports']->count())
+                    <div class="jw-reps">@foreach($r['reports'] as $rp)<a class="jw-doc" href="{{ route('jobs.work.report', [$job->id, $t->id, $rp->id]) }}" target="_blank" rel="noopener"><i class="mdi mdi-file-document-outline"></i> {{ $rp->report->name ?? 'Report' }}</a>@endforeach</div>
+                  @endif
                   @if($hasMore)
                     <details class="jw-more" @if($r['mine'] && $st === 'In Progress') open @endif>
                       <summary><i class="mdi mdi-chevron-right"></i> {{ collect([$m->checklists->count() ? $m->checklists->count() . ' checklist' : null, $m->subtasks->count() ? $m->subtasks->count() . ' sub-tasks' : null, $r['forms']->count() ? $r['forms']->count() . ' form fields' : null])->filter()->implode(' · ') }}</summary>
@@ -220,6 +233,13 @@
                 </div>
               @endforeach
 
+              @if($all)
+                <form class="jw-addt" method="POST" action="{{ route('jobs.work.addTask', $job->id) }}">@csrf<input type="hidden" name="activity_id" value="{{ $a->id }}">
+                  <i class="mdi mdi-plus"></i><input type="text" name="name" placeholder="Add a task to this stage…" required maxlength="255">
+                  <select name="user_id"><option value="">Assign later</option>@foreach($users as $u)<option value="{{ $u->id }}">{{ $u->name }}</option>@endforeach</select>
+                  <input type="datetime-local" name="due" title="Due by"><button class="mz-btn" type="submit">Add</button>
+                </form>
+              @endif
               <div class="jw-foot">
                 <div><h4>Notes</h4>
                   @forelse($a->logs->take(5) as $l)
@@ -234,7 +254,7 @@
               </div>
             </details>
           @empty
-            <div class="mz-card"><div class="mz-empty">This job has no stages yet. Add them in the <a href="{{ route('jobs.edit-details', $job->id) }}">classic workspace</a>.</div></div>
+            <div class="mz-card"><div class="mz-empty">This job has no stages yet.@if($all) Click <b>Add stage</b> at the top.@endif</div></div>
           @endforelse
         </div>
       </div>
@@ -247,7 +267,7 @@
 <dialog class="jw-dlg" id="jwAssign">
   <form method="POST" action="{{ route('jobs.work.assign', $job->id) }}">@csrf
     <div class="h">Assign <span data-name></span></div>
-    <div class="b"><input type="hidden" name="activity_id"><input type="hidden" name="master_task_id">
+    <div class="b"><input type="hidden" name="activity_id"><input type="hidden" name="master_task_id"><input type="hidden" name="task_id">
       <label>Who does it</label><select name="user_id" required></select><div class="hint" data-hint></div>
       <label>Due by</label><input type="datetime-local" name="due" required>
     </div>
@@ -261,7 +281,7 @@
     <div class="b"><input type="hidden" name="activity_id"><input type="hidden" name="task_id"><input type="hidden" name="mode">
       <div data-msg></div>
       <div data-next>
-        <label>Next task</label><select name="next_master_task_id"></select>
+        <label>Next task</label><select name="next"></select>
         <label>Who does it</label><select name="next_user_id"></select><div class="hint" data-hint></div>
         <label>Due by</label><input type="datetime-local" name="next_due">
       </div>
@@ -269,6 +289,23 @@
     <div class="f"><button type="button" class="mz-btn" data-x>Cancel</button><button type="submit" class="mz-btn pri" data-go></button></div>
   </form>
 </dialog>
+@if($all)
+<dialog class="jw-dlg" id="jwStage">
+  <form method="POST" action="{{ route('jobs.work.addStage', $job->id) }}">@csrf
+    <div class="h">Add a stage to this job</div>
+    <div class="b">
+      <label>Service</label>
+      <select name="product_id" required><option value="">Choose a service</option>@foreach($services as $p)<option value="{{ $p->id }}" data-price="{{ (float) $p->price }}" data-vat="{{ (float) ($p->taxx->percentage ?? 0) }}">{{ $p->name }}</option>@endforeach</select>
+      <label>Amount to invoice</label><input type="number" name="amount" step="0.01" min="0" value="0">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="vat" value="1" style="width:auto;height:auto"> Add VAT <span data-vat class="hint" style="margin:0"></span></label>
+      <label>Cost (government fee / purchase)</label><input type="number" name="cost" step="0.01" min="0" value="0">
+      <label>Remarks</label><input type="text" name="remarks" maxlength="500">
+      <div class="hint">The stage is added after the others. Add its tasks once it is created.</div>
+    </div>
+    <div class="f"><button type="button" class="mz-btn" data-x>Cancel</button><button type="submit" class="mz-btn pri"><i class="mdi mdi-plus"></i> Add stage</button></div>
+  </form>
+</dialog>
+@endif
 @endsection
 
 @section('script')
@@ -290,7 +327,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('.jw-assign'); if (!b) return;
     var f = ad.querySelector('form');
-    f.activity_id.value = b.dataset.act; f.master_task_id.value = b.dataset.mt;
+    f.activity_id.value = b.dataset.act; f.master_task_id.value = b.dataset.mt; f.task_id.value = b.dataset.task || '';
     ad.querySelector('[data-name]').textContent = '“' + b.dataset.name + '”';
     ad.querySelector('[data-hint]').textContent = fillUsers(f.user_id, b.dataset.dept, b.dataset.user);
     f.due.value = soon(2); ad.showModal();
@@ -307,7 +344,7 @@
     fd.querySelector('[data-msg]').textContent = skip
       ? 'The task stays open (you complete it later) and the next task is handed over now.'
       : (next.length ? 'Hand the next task over:' : 'The task is marked complete. ' + (b.dataset.next === '[]' ? '' : ''));
-    var nb = fd.querySelector('[data-next]'), ns = f.next_master_task_id;
+    var nb = fd.querySelector('[data-next]'), ns = f.next;
     nb.style.display = next.length ? '' : 'none';
     [ns, f.next_user_id, f.next_due].forEach(function (x) { x.required = next.length > 0; });
     ns.innerHTML = '';
@@ -319,6 +356,17 @@
     fd.showModal();
   });
 
+  var sd = document.getElementById('jwStage'), sb = document.getElementById('jwAddStage');
+  if (sd && sb) {
+    sb.addEventListener('click', function () { sd.showModal(); });
+    sd.querySelectorAll('[data-x]').forEach(function (x) { x.addEventListener('click', function () { sd.close(); }); });
+    var f = sd.querySelector('form');
+    f.product_id.addEventListener('change', function () {
+      var o = this.options[this.selectedIndex], v = +(o.dataset.vat || 0);
+      if (o.dataset.price) f.amount.value = (+o.dataset.price).toFixed(2);
+      f.vat.checked = v > 0; sd.querySelector('[data-vat]').textContent = v ? '(' + v + '%)' : '(no VAT on this service)';
+    });
+  }
   // checklist ticks save on change
   document.querySelectorAll('.jw-ckf').forEach(function (f) {
     f.addEventListener('change', function (e) { if (e.target.type === 'checkbox' || e.target.type === 'date') f.submit(); });
