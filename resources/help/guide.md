@@ -508,6 +508,12 @@ Accounts › Cash flow statement › **Fund flow** (or open `fund-flow-statement
 
 Working capital is every Current asset and Current liability as filed on the balance sheet, with cash and bank. Nothing to set up: to move an account between current and non-current, change it on the balance sheet (its section, or its group in the chart of accounts). Click a line to see its entries; Excel exports the three tables. Anyone with the Cash flow statement menu can open it.
 
+## Task list (who does what, and when)
+Keywords: task list, my tasks, overdue tasks, due today, reassign task, change due date, unassigned tasks
+1. [Tasks](/task-list) groups every open task by when it is due: **Overdue**, **Due today**, **This week**, **Later**, **No due date**. Each task shows its job, mark, client and who has it.
+2. Click **Mine** for your own tasks, **Unassigned** for tasks with nobody on them, **Completed (30 days)** for what was finished recently. Search, or filter by person and job type.
+3. The person icon next to a task reassigns it or moves its due date (managers and accounts). The person gets a notification and the job's log records the change.
+4. **Work** opens the job workspace to start or complete the task.
 ## Jobs list and the job page
 Keywords: jobs, job list, job progress, job page, tasks, overdue job, job billing, work on tasks
 1. [Jobs](/jobs) lists every job with its progress (completed tasks out of all tasks), the next task with who has it and its due date, and how much is invoiced. Click **In progress**, **Overdue**, **Not planned** or **Completed** to filter; search by job, client, mark or quotation; filter by job type or person.
