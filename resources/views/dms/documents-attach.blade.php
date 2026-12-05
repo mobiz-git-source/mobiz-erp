@@ -48,6 +48,7 @@
         <div class="col-lg-6 mb-3">
             <label>Upload Files</label>
             <input type="file" name="files[]" class="form-control" multiple required>
+            <small class="text-muted d-block mt-1">Up to 20 MB per file. Photos and large PDFs are compressed automatically.</small>
         </div>
 
         <button type="submit" class="btn btn-success">Upload</button>

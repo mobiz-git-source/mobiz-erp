@@ -52,7 +52,7 @@
     <tr>
         <td>
             <a href="{{ asset('storage/documents/' . $file->file_path) }}" target="_blank">
-                {{ $file->file_path }}
+                {{ preg_replace('/^\\d+-[a-z0-9]{6}-/', '', $file->file_path) }}
             </a>
         </td>
         <td>
