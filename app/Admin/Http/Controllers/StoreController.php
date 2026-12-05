@@ -553,6 +553,7 @@ public const SETUP_KEYS = [
     'credit_documents_required' => ['flag', 'Credit customers need trade licence, VAT certificate and security cheque / application (no = optional)', 'yes', null],
     'material_request_pending_check' => ['flag', 'Material request: limit each material to the pending quantity of its production orders', 'no', null],
     'jobs_daily_digest' => ['flag', 'Jobs: morning email and app notice to each person with their overdue / today tasks, and to managers with the team and documents expiring (07:30)', 'no', null],
+    'document_expiry_alerts' => ['flag', 'Documents: alert the responsible person (or admins) before a company document expires: at its reminder, 7 days, on the day and once after (08:15)', 'no', null],
     'trademark_renewal_reminders' => ['flag', 'Trademarks: email the client automatically 90, 60, 30 and 7 days before a renewal (needs the store email settings)', 'no', null],
     'restrict_marketing_notifications' => ['flag', 'No task status notifications to marketing managers', 'no', null],
     'sales_invoice_print_format' => ['string', 'Sales invoice print layout', 'classic', ['classic' => 'Classic', 'modern' => 'Modern']],

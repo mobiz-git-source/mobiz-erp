@@ -8,7 +8,7 @@
       $exp = null; try { $exp = $d->expired_date ? \Carbon\Carbon::parse($d->expired_date) : null; } catch (\Throwable $e) {}
       $d->_exp = $exp;
       $d->_days = $exp ? (int) round($today->diffInDays($exp, false)) : null;
-      $d->_state = $d->status === 'Renewed' ? 'renewed' : (!$exp ? 'noexp' : ($d->_days < 0 ? 'expired' : ($d->_days <= $window ? 'soon' : 'valid')));
+      $d->_state = $d->status === 'Renewed' ? 'renewed' : (!$exp ? 'noexp' : ($d->_days < 0 ? 'expired' : ($d->_days <= ((int) ($d->remind_days ?? 0) ?: $window) ? 'soon' : 'valid')));
       return $d;
   });
   $live = $rows->where('status', '!=', 'Renewed');
@@ -18,6 +18,16 @@
   $next = $live->whereIn('_state', ['expired', 'soon'])->sortBy('_days')->take(6);
   $f = in_array(request('f'), ['expired', 'soon', 'valid', 'noexp', 'renewed'], true) ? request('f') : '';
   $fmt = fn ($c) => $c ? $c->format('d-M-Y') : '—';
+  // (2026-12-05) the next 12 months: how many current documents expire in each
+  $cal = []; for ($i = 0; $i < 12; $i++) { $mm = $today->copy()->startOfMonth()->addMonths($i); $cal[$mm->format('Y-m')] = ['m' => $mm, 'n' => 0]; }
+  foreach ($live as $d) if ($d->_exp && isset($cal[$d->_exp->format('Y-m')])) $cal[$d->_exp->format('Y-m')]['n']++;
+  $calMax = max(1, collect($cal)->max('n'));
+  $suggest = function ($d) { // next expiry: the same term as the current one, else one year
+      try { $is = $d->issue_date ? \Carbon\Carbon::parse($d->issue_date) : null; } catch (\Throwable $e) { $is = null; }
+      $base = $d->_exp && $d->_exp->gt(\Carbon\Carbon::today()) ? $d->_exp->copy() : \Carbon\Carbon::today();
+      $months = ($is && $d->_exp && $d->_exp->gt($is)) ? max(1, (int) round($is->diffInDays($d->_exp) / 30.44)) : 12;
+      return $base->copy()->addMonths($months)->format('Y-m-d');
+  };
 @endphp
 <style>
   .dx-kpis { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
@@ -56,13 +66,25 @@
   .dx-tools input[type=search] { height:36px; border:1px solid var(--line, #e6e8f0); border-radius:8px; padding:0 12px; min-width:240px; }
   .dx-add { display:none; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--line, #e6e8f0); background:#fafbff; }
   .dx-add.on { display:flex; }
+  .dx-cal { display:flex; align-items:flex-end; gap:6px; padding:12px 14px 10px; overflow-x:auto; }
+  .dx-cal div { flex:1; min-width:44px; text-align:center; } .dx-cal i { display:block; margin:0 auto 4px; width:18px; border-radius:5px 5px 0 0; background:linear-gradient(#f59e0b, #fbbf24); }
+  .dx-cal i.z { background:#eef0f6; } .dx-cal b { display:block; font-size:.78rem; } .dx-cal span { font-size:.64rem; color:var(--muted, #6b7280); }
+  .dx-cal div { cursor:pointer; border-radius:8px; padding:2px 0; } .dx-cal div:hover, .dx-cal div.on { background:#eef2ff; } .dx-cal div.on i { background:var(--mz-accent, #4f46e5); }
+  dialog.dx-dlg { border:0; border-radius:16px; padding:0; width:min(520px, 94vw); box-shadow:0 30px 80px -20px rgba(30,27,58,.45); font-family:inherit; --accent:var(--mz-accent, #4f46e5); }
+  dialog.dx-dlg * { box-sizing:border-box; } dialog.dx-dlg::backdrop { background:rgba(17,24,39,.45); }
+  .dx-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
+  .dx-dlg .b { padding:14px 18px; display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:.84rem; }
+  .dx-dlg label { display:flex; flex-direction:column; gap:4px; font-size:.7rem; font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:#64748b; }
+  .dx-dlg input, .dx-dlg select, .dx-dlg textarea { height:36px; border:1px solid #e3e7ef; border-radius:9px; padding:0 9px; font:inherit; font-size:.84rem; text-transform:none; letter-spacing:0; color:#1f2937; }
+  .dx-dlg textarea { height:auto; padding:7px 9px; } .dx-dlg .w { grid-column:1 / -1; } .dx-dlg .was { grid-column:1 / -1; background:#f6f7fb; border-radius:10px; padding:8px 10px; font-size:.8rem; color:#475569; }
+  .dx-dlg .f { display:flex; justify-content:flex-end; gap:8px; padding:0 18px 16px; } .dx-dlg .mz-btn { height:34px; }
   .dx-add input { height:34px; border:1px solid var(--line, #e6e8f0); border-radius:8px; padding:0 10px; min-width:240px; }
 </style>
 <div class="main-panel mz-panel">
   <div class="content-wrapper">
     <div class="mz">
       <div class="mz-hero">
-        <div><h1>Documents</h1><p>Company documents · what has expired and what expires in the next {{ $window }} days</p></div>
+        <div><h1>Documents</h1><p>Company documents · what has expired and what expires in the next {{ $window }} days{{ $hasCare && $costYear > 0 ? ' · renewals this year ' . number_format($costYear, $dec) : '' }}</p></div>
         <div class="mz-right">
           <a class="mz-hb" href="{{ route('type.index') }}"><i class="mdi mdi-shape-outline"></i> Document types</a>
           <a class="mz-hb solid" href="{{ route('documents.create') }}"><i class="mdi mdi-plus"></i> New document</a>
@@ -116,21 +138,27 @@
         </div>
       </div>
 
+      <div class="mz-card" style="overflow:hidden;margin-bottom:12px">
+        <div class="dx-h">Expiring in the next 12 months <span class="text-muted" style="font-size:.74rem;font-weight:500">current documents by month</span></div>
+        <div class="dx-cal">@foreach($cal as $c)<div data-m="{{ $c['m']->format('Y-m') }}" title="{{ $c['n'] }} expiring in {{ $c['m']->format('F Y') }} (click to list)"><i class="{{ $c['n'] ? '' : 'z' }}" style="height: {{ 6 + $c['n'] / $calMax * 54 }}px"></i><b>{{ $c['n'] ?: '·' }}</b><span>{{ $c['m']->format('M') }}</span></div>@endforeach</div>
+      </div>
+
       <div class="mz-card" style="overflow:hidden">
         <div class="dx-tools">
           <input type="search" id="dxQ" placeholder="Search type, reference…">
           <span class="text-muted" id="dxN" style="font-size:.82rem"></span>
+          <button type="button" class="mz-btn" id="dxCsv" style="margin-left:auto"><i class="mdi mdi-download"></i> Export</button>
         </div>
         <div class="table-responsive">
           <table id="dxT">
-            <thead><tr><th>Type</th><th>Reference no</th><th>Issued</th><th>Expires</th><th>Status</th><th>Files</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Type</th><th>Reference no</th><th>Issued</th><th>Expires</th><th>Status</th><th>Responsible</th><th>Files</th><th>Actions</th></tr></thead>
             <tbody>
             @forelse($rows as $d)
               @php
                 $pct = $d->_days === null ? 0 : max(0, min(100, $d->_days / 365 * 100));
                 $col = ['expired' => '#dc2626', 'soon' => '#f59e0b', 'valid' => '#10b981'][$d->_state] ?? '#cbd5e1';
               @endphp
-              <tr data-s="{{ $d->_state }}" data-t="{{ $d->dms_type_id }}" class="{{ $d->_state === 'renewed' ? 'renewed' : '' }}">
+              <tr data-s="{{ $d->_state }}" data-t="{{ $d->dms_type_id }}" data-m="{{ $d->_exp ? $d->_exp->format('Y-m') : '' }}" class="{{ $d->_state === 'renewed' ? 'renewed' : '' }}">
                 <td><b>{{ $d->type->name ?? '—' }}</b></td>
                 <td>{{ $d->reference_no }}</td>
                 <td>{{ $fmt($d->issue_date ? \Carbon\Carbon::parse($d->issue_date) : null) }}</td>
@@ -145,6 +173,7 @@
                     @default<span class="dx-pill renewed">Renewed</span>
                   @endswitch
                 </td>
+                <td>{{ $hasCare ? ($d->owner->name ?? '—') : '—' }}</td>
                 <td>{{ $d->details_count ?: '—' }}</td>
                 <td>
                   <div class="dx-act">
@@ -152,12 +181,10 @@
                     @if($d->status !== 'Renewed')
                       <a href="{{ route('documents.attachForm', $d->id) }}"><i class="mdi mdi-paperclip"></i> Attach</a>
                       <a href="{{ route('documents.edit', $d->id) }}"><i class="mdi mdi-pencil"></i> Edit</a>
-                      @if($d->_state === 'expired')
-                        <form action="{{ route('documents.renew', $d->id) }}" method="POST" style="display:inline" title="Mark this one as renewed, then add the new document">
-                          @csrf
-                          <input type="hidden" name="idempotency_token" value="{{ \Illuminate\Support\Str::uuid() }}">
-                          <button type="submit" class="pri"><i class="mdi mdi-autorenew"></i> Renew</button>
-                        </form>
+                      @if($hasCare && in_array($d->_state, ['expired', 'soon', 'valid', 'noexp'], true))
+                        <button type="button" class="{{ in_array($d->_state, ['expired', 'soon'], true) ? 'pri' : '' }} dx-renew" data-url="{{ route('documents.renew', $d->id) }}"
+                          data-type="{{ $d->type->name ?? '' }}" data-ref="{{ $d->reference_no }}" data-exp="{{ $fmt($d->_exp) }}" data-next="{{ $suggest($d) }}"
+                          data-owner="{{ $d->owner_user_id }}" data-remind="{{ $d->remind_days }}"><i class="mdi mdi-autorenew"></i> Renew</button>
                       @endif
                     @endif
                     <form action="{{ route('documents.destroy', $d->id) }}" method="POST" style="display:inline" onsubmit="return confirm('Delete this document?');">
@@ -169,7 +196,7 @@
                 </td>
               </tr>
             @empty
-              <tr><td colspan="7" class="text-center text-muted p-4">No documents yet. <a href="{{ route('documents.create') }}">Add the first one</a>.</td></tr>
+              <tr><td colspan="8" class="text-center text-muted p-4">No documents yet. <a href="{{ route('documents.create') }}">Add the first one</a>.</td></tr>
             @endforelse
             </tbody>
           </table>
@@ -178,29 +205,67 @@
     </div>
   </div>
 </div>
+@if($hasCare)
+<dialog class="dx-dlg" id="dxRenew">
+  <form method="POST" enctype="multipart/form-data" id="dxRenewF">@csrf
+    <div class="h">Renew <span data-type></span></div>
+    <div class="b">
+      <div class="was" data-was></div>
+      <label>New reference no *<input type="text" name="reference_no" required maxlength="255"></label>
+      <label>Renewal cost<input type="number" step="0.001" min="0" name="renewal_cost" placeholder="Optional"></label>
+      <label>Issue date *<input type="date" name="issue_date" required value="{{ date('Y-m-d') }}"></label>
+      <label>New expiry date<input type="date" name="expired_date"></label>
+      <label>Responsible<select name="owner_user_id"><option value="">–</option>@foreach($users as $u)<option value="{{ $u->id }}">{{ $u->name }}</option>@endforeach</select></label>
+      <label>Remind days before<input type="number" name="remind_days" min="1" max="365" placeholder="{{ $window }}"></label>
+      <label class="w">New document (scan / PDF)<input type="file" name="files[]" multiple style="height:auto;padding:6px"></label>
+      <label class="w">Notes<textarea name="notes" rows="2" placeholder="e.g. renewed through the free zone portal"></textarea></label>
+    </div>
+    <div class="f"><button type="button" class="mz-btn" onclick="this.closest('dialog').close()">Cancel</button><button type="submit" class="mz-btn primary pri" style="background:#4f46e5;border-color:#4f46e5;color:#fff"><i class="mdi mdi-autorenew"></i> Renew</button></div>
+  </form>
+</dialog>
+@endif
 @endsection
 @section('script')
 <script>
 (function () {
-  var f = {!! json_encode($f) !!}, t = '', rows = Array.prototype.slice.call(document.querySelectorAll('#dxT tbody tr[data-s]'));
+  var f = {!! json_encode($f) !!}, t = '', m = '', rows = Array.prototype.slice.call(document.querySelectorAll('#dxT tbody tr[data-s]'));
   function run() {
     var q = (document.getElementById('dxQ').value || '').toLowerCase(), n = 0;
     rows.forEach(function (r) {
       var s = r.dataset.s;
-      var ok = (f ? s === f : s !== 'renewed') && (!t || r.dataset.t === t) && (!q || r.textContent.toLowerCase().indexOf(q) > -1);
+      var ok = (m || (f ? s === f : s !== 'renewed')) && (!t || r.dataset.t === t) && (!m || (r.dataset.m === m && s !== 'renewed')) && (!q || r.textContent.toLowerCase().indexOf(q) > -1);
       r.style.display = ok ? '' : 'none'; if (ok) n++;
     });
     document.getElementById('dxN').textContent = n + ' document' + (n === 1 ? '' : 's');
     document.querySelectorAll('#dxK .dx-kpi').forEach(function (k) { k.classList.toggle('on', k.dataset.f === f); });
     document.querySelectorAll('#dxTypes .dx-type').forEach(function (k) { k.classList.toggle('on', k.dataset.t === t); });
+    document.querySelectorAll('.dx-cal [data-m]').forEach(function (k) { k.classList.toggle('on', k.dataset.m === m); });
   }
-  document.querySelectorAll('#dxK .dx-kpi').forEach(function (k) { k.addEventListener('click', function () { f = k.dataset.f; run(); }); });
+  document.querySelectorAll('.dx-cal [data-m]').forEach(function (k) { k.addEventListener('click', function () { m = m === k.dataset.m ? '' : k.dataset.m; run(); }); });
+  document.querySelectorAll('#dxK .dx-kpi').forEach(function (k) { k.addEventListener('click', function () { f = k.dataset.f; m = ''; run(); }); });
   document.querySelectorAll('#dxTypes .dx-type').forEach(function (k) { k.addEventListener('click', function () { t = k.dataset.t; run(); }); });
   document.getElementById('dxQ').addEventListener('input', run);
   document.getElementById('dxAddBtn').addEventListener('click', function () {
     var a = document.getElementById('dxAdd'); a.classList.add('on'); a.querySelector('input[name=name]').focus();
   });
   run();
+  // (2026-12-05) renew: the new version with its dates, file and cost; the current one goes to the history
+  var dlg = document.getElementById('dxRenew');
+  document.querySelectorAll('.dx-renew').forEach(function (b) { b.addEventListener('click', function () {
+    var f = document.getElementById('dxRenewF'); f.action = b.dataset.url;
+    dlg.querySelector('[data-type]').textContent = b.dataset.type;
+    dlg.querySelector('[data-was]').textContent = 'Now: ' + b.dataset.ref + (b.dataset.exp && b.dataset.exp !== '—' ? ' · expires ' + b.dataset.exp : '') + '. It stays in the history.';
+    f.reference_no.value = b.dataset.ref; f.expired_date.value = b.dataset.next; f.owner_user_id.value = b.dataset.owner || ''; f.remind_days.value = b.dataset.remind || '';
+    dlg.showModal(); f.reference_no.select();
+  }); });
+  var rf = document.getElementById('dxRenewF'); if (rf) rf.addEventListener('submit', function () { var s = rf.querySelector('button[type=submit]'); setTimeout(function () { s.disabled = true; s.textContent = 'Saving…'; }, 0); });
+  // export what is shown
+  document.getElementById('dxCsv').addEventListener('click', function () {
+    var out = [['Type', 'Reference no', 'Issued', 'Expires', 'Status', 'Responsible', 'Files']];
+    rows.forEach(function (r) { if (r.style.display === 'none') return; var c = r.children; out.push([0, 1, 2, 3, 4, 5, 6].map(function (i) { return (c[i].innerText || '').replace(/\s+/g, ' ').trim(); })); });
+    var csv = out.map(function (l) { return l.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = 'documents-' + new Date().toISOString().slice(0, 10) + '.csv'; a.click();
+  });
 })();
 </script>
 @endsection
