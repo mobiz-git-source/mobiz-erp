@@ -2,9 +2,9 @@
 @section('content')
 {{-- (2026-11-26) Menus in sidebar order, by section: drag to reorder (menus inside a section, and the sections), search, usage --}}
 @php
-  $bySec = $menus->groupBy('primary');
-  $secs = $primaries->map(fn ($p) => (object) ['id' => $p->id, 'name' => $p->primary, 'order' => $p->display_order, 'menus' => $bySec[$p->id] ?? collect()]);
-  $orphans = $menus->filter(fn ($m) => !$primaries->contains('id', $m->primary));
+  $bySec = $menus->groupBy('primary_id');
+  $secs = $primaries->map(fn ($p) => (object) ['id' => $p->id, 'name' => $p->name, 'order' => $p->display_order, 'menus' => $bySec[$p->id] ?? collect()]);
+  $orphans = $menus->filter(fn ($m) => !$primaries->contains('id', $m->primary_id));
 @endphp
 <style>
   .mn { --ln:#e6e8f0; --mu:#6b7280; --ac:#4f46e5; font-size:14px; }

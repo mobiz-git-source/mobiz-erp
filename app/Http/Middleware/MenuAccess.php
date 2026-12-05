@@ -73,9 +73,9 @@ class MenuAccess
         // (2026-11-20) say WHICH menu opens this page (and the other menus that also would), so it is quick to fix
         $names = [];
         try {
-            $names = DB::table('menus as m')->leftJoin('menu_primary as p', 'p.id', '=', 'm.primary')
+            $names = DB::table('menus as m')->leftJoin('menu_primary as p', 'p.id', '=', 'm.primary_id')
                 ->whereIn('m.id', $menuIds)->where('m.status', 1)
-                ->get(['m.secondary', 'p.primary as section'])
+                ->get(['m.secondary', 'p.name as section'])
                 ->map(fn ($r) => trim(($r->section ? $r->section . ' › ' : '') . $r->secondary))->unique()->values()->all();
         } catch (\Throwable $e) { /* the message below still works */ }
         $need = $names ? implode(', ', $names) : $best;
