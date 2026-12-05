@@ -211,7 +211,7 @@ class SalesOrderDeskController extends Controller
     // ------------------------------------------------------------------ builder
 
     /** products a sales order can carry, with their units, list prices, stock and VAT (one list for the page) */
-    private function catalog(): array
+    public function catalog(): array
     {
         $sid = $this->sid();
         $rows = DB::table('products as p')
@@ -246,13 +246,28 @@ class SalesOrderDeskController extends Controller
 
     public function create(Request $request)
     {
-        $copy = null; $lines = [];
+        $copy = null; $lines = []; $source = null;
         if ($request->filled('copy')) {
             $copy = $this->order($request->copy);
             $lines = $this->linesOf((int) $copy->id, false);
+        } else {
+            // (2026-12-05) from a quotation or a proforma: its customer and lines; the order remembers where it came from
+            foreach (['quote' => 'quotation', 'proforma' => 'proforma'] as $param => $kind) {
+                if (!$request->filled($param)) continue;
+                $k = SalesQuoteController::KINDS[$kind];
+                $doc = DB::table($k['table'])->where('id', (int) $request->$param)->where('store_id', $this->sid())->whereNull('deleted_at')->first() ?? abort(404);
+                if ((int) $doc->status === 0) return redirect()->route('sales-quotes', ['kind' => $kind])->with('error', $doc->invoice_no . ' is cancelled.');
+                if ($o = SalesQuoteController::orders($kind, [$doc->id])) {
+                    return redirect()->route('sales-orders.show', reset($o)[0])->with('info', $doc->invoice_no . ' is already sales order ' . reset($o)[1] . '.');
+                }
+                $lines = SalesQuoteController::linesOf($kind, (int) $doc->id);
+                $source = (object) ['type' => $kind, 'id' => $doc->id, 'no' => $doc->invoice_no, 'label' => $k['label'],
+                    'customer_id' => $doc->customer_id, 'currency_id' => $doc->currency_id ?? null];
+                break;
+            }
         }
-        return $this->builder(['o' => null, 'copy' => $copy, 'lines' => $lines, 'state' => null,
-            'prefillCustomer' => $copy->customer_id ?? ((int) $request->customer_id ?: null)]);
+        return $this->builder(['o' => null, 'copy' => $copy, 'source' => $source, 'lines' => $lines, 'state' => null,
+            'prefillCustomer' => $copy->customer_id ?? ($source->customer_id ?? ((int) $request->customer_id ?: null))]);
     }
 
     public function edit($id)
@@ -263,7 +278,7 @@ class SalesOrderDeskController extends Controller
             return redirect()->route('sales-orders.show', $o->id)->with('error', 'Order ' . $o->invoice_no . ' cannot be changed any more: '
                 . ((int) $o->status === 0 ? 'it is cancelled.' : ((int) ($o->close_status ?? 0) === 1 ? 'it is closed.' : 'it has a delivery note or an invoice.')));
         }
-        return $this->builder(['o' => $o, 'copy' => null, 'lines' => $this->linesOf((int) $o->id, true), 'state' => $state, 'prefillCustomer' => $o->customer_id]);
+        return $this->builder(['o' => $o, 'copy' => null, 'source' => null, 'lines' => $this->linesOf((int) $o->id, true), 'state' => $state, 'prefillCustomer' => $o->customer_id]);
     }
 
     /** an order's lines for the builder (keep = with their delivered / invoiced quantities, for an edit) */

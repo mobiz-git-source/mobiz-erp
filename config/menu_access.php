@@ -32,6 +32,8 @@ return [
         'sales-order-pending' => ['picklists', 'picklist-report', 'sales-order-pending'],
         'picklists' => ['picklists', 'picklist-report'],
         // (2026-12-05) the order desk replaces SO, Edit SO and Close SO: any one of them opens it (and the old save address)
+        // (2026-12-05) quotations & proformas desk: either old list menu opens it
+        'sales-quotes' => ['sales-quotes', 'sales-quotation/list', 'proforma-invoice/list'],
         'sales-orders' => ['sales-orders', 'sales-order-index', 'sales-order', 'close-so-report'],
         'sales-order'  => ['sales-orders', 'sales-order-index', 'sales-order', 'close-so-report'],
     ],

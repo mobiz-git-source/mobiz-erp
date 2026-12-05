@@ -72,6 +72,12 @@ Keywords: sales orders, so, edit so, close so, change sales order, cancel sales 
 4. **Change** an order while it has no delivery note and nothing invoiced (lines already on a pick list move with it). The customer and sales executive stay; items, quantities, rates, VAT, discount, PO, dates, location and notes can change.
 5. **Copy** makes a new order with the same customer and lines (handy for repeat orders). **Close** ends an open order: what was not invoiced will not be delivered and it leaves backorders. **Cancel** is only for an order with no pick list, delivery note or invoice yet; otherwise close it.
 
+## Quotations and proformas
+Keywords: quotation, quote, sales quotation, proforma, proforma invoice, offer, convert quotation, quotation to order, won quotations, cancel quotation, change quotation
+1. [Quotes & proformas](/sales-quotes): switch between **Quotations** and **Proformas**; each list has **Open**, **Ordered** (made into a sales order), **Cancelled** and **All**, for the dates chosen. The figures show the open and ordered value and the won rate.
+2. **New quotation** / **New proforma**: customer (terms and balance show on the right), date, currency (quotation) or warehouse (proforma), VAT, notes, then the items; the rate is the customer's last rate or the list price. With VAT, each line gets its product's own VAT rate.
+3. On an open one: **Order** (or **Make sales order** under ...) opens a new sales order with its customer and lines; when saved, the quotation shows as **Ordered** with the order number and cannot be ordered again. From a quotation, **Make proforma** makes a proforma with the same lines. **Change** (a quotation can now be changed too), **Copy as new**, **Print** (with or without logo) and **Cancel** are under ... .
+
 ## Sales order dashboard and orders to pick
 Keywords: sales order dashboard, open sales orders, pending sales order, pick lists, picklist report, backorders, sales backorders, sales order status, orders to pick, create pick list, order fill rate
 1. [Sales order dashboard](/sales-order-dashboard): every open order by stage — **waiting for a pick list**, **on a pick list**, **delivered, to invoice**, **part invoiced** — with the value still to invoice (click a stage to go to the page that moves it on), the age of open orders, orders per day, delivered and invoiced % of the ordered quantity, by salesman, the customers with most open and the oldest open orders. Choose the dates and a salesman at the top.
@@ -147,7 +153,7 @@ Expense payments without a supplier: [New expense payment](/payment/create). Pet
 
 ## Sales: quotation, sales order, invoice
 Keywords: sales, sale, invoice, sales order, quotation, proforma, sell, billing customer, tax invoice
-1. Optional quotation: [New sales quotation](/sales-quotation/create).
+1. Optional quotation: [Quotes & proformas](/sales-quotes) > **New quotation**.
 2. Sales order: [New sales order](/sales-orders/new) - customer, items, quantities. All orders and where they stand: [Sales Orders](/sales-orders).
 3. The order goes through the sales flow (schedule / confirm / deliver) and becomes the tax invoice. Pending steps are under the Sales menus (for example Sales order pending, Sale to confirm).
 4. Other income invoices (services, rent): [New Invoice](/other-invoice/create).

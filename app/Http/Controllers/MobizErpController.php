@@ -33241,6 +33241,13 @@ public function sales_salesOrderStore(Request $request)
             $newId = $createdOrderId ?: ($results->id ?? null);
             $no = $newId ? DB::table('goods_out_order')->where('id', $newId)->value('invoice_no') : null;
             if ($newId) \App\Http\Controllers\SalesOrderDeskController::log((object) ['id' => $newId, 'invoice_no' => $no], 'Created', null);
+            // (2026-12-05) made from a quotation / proforma: remember it (SQL 24 columns), so the quotation shows as ordered
+            if ($newId && in_array($request->input('source_type'), ['quotation', 'proforma'], true) && Schema::hasColumn('goods_out_order', 'source_type')) {
+                $k = \App\Http\Controllers\SalesQuoteController::KINDS[$request->input('source_type')];
+                if (DB::table($k['table'])->where('id', (int) $request->input('source_id'))->where('store_id', Auth::user()->store_id)->exists()) {
+                    DB::table('goods_out_order')->where('id', $newId)->update(['source_type' => $request->input('source_type'), 'source_id' => (int) $request->input('source_id')]);
+                }
+            }
             \App\Http\Controllers\SalesOrderDeskController::bump();
             if ($request->input('after') === 'new') {
                 return redirect()->route('sales-order.create')->with('success', 'Sales order ' . $no . ' saved. Next order:');
@@ -144983,30 +144990,8 @@ GROUP BY item_id, invoice_number, unit, unit_name
     // ProformaInvoiceController (merged 2026-11-16) -- methods prefixed proforma_
     // ======================================================================
 
-public function proforma_index(Request $request)
-    {
-        $PosSales = ProformaInvoice::with('warehouse','customer')->Store()->orderBy('id','DESC')->get();
-        return view('proforma-invoice.index', compact('PosSales'));
-    }
-
-public function proforma_create()
-    {
-       
-      
-
-        $productType=ProductType::get();
-        $warehouse=Warehouse::Store()->where('location','Store')->get();
-        // $products = Product::where('store_id',Auth::user()->store_id)->orderBy('name','ASC')->get();
-        $units=Unit::Store()->get();
-      
-        $customer = Customer::where('store_id',Auth::user()->store_id)->orderBy('name','ASC')->get();
-             $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
-        return view('proforma-invoice.create', compact('warehouse', 'units','customer','productType','currencyDecimals'));
-    }
-
+// (2026-12-05) proforma_index() removed: Quotations & proformas desk / builder (SalesQuoteController).
+// (2026-12-05) proforma_create() removed: Quotations & proformas desk / builder (SalesQuoteController).
 public function proforma_view($id)
     {
         $posSalesDetail = ProformaInvoiceDetail::with('units')->where('goods_out_id',$id)->get();
@@ -145106,6 +145091,11 @@ public function proforma_store(Request $request)
             ]);
 
             // (2026-11-18) number already claimed by nextInvoiceNumber() above
+            // (2026-12-05) made from a quotation (SQL 24 column): remember it
+            if ($request->filled('quotation_id') && Schema::hasColumn('proforma_invoice', 'quotation_id')
+                && DB::table('sales_quotation')->where('id', (int) $request->quotation_id)->where('store_id', Auth::user()->store_id)->exists()) {
+                DB::table('proforma_invoice')->where('id', $PosSales->id)->update(['quotation_id' => (int) $request->quotation_id]);
+            }
 
             foreach ($request->stocks as $stock) {
                 $type = $stock['product_type'];
@@ -145157,21 +145147,7 @@ public function proforma_store(Request $request)
     }
 }
 
-public function proforma_edit($id)
-    {
-        $proformaInvoice = ProformaInvoice::with('detail')->findOrFail($id);
-        
-        $productType = ProductType::get();
-        $warehouse = Warehouse::Store()->where('location', 'Store')->get();
-        $units = Unit::Store()->get();
-        $customer = Customer::where('store_id', auth()->user()->store_id)->orderBy('name', 'ASC')->get();
-    $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
-        return view('proforma-invoice.edit', compact('proformaInvoice', 'productType', 'warehouse', 'units', 'customer','currencyDecimals'));
-    }
-
+// (2026-12-05) proforma_edit() removed: Quotations & proformas desk / builder (SalesQuoteController).
 public function proforma_update(Request $request, $id)
 {
     $request->validate([
@@ -145684,26 +145660,8 @@ public function storeInv_print_withoutlogo($id)
     // SalesQuotationController (merged 2026-11-16) -- methods prefixed salesQuote_
     // ======================================================================
 
-public function salesQuote_index(Request $request)
-    {
-        $PosSales = SalesQuotation::with('warehouse','customer')->Store()->orderBy('id','DESC')->get();
-        return view('sales-quotation.index', compact('PosSales'));
-    }
-
-public function salesQuote_create()
-    { 
-        $userId=Auth::user()->id;
-        $user=User::find($userId);
-
-
-        $productType=ProductType::get();
-        $warehouse=Warehouse::Store()->where('location','Store')->get();
-        $products = Product::where('store_id',Auth::user()->store_id)->orderBy('name','ASC')->get();
-        $customer = Customer::where('store_id',Auth::user()->store_id)->orderBy('name','ASC')->get();
-         $currency = Currancy::Store()->get();
-        return view('sales-quotation.create', compact('warehouse', 'products','customer','productType','currency'));
-    }
-
+// (2026-12-05) salesQuote_index() removed: Quotations & proformas desk / builder (SalesQuoteController).
+// (2026-12-05) salesQuote_create() removed: Quotations & proformas desk / builder (SalesQuoteController).
 public function salesQuote_view($id)
     {
         $posSalesDetail = SalesQuotationDetail::with('product','unitData')->where('goods_out_id',$id)->get();
@@ -145864,19 +145822,7 @@ public function salesQuote_store(Request $request)
     }
 }
 
-public function salesQuote_PosSales_cancel($id) 
-    {
-      try {
-        $PosSales = SalesQuotation::where('store_id', Auth::user()->store_id)->find($id);
-        $PosSales->status=0;
-        $PosSales->save();
-        return redirect('sales-quotation/list');
-      
-    } catch (\Exception $e) {
-        return $e->getMessage();
-    }
-    }
-
+// (2026-12-05) salesQuote_PosSales_cancel() removed: Quotations & proformas desk / builder (SalesQuoteController).
 public function salesQuote_print_logo($id)
 {
     try {
