@@ -7,12 +7,12 @@
      Skipped: multiple selects, disabled ones, select2 / selectpicker ones, touch screens (their own picker is used),
      and any <select data-no-search>. --}}
 <style>
-  .mzss { position: fixed; z-index: 3000; background: #fff; border: 1px solid #d6d9e6; border-radius: 10px;
+  .mzss { position: fixed; z-index: 3000; box-sizing: border-box; background: #fff; border: 1px solid #d6d9e6; border-radius: 10px;
           box-shadow: 0 14px 36px rgba(17,24,39,.18); display: flex; flex-direction: column; overflow: hidden;
           font: 13px/1.35 'Segoe UI', Arial, sans-serif; color: #1f2937; }
-  .mzss input { margin: 8px; padding: 7px 10px 7px 30px; border: 1px solid #d6d9e6; border-radius: 8px; outline: none; font: inherit;
+  div.mzss input { margin: 8px; padding: 7px 10px 7px 30px; border: 1px solid #d6d9e6; border-radius: 8px; outline: none; font: inherit;
                 background: #f8f9fc url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px 50%; }
-  .mzss input:focus { border-color: #6366f1; background-color: #fff; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
+  div.mzss input:focus { border-color: #6366f1; background-color: #fff; box-shadow: 0 0 0 3px rgba(99,102,241,.15); }
   .mzss ul { list-style: none; margin: 0; padding: 0 4px 6px; overflow-y: auto; }
   .mzss li { padding: 7px 10px; border-radius: 6px; cursor: pointer; white-space: normal; }
   .mzss li.on { background: #eef0ff; color: #3730a3; }
@@ -48,7 +48,7 @@
     var r = s.getBoundingClientRect();
     pop = document.createElement('div'); pop.className = 'mzss';
     pop.innerHTML = '<input type="text" placeholder="Search…" autocomplete="off"><ul></ul><div class="cnt"></div>';
-    (s.closest('.modal') || document.body).appendChild(pop);
+    (s.closest('dialog[open]') || s.closest('.modal') || document.body).appendChild(pop);   // inside a <dialog> popup, else it shows behind it
     var inp = pop.querySelector('input'), ul = pop.querySelector('ul'), cnt = pop.querySelector('.cnt');
     var w = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
     var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
@@ -104,7 +104,7 @@
       if (e.key === 'ArrowDown') { e.preventDefault(); setAct(Math.min(items.length - 1, act + 1)); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setAct(Math.max(0, act - 1)); }
       else if (e.key === 'Enter') { e.preventDefault(); if (items[act]) pick(items[act]); }
-      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === 'Tab') { close(); }
     });
     ul.addEventListener('mousedown', function (e) { e.preventDefault(); });
