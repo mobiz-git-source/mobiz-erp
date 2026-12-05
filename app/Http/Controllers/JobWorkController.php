@@ -400,7 +400,7 @@ class JobWorkController extends Controller
         $a = JobActivity::where('job_id', $job->id)->findOrFail($v['activity_id']);
         foreach ($request->file('files') as $f) {
             $path = $f->store('job_documents', 'public');
-            try { if (class_exists(\App\Services\DmsFileCompressor::class)) \App\Services\DmsFileCompressor::compressInPlace(storage_path('app/public/' . $path)); } catch (\Throwable $e) {}
+            try { if (class_exists(\App\Services\DmsFileCompressor::class)) \App\Services\DmsFileCompressor::compressInPlaceLater(storage_path('app/public/' . $path)); } catch (\Throwable $e) {}
             JobActivityDocument::create(['store_id' => $this->sid(), 'user_id' => (int) Auth::id(), 'job_activity_id' => $a->id, 'document_type' => $f->getClientOriginalExtension(),
                 'document_name' => trim((string) ($v['name'] ?? '')) ?: pathinfo($f->getClientOriginalName(), PATHINFO_FILENAME), 'uploaded_by' => (int) Auth::id(),
                 'uploaded_at' => now(), 'file_path' => $path]);

@@ -45,7 +45,7 @@ class TrademarkCareController extends Controller
             $ext = strtolower($f->getClientOriginalExtension() ?: 'pdf');
             $name = $t->id . '-' . Str::lower(Str::random(8)) . '-' . Str::limit(Str::slug(pathinfo($orig, PATHINFO_FILENAME)) ?: 'file', 60, '') . '.' . $ext;
             $f->move($dir, $name);
-            \App\Services\DmsFileCompressor::compressInPlace($dir . '/' . $name);
+            \App\Services\DmsFileCompressor::compressInPlaceLater($dir . '/' . $name);
             TrademarkDocument::create([
                 'store_id' => $t->store_id, 'trademark_id' => $t->id, 'doc_type' => $request->doc_type,
                 'title' => $request->title ?: null, 'file_name' => $name, 'original_name' => mb_substr($orig, 0, 255),

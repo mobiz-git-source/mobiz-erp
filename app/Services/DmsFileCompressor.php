@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Log;
  * (2026-12-05) Shrinks a document file (used on upload and by dms:compress-existing).
  *  - jpg / jpeg / png / webp over 300 KB: at most 2000 px, JPEG quality 80 (a PNG with transparency stays PNG).
  *  - pdf over 1 MB: Ghostscript /ebook (images at 150 dpi), when gs is installed.
+ * (2026-12-05) Uploads no longer wait for it: later() / compressInPlaceLater() run the work after the response has been
+ * sent (PHP-FPM finishes the request first), because Ghostscript on a big PDF took 20-35 s inside the save.
  * compress() returns ['path' => temp file, 'ext' => extension, 'size' => bytes] only when the result is smaller
  * (PDF: at least 10% smaller); null otherwise or on any error. The caller moves or deletes the temp file.
  */
@@ -71,6 +73,43 @@ class DmsFileCompressor
         @chmod($path, 0644);
         clearstatcache(true, $path);
         return max(0, $before - (int) filesize($path));
+    }
+
+    /** run $fn after the response has gone to the browser (or at the end of a console command) */
+    public static function later(callable $fn): void
+    {
+        app()->terminating(function () use ($fn) {
+            @ignore_user_abort(true); @set_time_limit(300);
+            try { $fn(); } catch (\Throwable $e) { Log::warning('DMS compress (later) failed: ' . $e->getMessage()); }
+        });
+    }
+
+    public static function compressInPlaceLater(string $path): void
+    {
+        self::later(fn () => self::compressInPlace($path));
+    }
+
+    /**
+     * A document file saved as is: compress it after the response. When the type changes (a photo saved as PNG
+     * becomes JPEG) the new file is written first, then the rows pointing at the old name are updated, then the old
+     * file is removed, so a link is never broken.
+     */
+    public static function compressStoredLater(string $dir, string $name, string $table = 'dms_document_details', string $column = 'file_path'): void
+    {
+        self::later(function () use ($dir, $name, $table, $column) {
+            $path = $dir . '/' . $name;
+            if (!is_file($path)) return;
+            $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            $c = self::compress($path, $ext);
+            if (!$c) return;
+            $newName = $c['ext'] === $ext ? $name : substr($name, 0, -strlen($ext)) . $c['ext'];
+            if (!@copy($c['path'], $dir . '/' . $newName)) { @unlink($c['path']); return; }
+            @unlink($c['path']); @chmod($dir . '/' . $newName, 0644);
+            if ($newName !== $name) {
+                \Illuminate\Support\Facades\DB::table($table)->where($column, $name)->update([$column => $newName]);
+                @unlink($path);
+            }
+        });
     }
 
     private static function hasAlpha($img): bool
