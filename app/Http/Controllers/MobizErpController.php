@@ -150830,6 +150830,107 @@ private function job_processActivityDocuments($request, $activityId, $quotationA
     }
 }
 
+/**
+ * (2026-12-05) Jobs & Trademarks dashboard (/jobs-dashboard). Progress comes from the job tasks
+ * (job_activity_tasks.status = Completed); a job is open while it has a task not completed.
+ */
+public function jobsDash_index(Request $request)
+{
+    $sid = (int) Auth::user()->store_id;
+    $today = now()->toDateString();
+    $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    $cur = (string) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('currency') ?? '');
+
+    // quotations by status
+    $qs = DB::table('quotations')->where('store_id', $sid)->whereNull('deleted_at')
+        ->groupBy('status')->selectRaw('status, COUNT(*) n, COALESCE(SUM(total_cost),0) v')->get()->keyBy('status');
+    $qn = fn ($st) => (int) ($qs[$st]->n ?? 0);
+    $qv = fn ($st) => (float) ($qs[$st]->v ?? 0);
+    $quot = [
+        'draft' => $qn('Draft'), 'awaiting' => $qn('Awaiting Approval - internal'), 'revision' => $qn('Revision Required'),
+        'approved' => $qn('Approved - internal'), 'rejected' => $qn('Rejected'),
+        'approved_value' => $qv('Approved - internal'), 'total' => (int) $qs->sum('n'),
+    ];
+    $ready = DB::table('quotations as q')->where('q.store_id', $sid)->whereNull('q.deleted_at')->where('q.status', 'Approved - internal')
+        ->whereNotExists(fn ($x) => $x->select(DB::raw(1))->from('jobs as j')->whereColumn('j.quotation_id', 'q.id')->whereNull('j.deleted_at'))
+        ->selectRaw('COUNT(*) n, COALESCE(SUM(q.total_cost),0) v')->first();
+    $quot['ready'] = (int) $ready->n; $quot['ready_value'] = (float) $ready->v;
+    $quot['with_job'] = max(0, $quot['approved'] - $quot['ready']);
+    $quot['pending_acts'] = (int) DB::table('quotation_activities as qa')->join('quotation_details as qd', 'qd.id', '=', 'qa.quotation_detail_id')
+        ->where('qa.store_id', $sid)->whereNull('qa.deleted_at')->whereNull('qd.deleted_at')->where('qa.status', 'pending')
+        ->distinct()->count('qd.quotation_id');
+
+    // jobs with task progress
+    $jobs = DB::table('jobs as j')
+        ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
+        ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
+        ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
+        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
+        ->leftJoin('country as co', 'co.id', '=', 'j.country_id')
+        ->leftJoin('class_masters as cl', 'cl.id', '=', 'j.class_id')
+        ->where('j.store_id', $sid)->whereNull('j.deleted_at')
+        ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.expected_date', 'c.name', 'jm.name', 'tm.trademark', 'co.name', 'cl.name')
+        ->select('j.id', 'j.job_number', 'j.created_at', 'j.expected_date', 'c.name as customer', 'jm.name as job_type', 'tm.trademark', 'co.name as country', 'cl.name as class')
+        ->selectRaw("COUNT(t.id) AS tasks, SUM(t.status = 'Completed') AS done, SUM(t.status <> 'Completed' AND t.expected_end_date < ?) AS overdue,
+                     MIN(CASE WHEN t.status <> 'Completed' THEN t.expected_end_date END) AS next_due", [$today])
+        ->orderByDesc('j.id')->get();
+    $open = $jobs->filter(fn ($j) => (int) $j->tasks === 0 || (int) $j->done < (int) $j->tasks)->values();
+    $doneJobs = $jobs->count() - $open->count();
+
+    // the next task of each open job (lowest sequence not completed)
+    $nextTask = DB::table('job_activity_tasks as t')->join('job_activities as a', 'a.id', '=', 't.job_activity_id')
+        ->leftJoin('users as u', 'u.id', '=', 't.assigned_to')
+        ->where('t.store_id', $sid)->whereNull('t.deleted_at')->whereNull('a.deleted_at')->where('t.status', '<>', 'Completed')
+        ->whereIn('a.job_id', $open->pluck('id')->all() ?: [0])
+        ->orderBy('a.job_id')->orderBy('t.sequence')->orderBy('t.id')
+        ->get(['a.job_id', 't.task_name', 't.status', 't.expected_end_date', 'u.name as assignee'])
+        ->groupBy('job_id')->map->first();
+
+    // team workload
+    $team = DB::table('job_activity_tasks as t')->join('users as u', 'u.id', '=', 't.assigned_to')
+        ->where('t.store_id', $sid)->whereNull('t.deleted_at')
+        ->groupBy('u.id', 'u.name')
+        ->select('u.id', 'u.name')
+        ->selectRaw("SUM(t.status <> 'Completed') AS open_n, SUM(t.status <> 'Completed' AND t.expected_end_date < ?) AS late_n,
+                     SUM(t.status = 'Completed' AND COALESCE(t.end_date, t.updated_at) >= ?) AS done_30", [$today, now()->subDays(30)->toDateString()])
+        ->orderByDesc('open_n')->limit(8)->get();
+    $taskTot = DB::table('job_activity_tasks')->where('store_id', $sid)->whereNull('deleted_at')
+        ->selectRaw("COUNT(*) n, SUM(status = 'Completed') done, SUM(status <> 'Completed' AND expected_end_date < ?) late, SUM(status <> 'Completed' AND assigned_to IS NULL) unassigned", [$today])->first();
+
+    // trademarks
+    $tmStatus = DB::table('trademarks')->where('store_id', $sid)->whereNull('deleted_at')->groupBy('status')->selectRaw('status, COUNT(*) n')->pluck('n', 'status');
+    $tmTotal = (int) $tmStatus->sum();
+    $tmNoRenewal = (int) DB::table('trademarks')->where('store_id', $sid)->whereNull('deleted_at')->whereNull('renewal_date')->count();
+    $renewals = DB::table('trademarks as tm')->leftJoin('customers as c', 'c.id', '=', 'tm.customer_id')
+        ->leftJoin('country as co', 'co.id', '=', 'tm.country_id')->leftJoin('class_masters as cl', 'cl.id', '=', 'tm.class_id')
+        ->where('tm.store_id', $sid)->whereNull('tm.deleted_at')->whereNotNull('tm.renewal_date')
+        ->whereBetween('tm.renewal_date', [now()->subDays(60)->toDateString(), now()->addDays(180)->toDateString()])
+        ->orderBy('tm.renewal_date')->limit(8)
+        ->get(['tm.id', 'tm.trademark', 'tm.renewal_date', 'c.name as customer', 'co.name as country', 'cl.name as class']);
+    $renew90 = (int) DB::table('trademarks')->where('store_id', $sid)->whereNull('deleted_at')->whereBetween('renewal_date', [$today, now()->addDays(90)->toDateString()])->count();
+    $renewPast = (int) DB::table('trademarks')->where('store_id', $sid)->whereNull('deleted_at')->where('renewal_date', '<', $today)->count();
+
+    // billing
+    $bill = DB::table('job_activities')->where('store_id', $sid)->whereNull('deleted_at')
+        ->selectRaw('COALESCE(SUM(total_amount),0) v, COALESCE(SUM(invoice_amount),0) inv, COALESCE(SUM(paid_amount),0) paid')->first();
+    $drafts = DB::table('goods_out')->where('store_id', $sid)->where('approval_status', 'draft')->whereNull('deleted_at')
+        ->selectRaw('COUNT(*) n, COALESCE(SUM(grand_total),0) v')->first();
+
+    // job types
+    $types = $jobs->groupBy(fn ($j) => $j->job_type ?: 'Other')->map->count()->sortDesc()->take(6);
+
+    // recent completed tasks
+    $recent = DB::table('job_activity_tasks as t')->join('job_activities as a', 'a.id', '=', 't.job_activity_id')
+        ->join('jobs as j', 'j.id', '=', 'a.job_id')->leftJoin('users as u', 'u.id', '=', 't.assigned_to')
+        ->where('t.store_id', $sid)->whereNull('t.deleted_at')->where('t.status', 'Completed')
+        ->orderByDesc(DB::raw('COALESCE(t.end_date, t.updated_at)'))->limit(8)
+        ->get(['t.task_name', 'u.name as who', 'j.id as job_id', 'j.job_number', DB::raw('COALESCE(t.end_date, t.updated_at) AS at')]);
+
+    return view('jobs.dashboard', compact('quot', 'open', 'doneJobs', 'nextTask', 'team', 'taskTot', 'tmStatus', 'tmTotal', 'tmNoRenewal',
+        'renewals', 'renew90', 'renewPast', 'bill', 'drafts', 'types', 'recent', 'dec', 'cur'));
+}
+
 public function job_index()
 {
     $user = Auth::user();

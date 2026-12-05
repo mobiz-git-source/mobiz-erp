@@ -2072,6 +2072,7 @@ Route::get('quotations/datatable', [MobizErpController::class, 'quotation_datata
 Route::get('/jobs/create-from-quotation/{quotation}', [MobizErpController::class, 'job_createFromQuotation'])->name('jobs.create.from.quotation');
 Route::post('/jobs/store-from-quotation', [MobizErpController::class, 'job_storeFromQuotation'])->name('jobs.store.from.quotation');
 
+Route::get('/jobs-dashboard', [MobizErpController::class, 'jobsDash_index'])->name('jobs.dashboard');   // (2026-12-05)
 Route::get('/jobs', [MobizErpController::class, 'job_index'])->name('jobs.index');
 Route::get('/jobs/{id}', [MobizErpController::class, 'job_show'])->name('jobs.show');
 // (2026-11-16) was Route::resource('notification-rule', NotificationRuleController::class) - explicit routes, only actions that exist
