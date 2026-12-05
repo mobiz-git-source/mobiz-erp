@@ -42,6 +42,13 @@ class MainApiController extends Controller
       use File;
     public function manager_dashboard(Request $request)
     {
+        // (2026-12-06) only for users given the "Management dashboard" program on App access (users with no list yet: as before)
+        try {
+            $u = auth('api')->user();
+            if ($u && \App\Services\AppAccess::has($u, \App\Services\AppAccess::MANAGEMENT_DASHBOARD) === false) {
+                return response()->json(['success' => false, 'messages' => ['You do not have the management dashboard. Ask your admin (App access).']], 403);
+            }
+        } catch (\Throwable $e) { /* access check is extra: carry on as before */ }
         try {
             $store_id = $request->store_id;
             $month_start_date = Carbon::now()->startOfMonth()->toDateString();

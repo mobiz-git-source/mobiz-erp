@@ -52,7 +52,7 @@ class AppAccessController extends Controller
                 'show_on' => in_array($screen, AppAccess::SCREENS, true) ? $screen : $company[(int) $iconId]->screen,
                 'updated_by' => Auth::id(), 'created_at' => now(), 'updated_at' => now()];
         }
-        if (!$rows) return back()->with('error', 'Tick at least one icon, or use "Back to role default".');
+        if (!$rows) return back()->with('error', 'Tick at least one program, or use "Clear list".');
         DB::transaction(function () use ($u, $rows) {
             DB::table('app_user_icons')->where('user_id', $u->id)->delete();
             DB::table('app_user_icons')->insert($rows);
@@ -64,7 +64,7 @@ class AppAccessController extends Controller
     {
         $u = $this->appUsers()->firstWhere('id', (int) $userId) ?? abort(404);
         DB::table('app_user_icons')->where('user_id', $u->id)->delete();
-        return redirect()->route('app-access', ['user' => $u->id])->with('success', $u->name . ' is back to the icons of the role ' . ($u->role ?: '') . '.');
+        return redirect()->route('app-access', ['user' => $u->id])->with('success', $u->name . ': list removed (the old app role applies again).');
     }
 
     public function copy(Request $request, $userId)

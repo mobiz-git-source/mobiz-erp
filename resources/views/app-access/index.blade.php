@@ -39,7 +39,7 @@
   <div class="content-wrapper">
     <div class="mz">
       <div class="mz-hero">
-        <div><h1>App access</h1><p>Which icons each user sees in the mobile app: their role's icons, or their own list (add or take away icons)</p></div>
+        <div><h1>App access</h1><p>Which programs each user has in the mobile app: tick the icons, screen by screen. Access follows the ticks, not the role.</p></div>
         <div class="mz-right"><a class="mz-hb" href="{{ route('user.index') }}"><i class="mdi mdi-account-multiple-outline"></i> Users</a></div>
       </div>
       @if ($m = session('success'))<div class="mz-alert ok">{{ $m }}</div>@endif
@@ -54,8 +54,8 @@
           <div class="aa-users" id="aaUsers">
             @forelse($users as $u)
               <a href="{{ route('app-access', ['user' => $u->id]) }}" class="{{ $sel && $sel->id === $u->id ? 'on' : '' }}" data-q="{{ strtolower($u->name . ' ' . $u->email . ' ' . $u->role) }}">
-                <span><b>{{ $u->name }}</b><small>{{ $u->role ?: 'no app role' }}</small></span>
-                @if(isset($custom[$u->id]))<span class="aa-pill own">own · {{ $custom[$u->id] }}</span>@else<span class="aa-pill role">role</span>@endif
+                <span><b>{{ $u->name }}</b><small>{{ $u->email }}</small></span>
+                @if(isset($custom[$u->id]))<span class="aa-pill own">{{ $custom[$u->id] }} icons</span>@else<span class="aa-pill role">not set</span>@endif
               </a>
             @empty
               <div class="aa-empty">No app users. Set a user's type to App or Both on Users.</div>
@@ -65,8 +65,8 @@
 
         <div class="mz-card">
           @if(!$sel)
-            <div class="aa-empty">Pick a user on the left.<br><br>A user on <b>role</b> sees every icon of their app role's screens (as before).
-              Tick icons for a user to give them their own list: add an icon from another screen, or take one away.</div>
+            <div class="aa-empty">Pick a user on the left and tick the programs they may use.<br><br>
+              <b>not set</b>: the user has no list yet and the app still shows what their old app role showed.</div>
           @elseif(!count($company))
             <div class="aa-empty">No app icons are switched on for this company yet.</div>
           @else
@@ -76,8 +76,8 @@
               <div class="aa-head">
                 <div>
                   <h3>{{ $sel->name }}</h3>
-                  <p>App role <b>{{ $sel->role ?: '—' }}</b>, screens {{ implode(', ', $screensOf) }} ·
-                    {!! $access['custom'] ? '<b style="color:#5b21b6">own list</b>' : 'role default (what the role shows today)' !!}</p>
+                  <p>{!! $access['custom'] ? 'Screens with programs: <b>' . e(implode(', ', $screensOf) ?: 'none') . '</b>'
+                    : '<b>Not set yet</b>: ticked below is what the old app role (' . e($sel->role ?: 'none') . ') shows. Save to make it this user\'s list.' !!}</p>
                 </div>
                 <div class="aa-tools">
                   @if($others->count())
@@ -90,7 +90,7 @@
                   @php $list = collect($company)->filter(fn ($i) => $i->screen === $scr); @endphp
                   @continue(!$list->count())
                   <div class="aa-scr">
-                    <h4><span>{{ $scr }} screen @if(in_array($scr, $screensOf, true))<small class="aa-role">· this role's screen</small>@endif</span>
+                    <h4><span>{{ $scr }}{{ $scr === 'Management' ? ' (dashboard, approvals)' : '' }} screen</span>
                       <button type="button" data-all="{{ $scr }}">tick all</button></h4>
                     @foreach($list as $i)
                       @php $isOn = isset($on[$i->id]); $showOn = $on[$i->id] ?? (in_array($scr, $screensOf, true) ? $scr : ($screensOf[0] ?? $scr)); @endphp
@@ -106,14 +106,14 @@
                 @endforeach
               </div>
               <div class="aa-foot">
-                <span class="aa-sum"><b id="aaN">{{ $nOn }}</b> icon(s) ticked. An added icon must show on a screen the user's app opens ({{ implode(', ', $screensOf) }}).</span>
+                <span class="aa-sum"><b id="aaN">{{ $nOn }}</b> program(s) ticked. Until the app update, an icon shows only on a screen the user's old app role opens.</span>
                 <span style="display:flex;gap:6px">
-                  @if($access['custom'])<button type="submit" class="mz-btn" form="aaReset">Back to role default</button>@endif
+                  @if($access['custom'])<button type="submit" class="mz-btn" form="aaReset" title="Remove this user's list (the old app role applies again)">Clear list</button>@endif
                   <button type="submit" class="mz-btn pri"><i class="mdi mdi-content-save-outline"></i> Save for {{ $sel->name }}</button>
                 </span>
               </div>
             </form>
-            <form method="post" action="{{ route('app-access.reset', $sel->id) }}" id="aaReset" onsubmit="return confirm('Give {{ addslashes($sel->name) }} the icons of the role again?')">@csrf</form>
+            <form method="post" action="{{ route('app-access.reset', $sel->id) }}" id="aaReset" onsubmit="return confirm('Remove the list of {{ addslashes($sel->name) }}? The old app role applies again.')">@csrf</form>
             <form method="post" action="{{ route('app-access.copy', $sel->id) }}" id="aaCopy">@csrf<input type="hidden" name="from" id="aaCopyId"></form>
           @endif
         </div>
