@@ -7730,16 +7730,6 @@
 "buttons": []
 },
 {
-"url": "/user/{id}/menu",
-"title": "Menu Access for User",
-"about": "",
-"fields": [],
-"columns": [],
-"buttons": [
-"Save Menu Preferences"
-]
-},
-{
 "url": "/journal-operation-report",
 "title": "Journal Report",
 "about": "",
@@ -13189,24 +13179,21 @@
 {
 "url": "/user-access-list",
 "title": "User Access",
-"about": "",
+"about": "Web menus, home page and app programs per user; or the users of one menu",
 "fields": [
-"Select User",
-"Select Program"
+"Find a user",
+"Find a menu"
 ],
-"columns": [
-"Select All",
-"User Name",
-"Email",
-"Access Status"
-],
+"columns": [],
 "buttons": [
-"User View",
-"Program View",
-"Save User Access",
-"Select All",
-"Deselect All",
-"Save Program Access"
+"By user",
+"By menu",
+"Web menus",
+"App programs",
+"Save web menus",
+"Save app programs",
+"Copy from",
+"Clear list"
 ]
 },
 {
