@@ -558,6 +558,11 @@ Keywords: work on tasks, start task, complete task, end task, assign task, hand 
 8. **Add stage** (top) adds a service to the job with its amount, VAT and cost; **Add a task to this stage** adds a task of your own, with a person and due date if you like.
 9. **Purchase** and **Invoice** at the top open the job's purchase and invoice screens. Each stage shows its value and whether it is invoiced and paid.
 
+## Invoice a job, buy for a job
+Keywords: job invoice, invoice job, part invoice, invoice stages, job purchase, government fee purchase, supplier bill for job
+1. **Invoice** (on the job, accounts and admins): one page. The stages still to invoice are ticked with the amount left; untick what is not invoiced now or change an amount for a part invoice. Set the date, invoice type, VAT, bank, currency (and rate), discount and round-off; the totals update as you type. **Create draft invoice** sends it to **Invoices to approve**; the accounts entries are made when it is approved.
+2. **Purchase** (on the job): the stages without a purchase yet; stages with a cost are ticked. Choose the supplier, date and bill number, check the quantity, rate, currency and VAT of each line, then **Create purchase**. It is linked to the job's stages.
+
 ## Jobs board
 Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs
 1. [Jobs board](/jobs-board) (also **Board** on Jobs and the dashboard) shows every open job as a card: **To start**, **In progress**, **Ready to invoice** (all tasks done, not fully invoiced) and **Done** (finished in the last 60 days).
