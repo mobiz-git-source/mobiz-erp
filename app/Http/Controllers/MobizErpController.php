@@ -150931,38 +150931,87 @@ public function jobsDash_index(Request $request)
         'renewals', 'renew90', 'renewPast', 'bill', 'drafts', 'types', 'recent', 'dec', 'cur'));
 }
 
+/**
+ * (2026-12-05) Jobs list: every job with its progress (completed tasks / tasks), next task and who has it, overdue,
+ * billing (invoiced / value), filters in the page. One grouped query for the progress, one for the next tasks.
+ */
 public function job_index()
 {
-    $user = Auth::user();
-    $storeId = $user->store_id;
-
-    $jobs = Job::with([
-            'customer', 
-            'country', 
-            'class',
-            'activities.tasks.jobMasterActivityTask','jobDetails.trademark',
-        ])
-        ->where('store_id', $storeId) // ✅ Only store filter
-        ->latest()
-         ->get();
-
-    return view('jobs.index', compact('jobs'));
+    $sid = (int) Auth::user()->store_id;
+    $today = now()->toDateString();
+    $jobs = DB::table('jobs as j')
+        ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
+        ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
+        ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
+        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
+        ->leftJoin('country as co', 'co.id', '=', 'j.country_id')
+        ->leftJoin('class_masters as cl', 'cl.id', '=', 'j.class_id')
+        ->leftJoin('quotations as q', 'q.id', '=', 'j.quotation_id')
+        ->where('j.store_id', $sid)->whereNull('j.deleted_at')
+        ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.trademark_id', 'c.name', 'jm.name', 'tm.trademark', 'tm.logo', 'co.name', 'cl.name', 'q.quotation_no', 'q.id')
+        ->select('j.id', 'j.job_number', 'j.created_at', 'j.trademark_id', 'c.name as customer', 'jm.name as job_type', 'tm.trademark', 'tm.logo', 'co.name as country', 'cl.name as class',
+                 'q.quotation_no', 'q.id as quotation_id')
+        ->selectRaw("COUNT(t.id) tasks, SUM(t.status = 'Completed') done, SUM(t.status <> 'Completed' AND t.expected_end_date < ?) overdue,
+                     MAX(t.expected_end_date) due_end", [$today])
+        ->orderByDesc('j.id')->get();
+    $money = DB::table('job_activities')->where('store_id', $sid)->whereNull('deleted_at')->whereIn('job_id', $jobs->pluck('id')->all() ?: [0])
+        ->groupBy('job_id')->selectRaw('job_id, SUM(total_amount) v, SUM(invoice_amount) inv, SUM(paid_amount) paid')->get()->keyBy('job_id');
+    $next = DB::table('job_activity_tasks as t')->join('job_activities as a', 'a.id', '=', 't.job_activity_id')->leftJoin('users as u', 'u.id', '=', 't.assigned_to')
+        ->where('t.store_id', $sid)->whereNull('t.deleted_at')->whereNull('a.deleted_at')->where('t.status', '<>', 'Completed')
+        ->orderBy('a.job_id')->orderBy('t.sequence')->orderBy('t.id')
+        ->get(['a.job_id', 't.task_name', 't.expected_end_date', 'u.name as assignee'])->groupBy('job_id')->map->first();
+    $isAccounts = (bool) (Auth::user()->role->is_accounts ?? false);
+    $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    return view('jobs.index', compact('jobs', 'money', 'next', 'isAccounts', 'dec'));
 }
 
+/**
+ * (2026-12-05) Job page: header facts, progress, every activity with its tasks (status, who, due / done), fees and
+ * invoicing, documents and log; activity feed. The work itself is done on the job workspace (jobs.edit-details).
+ */
 public function job_show($id)
 {
+    $sid = (int) Auth::user()->store_id;
     $job = Job::with([
-        'customer',
-        'country',
-        'class',
-        'activities.department',
-        'activities.assignedUser',
-        'activities.documents',
-        'activities.logs',
-         'activities.product'
-    ])->findOrFail($id);
+        'customer', 'country', 'class', 'jobMaster', 'quotation', 'trademark', 'assignedUser',
+        'activities' => fn ($q) => $q->orderBy('id'),
+        'activities.tasks' => fn ($q) => $q->orderBy('sequence')->orderBy('id'),
+        'activities.tasks.assignedUser', 'activities.assignedUser', 'activities.department',
+        'activities.documents.user', 'activities.logs.user',
+    ])->where('store_id', $sid)->findOrFail($id);   // (2026-12-05) was not limited to the user's company
 
-    return view('jobs.show', compact('job'));
+    $tasks = $job->activities->flatMap->tasks;
+    $today = now()->startOfDay();
+    $stats = [
+        'tasks' => $tasks->count(),
+        'done' => $tasks->where('status', 'Completed')->count(),
+        'late' => $tasks->filter(fn ($t) => $t->status !== 'Completed' && $t->expected_end_date && \Carbon\Carbon::parse($t->expected_end_date)->lt($today))->count(),
+        'start' => $tasks->pluck('start_date')->filter()->min(),
+        'due' => $tasks->pluck('expected_end_date')->filter()->max(),
+        'value' => (float) $job->activities->sum('total_amount'),
+        'invoiced' => (float) $job->activities->sum('invoice_amount'),
+        'paid' => (float) $job->activities->sum('paid_amount'),
+    ];
+    $feed = collect();
+    foreach ($job->activities as $a) {
+        foreach ($a->tasks->where('status', 'Completed') as $t) {
+            $at = $t->end_date ?: $t->updated_at;
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-check', 'tone' => 'ok', 'text' => $t->task_name, 'sub' => ($t->assignedUser->name ?? 'Someone') . ' completed it · ' . $a->name]);
+        }
+        foreach ($a->logs as $l) {
+            $at = $l->logged_at ?: $l->created_at;
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-message-text-outline', 'tone' => 'info', 'text' => trim(($l->status ? $l->status . ': ' : '') . ($l->remarks ?? '')) ?: 'Update', 'sub' => ($l->user->name ?? '') . ' · ' . $a->name]);
+        }
+        foreach ($a->documents as $d) {
+            $at = $d->uploaded_at ?: $d->created_at;
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-paperclip', 'tone' => 'doc', 'text' => $d->document_name ?: 'Document', 'sub' => ($d->user->name ?? '') . ' attached it · ' . $a->name]);
+        }
+    }
+    $feed = $feed->sortByDesc('at')->take(25)->values();
+    $isAccounts = (bool) (Auth::user()->role->is_accounts ?? false);
+    $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    return view('jobs.show', compact('job', 'stats', 'feed', 'isAccounts', 'dec'));
 }
 
 public function job_edit($id)
