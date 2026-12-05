@@ -88,7 +88,10 @@
               <div class="form-group row">
                 <label class="col-sm-2 col-form-label required">Upload Files</label>
                 <div class="col-sm-9">
-                  <input type="file" name="files[]" class="form-control" multiple required>
+                  <input type="file" name="files[]" id="dmsFiles" class="form-control" multiple required>
+                  {{-- (2026-12-05) say it before uploading, instead of the server's "413 Content Too Large" page --}}
+                  <small class="text-muted d-block mt-1">Up to 20 MB per file, 60 MB in total.</small>
+                  <small class="d-block mt-1" id="dmsFilesErr" style="color:#dc2626;display:none"></small>
                 </div>
               </div>
             </div>
@@ -98,6 +101,22 @@
             </div>
 
           </form>
+          <script>
+            (function () {
+              var inp = document.getElementById('dmsFiles'), err = document.getElementById('dmsFilesErr'), form = inp.form;
+              var MB = 1024 * 1024, PER = 20 * MB, TOTAL = 60 * MB;
+              function check() {
+                var big = [], tot = 0;
+                Array.prototype.forEach.call(inp.files || [], function (f) { tot += f.size; if (f.size > PER) big.push(f.name + ' (' + (f.size / MB).toFixed(1) + ' MB)'); });
+                var msg = big.length ? 'Too large (max 20 MB each): ' + big.join(', ')
+                        : (tot > TOTAL ? 'Files total ' + (tot / MB).toFixed(1) + ' MB: upload at most 60 MB at a time.' : '');
+                err.textContent = msg; err.style.display = msg ? 'block' : 'none';
+                return !msg;
+              }
+              inp.addEventListener('change', check);
+              form.addEventListener('submit', function (e) { if (!check()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+            })();
+          </script>
         </div>
       </div>
     </div>
