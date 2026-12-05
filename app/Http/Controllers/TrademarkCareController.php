@@ -205,7 +205,18 @@ class TrademarkCareController extends Controller
             ->groupBy('a.job_id', 'a.id', 'a.name', 'p.name')->select('a.job_id', 'a.id', DB::raw('COALESCE(p.name, a.name) AS name'))
             ->selectRaw("COUNT(t.id) n, SUM(t.status = 'Completed') d")->orderBy('a.id')->get()->groupBy('job_id')
             ->map(fn ($acts) => optional($acts->first(fn ($a) => (int) $a->n === 0 || (int) $a->d < (int) $a->n))->name);
-        return view('client.status', compact('store', 'customer', 'marks', 'jobs', 'stage', 'token'));
+        // (2026-12-05) proposals to answer (approved, not yet answered) and the last answered ones
+        $proposals = \App\Models\Quotation::with(['details.trademark:id,trademark', 'details.job:id,name'])
+            ->where('store_id', $l->store_id)->where('customer_id', $l->customer_id)->where('status', 'Approved - internal')
+            ->whereNull('deleted_at')->orderByDesc('id')->limit(12)->get()
+            ->map(function ($q) {
+                $q->grand = (float) DB::table('quotation_activities as a')->join('quotation_details as d', 'd.id', '=', 'a.quotation_detail_id')
+                    ->where('d.quotation_id', $q->id)->whereNull('a.deleted_at')->whereNull('d.deleted_at')->sum('a.total_amount');
+                $q->answer = \App\Models\QuotationResponse::where('quotation_id', $q->id)->orderByDesc('id')->first();
+                return $q;
+            });
+        $currency = (string) (\App\Models\Currancy::where('store_id', $l->store_id)->where('is_default', 1)->whereNull('deleted_at')->value('code') ?? '');
+        return view('client.status', compact('store', 'customer', 'marks', 'jobs', 'stage', 'token', 'proposals', 'currency'));
     }
 
     public function clientDoc($token, $docId)

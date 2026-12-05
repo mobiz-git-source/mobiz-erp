@@ -62,7 +62,7 @@ class QuotationBuilderController extends Controller
     public function edit($id)
     {
         $q = Quotation::with(['details' => fn ($x) => $x->orderBy('id'), 'details.activities' => fn ($x) => $x->orderBy('id'),
-                'details.activities.activity.product.taxx', 'details.activities.activity.group', 'customer:id,name', 'approver:id,name', 'user:id,name'])
+                'details.activities.activity.product.taxx', 'details.activities.activity.group', 'customer:id,name', 'approver:id,name', 'user:id,name', 'contactPerson'])
             ->where('store_id', $this->sid())->findOrFail($id);
         $d = $this->base(false);
         $jobsByDetail = DB::table('jobs')->where('quotation_id', $q->id)->whereNull('deleted_at')->pluck('id', 'quotation_detail_id');
@@ -85,6 +85,15 @@ class QuotationBuilderController extends Controller
         $u = Auth::user();
         $d['canDecide'] = $q->status === 'Awaiting Approval - internal' && (((int) ($u->role->is_admin ?? 0) === 1) || (int) $q->approver_id === (int) $u->id);
         $d['hasJob'] = $hasJob;
+        // (2026-12-05) emailed proposals with their opens, and the client's online answers
+        try {
+            $d['sends'] = \App\Models\QuotationSend::with('user:id,name')->where('quotation_id', $q->id)->orderByDesc('id')->limit(10)->get();
+            $d['answers'] = \App\Models\QuotationResponse::where('quotation_id', $q->id)->orderByDesc('id')->limit(5)->get();
+        } catch (\Throwable $e) { $d['sends'] = collect(); $d['answers'] = collect(); }   // tables not created yet
+        $emails = collect([optional($q->contactPerson)->email ?? null, DB::table('customers')->where('id', $q->customer_id)->value('email')])->filter(fn ($e) => filter_var($e, FILTER_VALIDATE_EMAIL))->unique()->values();
+        $d['mailTo'] = $emails->implode(', ');
+        $st = \App\Models\Store::find($this->sid()); $d['company'] = $st->invoice_company_name ?: ($st->name ?? '');
+        $d['mailReady'] = \App\Models\StoreMailSetting::where('store_id', $this->sid())->exists();
         return view('quotations.builder', $d);
     }
 

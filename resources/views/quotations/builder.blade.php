@@ -148,6 +148,27 @@
                 @endif
               </div>
             </div>
+            @if(!$isNew && $status === 'Approved - internal')
+              @php $cs = $q->customer_status ?: 'Not Sent'; $csCls = ['Approved' => 'ok', 'Rejected' => 'bad', 'Sent' => 'run'][$cs] ?? ''; @endphp
+              <div class="qb-card"><h3><i class="mdi mdi-account-check-outline"></i> Client <span class="qb-pill {{ $csCls }}" style="margin-left:auto">{{ $cs === 'Approved' ? 'Accepted' : ($cs === 'Rejected' ? 'Declined' : $cs) }}</span></h3>
+                <div class="qb-sum" style="font-size:.8rem">
+                  @foreach($answers as $an)
+                    <div style="display:block"><b style="color:{{ $an->decision === 'accepted' ? '#12805c' : '#c2362f' }}">{{ ucfirst($an->decision) }} online</b> by {{ $an->name }} · {{ $an->created_at->format('d M, H:i') }}@if($an->note)<br><span style="color:#64748b">“{{ $an->note }}”</span>@endif</div>
+                  @endforeach
+                  @forelse($sends as $sd)
+                    <div style="display:block;border-top:1px dashed #eceef4"><i class="mdi mdi-email-outline"></i> {{ $sd->created_at->format('d M, H:i') }} to {{ \Illuminate\Support\Str::limit($sd->sent_to, 40) }}<br>
+                      <span style="color:{{ $sd->open_count ? '#12805c' : '#94a3b8' }}">{{ $sd->open_count ? 'Opened ' . $sd->open_count . '× · last ' . $sd->last_opened_at->diffForHumans() : 'Not opened yet' }}</span></div>
+                  @empty
+                    <div style="display:block;color:#64748b">Not emailed from here yet.</div>
+                  @endforelse
+                </div>
+                <div class="qb-acts">
+                  @if(!in_array($cs, ['Approved', 'Rejected'], true))<button type="button" class="mz-btn pri" id="qbMail" @disabled(!$mailReady) title="{{ $mailReady ? '' : 'Set up Store email settings first' }}"><i class="mdi mdi-email-fast-outline"></i> Email the proposal</button>@endif
+                  <a class="mz-btn" href="{{ route('quotations.print', $q->id) }}" target="_blank"><i class="mdi mdi-file-document-outline"></i> Proforma invoice</a>
+                  @if(!$mailReady)<div class="qb-hint" style="text-align:center">Emailing needs the company's email account: user menu › Store email settings.</div>@endif
+                </div>
+              </div>
+            @endif
           </div>
         </div>
       </form>
@@ -155,6 +176,21 @@
   </div>
 </div>
 
+@if(!$isNew && $status === 'Approved - internal')
+<dialog class="qb-dlg" id="qbMailDlg" style="width:min(560px, 94vw)">
+  <form method="POST" action="{{ route('quotations.email-proposal', $q->id) }}">@csrf
+    <div class="h">Email proposal {{ $q->quotation_no }}</div>
+    <div class="b">
+      <b style="font-size:.76rem">To</b><input class="qb-in" type="text" name="to" value="{{ $mailTo }}" required placeholder="client@example.com, another@example.com">
+      <b style="font-size:.76rem;display:block;margin-top:8px">Cc</b><input class="qb-in" type="text" name="cc" placeholder="Optional">
+      <b style="font-size:.76rem;display:block;margin-top:8px">Subject</b><input class="qb-in" type="text" name="subject" required value="Proposal {{ $q->quotation_no }} from {{ $company ?? '' }}">
+      <b style="font-size:.76rem;display:block;margin-top:8px">Message</b><textarea name="message" rows="5" style="height:auto">Please find attached our proposal {{ $q->quotation_no }}@if($q->valid_until), valid until {{ \Carbon\Carbon::parse($q->valid_until)->format('d F Y') }}@endif. You can read it and accept it online with the button in this email.</textarea>
+      <div class="qb-hint">The proposal PDF is attached. The email has a button to the client's page where they accept or decline; you see here when it is opened and answered.</div>
+    </div>
+    <div class="f"><button type="button" class="mz-btn" data-x>Cancel</button><button type="submit" class="mz-btn pri"><i class="mdi mdi-send-outline"></i> Send</button></div>
+  </form>
+</dialog>
+@endif
 @if(!$isNew)
 <dialog class="qb-dlg" id="qbSendDlg"><div class="h">Send for approval</div>
   <div class="b">The changes are saved first.<br><br><b style="font-size:.76rem">Approver</b>
@@ -367,6 +403,8 @@
       document.getElementById('qbHidden').innerHTML = ''; HTMLFormElement.prototype.submit.call(form);
     }).catch(function () { sg.disabled = false; alert('The changes could not be saved. Save them first, then send.'); });
   });
+  var md = document.getElementById('qbMailDlg'), mb = document.getElementById('qbMail');
+  if (md && mb) mb.addEventListener('click', function () { md.showModal(); });
   // approver decision
   var dd = document.getElementById('qbDecDlg');
   document.querySelectorAll('.qb-dec').forEach(function (b) { b.addEventListener('click', function () {

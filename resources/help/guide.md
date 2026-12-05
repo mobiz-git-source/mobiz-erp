@@ -529,6 +529,13 @@ Keywords: new quotation, quotation builder, edit quotation, quotation line, serv
 5. Once approved: **Proposal** opens the client proposal. When the client accepts, tick the stages they approved and click **Approve stages & create job**.
 6. Removing a line deletes it, unless a job was already made from it.
 
+## Send the proposal and get the client's answer online
+Keywords: email proposal, send quotation to client, client accept online, client decline, proposal opened, proforma invoice, e-acceptance
+1. On an approved quotation, the **Client** box shows the client's answer, each email sent and whether it was opened.
+2. **Email the proposal**: the client's email is filled in (add Cc if needed); edit the subject and message and send. The proposal PDF is attached and the email has a button to the client's page. The quotation becomes **Sent**.
+3. On their page (the client link, no login) the client reads the proposal and either **accepts** it (name + tick to accept the terms) or **declines** / asks for changes with a note. The quotation's client answer is set, the history records who answered and from where, and the person who made the quotation is notified.
+4. **Proforma invoice** opens the redesigned proforma (company details, every line with VAT, total in words, bank details, payment terms) ready to print or save as PDF.
+
 ## Quotations list (jobs / trademarks)
 Keywords: quotation list, quotation status, send quotation to client, client accepted, client declined, proposal pdf, proforma, create job from quotation
 1. [Quotations](/quotations) shows each quotation with its marks, countries, total, validity, internal approval and the client's answer. Click a status above the list to filter; **Waiting for the client** shows approved quotations sent and not yet answered.
@@ -579,6 +586,11 @@ Keywords: daily digest, task reminder, overdue tasks email, document expiry, POA
 2. Every morning at 07:30 each person with open job tasks gets an email and an app notice: their overdue tasks, tasks due today and tasks in progress.
 3. Admins and operations managers get the team view: overdue tasks by person (with the oldest), and documents expiring in the next 30 days or expired in the last 7: trademark documents with an expiry date and checklist items with a valid-until date (e.g. trade licence, POA).
 4. Emails need the company's Store email settings; without them only the app notice is sent.
+## Jobs profit and turnaround report
+Keywords: job profit, margin, job profitability, revenue by job type, stage turnaround, how long stages take, stuck jobs
+1. [Profit report](/jobs-report) (also on the Jobs dashboard): choose the period, and a job type or client if you like.
+2. **Invoiced** counts approved job invoices (before VAT); **Costs** the purchases made for the jobs; **Profit** and margin are the difference. Shown by month, by job type, for the top clients and for the 25 biggest jobs.
+3. **Stage turnaround**: for each stage, the average time from the first task started to the last one done, and the stages open now with how long they have been open. In red: open longer than 1.5× that stage's usual time (where jobs are stuck).
 
 ## Jobs board
 Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs
