@@ -92,6 +92,7 @@ public static function create_expense($request)
 
                     // Move file
                     if ($document->move($destinationPath, $fileNewName)) {
+                        \App\Services\DmsFileCompressor::compressInPlace($destinationPath . '/' . $fileNewName);   // (2026-12-05) receipt photos ~10x smaller
                         // Save file info in DB
                         ExpenseDocumentDetail::create([
                             'expense_detail_id' => $master->id,

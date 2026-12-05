@@ -18,16 +18,21 @@ use Illuminate\Support\Facades\File;
  * Same rules as new uploads (DmsFileCompressor): photos / scans over 300 KB to max 2000 px, quality 80; PDFs over 1 MB
  * through Ghostscript. A file is replaced only when the result is smaller. Files already done are listed in
  * storage/app/dms-originals/done.txt and skipped on a re-run (no second loss of quality). --limit=N does N files a run.
+ *
+ * (2026-12-05) --folder=public/uploads/expense (any folder under the app) does the same for that folder: files keep their
+ * name and type, so the records pointing to them stay valid. Its backup goes to storage/app/dms-originals/<folder>.
  */
 class DmsCompressExisting extends Command
 {
-    protected $signature = 'dms:compress-existing {--apply} {--purge-backup} {--limit=0}';
-    protected $description = 'Compress existing DMS document files (dry run unless --apply)';
+    protected $signature = 'dms:compress-existing {--apply} {--purge-backup} {--limit=0} {--folder= : another upload folder, e.g. public/uploads/expense}';
+    protected $description = 'Compress existing uploaded files (DMS documents, or --folder); dry run unless --apply';
 
     public function handle(): int
     {
-        $dir = storage_path('app/public/documents');
-        $bak = storage_path('app/dms-originals');
+        $folder = trim((string) $this->option('folder'), '/');
+        if ($folder !== '' && (str_contains($folder, '..') || !is_dir(base_path($folder)))) { $this->error('Folder not found: ' . $folder); return 1; }
+        $dir = $folder !== '' ? base_path($folder) : storage_path('app/public/documents');
+        $bak = storage_path('app/dms-originals' . ($folder !== '' ? '/' . str_replace('/', '_', $folder) : ''));
         $mb = fn ($b) => number_format($b / 1048576, 1) . ' MB';
 
         if ($this->option('purge-backup')) {
@@ -44,12 +49,13 @@ class DmsCompressExisting extends Command
         $gs = trim((string) @shell_exec('command -v gs 2>/dev/null')) !== '';
         $this->line(($apply ? 'APPLY' : 'DRY RUN (nothing is changed)') . ' · Ghostscript for PDFs: ' . ($gs ? 'yes' : 'NOT installed, PDFs skipped'));
 
-        $referenced = DB::table((new \App\Models\DmsDocumentDetail)->getTable())->whereNotNull('file_path')->pluck('file_path')->map(fn ($p) => (string) $p)->unique()->flip();
+        $referenced = $folder !== '' ? null
+            : DB::table((new \App\Models\DmsDocumentDetail)->getTable())->whereNotNull('file_path')->pluck('file_path')->map(fn ($p) => (string) $p)->unique()->flip();
         $done = is_file($bak . '/done.txt') ? array_flip(array_filter(explode("\n", (string) file_get_contents($bak . '/done.txt')))) : [];
 
         $st = ['files' => 0, 'before' => 0, 'shrunk' => 0, 'from' => 0, 'to' => 0, 'skipped_done' => 0, 'orphans' => 0, 'orphan_size' => 0];
         $missing = 0;
-        foreach ($referenced as $name => $_) if (!is_file($dir . '/' . $name)) $missing++;
+        if ($referenced) foreach ($referenced as $name => $_) if (!is_file($dir . '/' . $name)) $missing++;
 
         $files = collect(File::files($dir))->sortBy(fn ($f) => $f->getFilename())->values();
         $bar = $this->output->createProgressBar($files->count());
@@ -59,7 +65,7 @@ class DmsCompressExisting extends Command
             $name = $f->getFilename();
             $size = $f->getSize();
             $st['files']++; $st['before'] += $size;
-            if (!isset($referenced[$name])) { $st['orphans']++; $st['orphan_size'] += $size; }
+            if ($referenced && !isset($referenced[$name])) { $st['orphans']++; $st['orphan_size'] += $size; }
             if (isset($done[$name])) { $st['skipped_done']++; continue; }
             if ($limit && $n >= $limit) continue;
 
@@ -79,19 +85,23 @@ class DmsCompressExisting extends Command
         $bar->finish();
         $this->newLine(2);
 
-        $this->table(['', ''], [
-            ['Files in the documents folder', $st['files'] . ' (' . $mb($st['before']) . ')'],
+        $rows = [
+            ['Files in ' . ($folder !== '' ? $folder : 'the documents folder'), $st['files'] . ' (' . $mb($st['before']) . ')'],
             ['Files that compress', $st['shrunk'] . ($limit ? ' (limit ' . $limit . ')' : '')],
             ['Their size before → after', $mb($st['from']) . ' → ' . $mb($st['to'])],
             [$apply ? 'Saved' : 'Would save', $mb($st['from'] - $st['to'])],
             ['Already done on an earlier run', $st['skipped_done']],
-            ['Files no document points to', $st['orphans'] . ' (' . $mb($st['orphan_size']) . ')'],
-            ['Documents whose file is missing', $missing],
-        ]);
+        ];
+        if ($referenced) {
+            $rows[] = ['Files no document points to', $st['orphans'] . ' (' . $mb($st['orphan_size']) . ')'];
+            $rows[] = ['Documents whose file is missing', $missing];
+        }
+        $this->table(['', ''], $rows);
+        $opt = $folder !== '' ? ' --folder=' . $folder : '';
         if ($apply && $st['shrunk']) {
-            $this->info('Originals kept in storage/app/dms-originals. Check a few documents, then run: php artisan dms:compress-existing --purge-backup');
+            $this->info('Originals kept in storage/app/dms-originals. Check a few documents, then run: php artisan dms:compress-existing' . $opt . ' --purge-backup');
         } elseif (!$apply) {
-            $this->info('Nothing changed. To compress: php artisan dms:compress-existing --apply');
+            $this->info('Nothing changed. To compress: php artisan dms:compress-existing' . $opt . ' --apply');
         }
         return 0;
     }
