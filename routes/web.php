@@ -2056,9 +2056,10 @@ Route::get('/get-task-reports', [MobizErpController::class, 'jobMaster_getTaskRe
 // (2026-11-16) was Route::resource('quotations', QuotationController::class) - explicit routes, only actions that exist
 Route::get('quotations', [MobizErpController::class, 'quotation_index'])->name('quotations.index');
 Route::post('quotations/{id}/customer-status', [MobizErpController::class, 'quotation_setCustomerStatus'])->name('quotations.customer-status');   // (2026-12-05)
-Route::get('quotations/create', [MobizErpController::class, 'quotation_create'])->name('quotations.create');
+Route::middleware('auth')->get('quotations/create', [\App\Http\Controllers\QuotationBuilderController::class, 'create'])->name('quotations.create');   // (2026-12-05) builder, was quotation_create
+Route::middleware('auth')->get('quotations/builder/customer/{id}', [\App\Http\Controllers\QuotationBuilderController::class, 'customer'])->whereNumber('id')->name('quotations.builder.customer');
 Route::post('quotations', [MobizErpController::class, 'quotation_store'])->name('quotations.store');
-Route::get('quotations/{quotation}/edit', [MobizErpController::class, 'quotation_edit'])->name('quotations.edit');
+Route::middleware('auth')->get('quotations/{quotation}/edit', [\App\Http\Controllers\QuotationBuilderController::class, 'edit'])->name('quotations.edit');   // (2026-12-05) builder, was quotation_edit
 Route::match(['put', 'patch'], 'quotations/{quotation}', [MobizErpController::class, 'quotation_update'])->name('quotations.update');
 Route::delete('quotations/{quotation}', [MobizErpController::class, 'quotation_destroy'])->name('quotations.destroy');
 
