@@ -90,7 +90,7 @@
                 <div class="col-sm-9">
                   <input type="file" name="files[]" id="dmsFiles" class="form-control" multiple required>
                   {{-- (2026-12-05) say it before uploading, instead of the server's "413 Content Too Large" page --}}
-                  <small class="text-muted d-block mt-1">Up to 20 MB per file, 60 MB in total.</small>
+                  <small class="text-muted d-block mt-1">Up to 20 MB per file, 60 MB in total. Photos and large PDFs are compressed automatically.</small>
                   <small class="d-block mt-1" id="dmsFilesErr" style="color:#dc2626;display:none"></small>
                 </div>
               </div>

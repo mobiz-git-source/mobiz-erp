@@ -158779,6 +158779,70 @@ public function dms_documentcreate()
     return view('dms.documents-create', compact('types'));
 }
 
+/**
+ * (2026-12-05) Saves one uploaded document file to storage/app/public/documents and returns the stored name.
+ * - Unique name "<document id>-<6 random>-<original name>": files were saved under their original name in one shared
+ *   folder, so a second "scan.pdf" (any document, any company) overwrote the first.
+ * - Photos / scans (jpg, png, webp) are resized to at most 2000 px and saved as JPEG quality 80 (PNG with transparency
+ *   stays PNG); PDFs over 1 MB are re-compressed with Ghostscript (150 dpi images) when the server has it.
+ *   The smaller file is kept, so compression never makes a file bigger; any failure keeps the original.
+ */
+private function dms_saveFile(\Illuminate\Http\UploadedFile $file, int $docId): string
+{
+    $orig = $file->getClientOriginalName();
+    $ext = strtolower($file->getClientOriginalExtension() ?: pathinfo($orig, PATHINFO_EXTENSION));
+    $base = \Illuminate\Support\Str::limit(preg_replace('/[^A-Za-z0-9._-]+/', '_', pathinfo($orig, PATHINFO_FILENAME)), 80, '');
+    $prefix = $docId . '-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(6)) . '-';
+    $dir = storage_path('app/public/documents');
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    $src = $file->getRealPath();
+    $size = (int) $file->getSize();
+
+    try {
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && $size > 300 * 1024) {
+            $img = \Intervention\Image\Facades\Image::make($src)->orientate();
+            $img->resize(2000, 2000, function ($c) { $c->aspectRatio(); $c->upsize(); });
+            $alpha = false;
+            if ($ext === 'png' && function_exists('imagecolorat')) {
+                $core = $img->getCore();
+                if (is_resource($core) || $core instanceof \GdImage) {
+                    $w = imagesx($core); $h = imagesy($core);
+                    for ($i = 0; $i < 400 && !$alpha; $i++) {
+                        $a = (imagecolorat($core, random_int(0, $w - 1), random_int(0, $h - 1)) >> 24) & 0x7F;
+                        if ($a > 0) $alpha = true;
+                    }
+                }
+            }
+            $outExt = $alpha ? 'png' : 'jpg';
+            $data = (string) $img->encode($outExt, 80);
+            if (strlen($data) > 0 && strlen($data) < $size) {
+                $name = $prefix . $base . '.' . $outExt;
+                file_put_contents($dir . '/' . $name, $data);
+                return $name;
+            }
+        } elseif ($ext === 'pdf' && $size > 1024 * 1024 && function_exists('exec')) {
+            $gs = trim((string) @shell_exec('command -v gs 2>/dev/null'));
+            if ($gs !== '') {
+                $tmp = tempnam(sys_get_temp_dir(), 'dms') . '.pdf';
+                @exec(escapeshellarg($gs) . ' -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook -dNOPAUSE -dQUIET -dBATCH'
+                    . ' -sOutputFile=' . escapeshellarg($tmp) . ' ' . escapeshellarg($src) . ' 2>/dev/null', $o, $rc);
+                if ($rc === 0 && is_file($tmp) && filesize($tmp) > 0 && filesize($tmp) < $size * 0.9) {
+                    $name = $prefix . $base . '.pdf';
+                    rename($tmp, $dir . '/' . $name);
+                    return $name;
+                }
+                if (is_file($tmp)) @unlink($tmp);
+            }
+        }
+    } catch (\Throwable $e) {
+        Log::warning('DMS compress skipped: ' . $e->getMessage(), ['file' => $orig]);
+    }
+
+    $name = $prefix . $base . ($ext !== '' ? '.' . $ext : '');
+    $file->storeAs('documents', $name, 'public');
+    return $name;
+}
+
 public function dms_documentstore(Request $request)
 {
     try {
@@ -158833,8 +158897,7 @@ public function dms_documentstore(Request $request)
         // Store files
         if ($request->hasFile('files')) {
             foreach ($request->file('files') as $file) {
-                $filename = $file->getClientOriginalName();
-                $file->storeAs('documents', $filename, 'public');
+                $filename = $this->dms_saveFile($file, (int) $document->id);   // (2026-12-05) unique name, compressed
 
                 DmsDocumentDetail::create([
                     'dms_document_id' => $document->id,
@@ -159040,7 +159103,7 @@ public function dms_attachForm($id)
 public function dms_attachFiles(Request $request, $id)
 {
     $request->validate([
-        'files.*' => 'required',
+        'files.*' => 'required|file|max:20480',   // (2026-12-05) 20 MB per file
     ]);
 
     // ✅ IDEMPOTENCY GUARD — blocks duplicate file attachment on double-click or retry.
@@ -159081,8 +159144,7 @@ public function dms_attachFiles(Request $request, $id)
 
         if ($request->hasFile('files')) {
             foreach ($request->file('files') as $file) {
-                $filename = $file->getClientOriginalName();
-                $file->storeAs('documents', $filename, 'public');
+                $filename = $this->dms_saveFile($file, (int) $document->id);   // (2026-12-05) unique name, compressed
 
                 DmsDocumentDetail::create([
                     'dms_document_id' => $document->id,
