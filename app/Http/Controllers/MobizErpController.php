@@ -33794,7 +33794,9 @@ public function sales_delivery_note(Request $request)
                   ->orWhere('u.name', 'like', $like);
             });
         }
-        $recordsFiltered = $search !== '' ? DB::query()->fromSub($base, 't')->count() : $recordsTotal;
+        // (2026-12-05) one COUNT(DISTINCT) instead of counting a sub-select of every distinct row with all its columns (1.2 s)
+        $recordsFiltered = $search !== '' ? (int) (clone $base)->distinct(false)->select([])
+            ->selectRaw('COUNT(DISTINCT pick_list.id, goo.id) AS n')->value('n') : $recordsTotal;
 
         // sortable columns, in table order: SO No, Picklist, Date, Name, User
         $sortable = ['goo.invoice_no', 'pick_list.invoice_no', 'pick_list.in_date', 'c.name', 'u.name'];
@@ -55505,7 +55507,20 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
         // (2026-11-23) shared for 2 minutes by the KPI, attention and aging widgets (each ran this 1.6-2.7 s query
         // for store 18 on every dashboard load)
         // (2026-11-28) kept 10 minutes (was 2): still 1.7 s for store 18 whenever it expires; the widgets' refresh button gets a fresh one
-        return $memo[$sid] = Cache::remember('dash:rec:' . $sid . ':' . Carbon::today()->toDateString(), 600, function () {
+        $key = 'dash:rec:' . $sid . ':' . Carbon::today()->toDateString();
+        if (is_array($hit = Cache::get($key))) return $memo[$sid] = $hit;
+        // (2026-12-05) the KPI, attention and ageing widgets load together: when this had expired all three ran the same
+        // 1-1.5 s query at once (each was then logged slow). Now one builds it and the others wait for it.
+        try {
+            return $memo[$sid] = Cache::lock($key . ':lock', 30)->block(15, fn () => $this->dashboard_receivableTotalsBuild($key));
+        } catch (\Throwable $e) {
+            return $memo[$sid] = $this->dashboard_receivableTotalsBuild($key);
+        }
+    }
+
+    private function dashboard_receivableTotalsBuild(string $key): array
+    {
+        return Cache::remember($key, 600, function () {
         $bal = "(COALESCE(io.amount,0) - COALESCE(io.paid,0))";
         $dueExpr = self::creditDueSql('COALESCE(io.invoice_date, DATE(io.created_at))', 'c.credit_days'); // (2026-11-16) calendar months
         $r = $this->dashboard_receivableQuery()->selectRaw("
@@ -105253,7 +105268,7 @@ $customers = collect();
                     $name = $base . '_' . $n . '.' . $ext;
                 }
                 $file->move($dir, $name);
-                \App\Services\DmsFileCompressor::compressInPlace($dir . '/' . $name);   // (2026-12-05) photos / big PDFs shrunk, same name
+                \App\Services\DmsFileCompressor::compressInPlaceLater($dir . '/' . $name);   // (2026-12-05) photos / big PDFs shrunk, same name
                 \App\Models\ExpenseDocumentDetail::create([
                     'expense_detail_id' => $expense->id,
                     'document_name'     => $name,
@@ -153560,6 +153575,14 @@ public function quotation_unapprovedActivitiesList()
 
     $unapprovedActivities = collect();
 
+    // (2026-12-05) everything loaded up front: this page ran ~500 queries (and wrote 3 log lines per stage),
+    // looking up the job stage, its tasks and the job one by one for every approved stage
+    $approvedIds = $quotations->flatMap(fn ($q) => $q->details->flatMap(fn ($d) => $d->activities->where('status', 'Approved')->pluck('id')))->unique()->values();
+    $jobActByQa = \App\Models\JobActivity::Store()->with(['tasks.jobMasterActivityTask'])->whereIn('quotation_activity_id', $approvedIds->all() ?: [0])
+        ->orderBy('id')->get()->groupBy('quotation_activity_id')->map(fn ($g) => $g->first());
+    $jobByQuotation = \App\Models\Job::Store()->whereIn('quotation_id', $quotations->pluck('id')->all() ?: [0])
+        ->orderBy('id')->get()->groupBy('quotation_id')->map(fn ($g) => $g->first());
+
     foreach ($quotations as $quotation) {
         foreach ($quotation->details as $detail) {
             // Get all activities for this detail ordered by ID
@@ -153577,14 +153600,13 @@ public function quotation_unapprovedActivitiesList()
             // Find the LAST approved activity that has all tasks completed
             foreach ($activities as $index => $activity) {
                 if ($activity->status === 'Approved') {
-                    $hasAllTasksCompleted = $this->quotation_checkActivityTasksCompleted($activity, $detail);
+                    $ja = $jobActByQa[$activity->id] ?? null;
+                    $hasAllTasksCompleted = $ja && $ja->tasks->isNotEmpty() && $ja->tasks->every(fn ($t) => $t->status === 'Completed');
                     
                     if ($hasAllTasksCompleted) {
                         $lastFullyCompletedApprovedActivity = $activity;
                         $lastFullyCompletedApprovedActivityIndex = $index;
-                        
-                        // Get the associated job activity for this approved activity
-                        $lastCompletedJobActivity = \App\Models\JobActivity::Store()->where('quotation_activity_id', $activity->id)->first();
+                        $lastCompletedJobActivity = $ja;
                     }
                 }
             }
@@ -153617,7 +153639,7 @@ public function quotation_unapprovedActivitiesList()
                     }
                     
                     // Get the Job record using the quotation_id
-                    $jobRecord = \App\Models\Job::Store()->where('quotation_id', $quotation->id)->first();
+                    $jobRecord = $jobByQuotation[$quotation->id] ?? null;
                     
                     $unapprovedActivities->push([
                         // (2026-12-05) links and the client's number for the follow-up page
@@ -153780,10 +153802,8 @@ private function quotation_checkJobActivityTasksCompleted($jobActivity)
     
     $tasks = $jobActivity->tasks;
     
-    \Log::info("Checking job_activity_id: {$jobActivity->id}, total tasks: " . $tasks->count());
     
     if ($tasks->isEmpty()) {
-        \Log::info("No tasks found for job_activity_id: {$jobActivity->id}");
         return false;
     }
     
@@ -153791,7 +153811,6 @@ private function quotation_checkJobActivityTasksCompleted($jobActivity)
         return $task->status === 'Completed';
     });
     
-    \Log::info("Job activity {$jobActivity->id} all tasks completed: " . ($allCompleted ? 'Yes' : 'No'));
     
     return $allCompleted;
 }
@@ -156446,22 +156465,10 @@ private function dms_saveFile(\Illuminate\Http\UploadedFile $file, int $docId): 
     $ext = strtolower($file->getClientOriginalExtension() ?: pathinfo($orig, PATHINFO_EXTENSION));
     $base = \Illuminate\Support\Str::limit(preg_replace('/[^A-Za-z0-9._-]+/', '_', pathinfo($orig, PATHINFO_FILENAME)), 80, '');
     $prefix = $docId . '-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(6)) . '-';
-    $dir = storage_path('app/public/documents');
-    if (!is_dir($dir)) @mkdir($dir, 0775, true);
-    $src = $file->getRealPath();
-    $c = \App\Services\DmsFileCompressor::compress($src, $ext);
-    if ($c) {
-        $name = $prefix . $base . '.' . $c['ext'];
-        if (@rename($c['path'], $dir . '/' . $name) || @copy($c['path'], $dir . '/' . $name)) {
-            @chmod($dir . '/' . $name, 0644);
-            if (is_file($c['path'])) @unlink($c['path']);
-            return $name;
-        }
-        @unlink($c['path']);
-    }
-
     $name = $prefix . $base . ($ext !== '' ? '.' . $ext : '');
     $file->storeAs('documents', $name, 'public');
+    // (2026-12-05) compressed after the response: Ghostscript on a big PDF made the save take 20-35 s
+    \App\Services\DmsFileCompressor::compressStoredLater(storage_path('app/public/documents'), $name);
     return $name;
 }
 
@@ -161465,7 +161472,7 @@ private function trademark_saveLogo(Request $request, Trademark $tm): void
     $ext = strtolower($file->getClientOriginalExtension() ?: 'png');
     $name = $tm->store_id . '-' . $tm->id . '-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(6)) . '.' . $ext;
     $file->move($dir, $name);
-    \App\Services\DmsFileCompressor::compressInPlace($dir . '/' . $name);
+    \App\Services\DmsFileCompressor::compressInPlaceLater($dir . '/' . $name);
     if ($tm->logo) @unlink($dir . '/' . $tm->logo);
     $tm->logo = $name;
 }
