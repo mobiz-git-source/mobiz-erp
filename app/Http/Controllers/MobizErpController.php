@@ -154847,6 +154847,46 @@ public function quotation_getQuotationGroups($id)
     }
 }
 
+/**
+ * (2026-12-05) data for the new proposal PDF (pdf.trademark_proposal_modern): one entry per quotation line (mark, class,
+ * country, service) with its fees by stage (activity group), government fees = activities without VAT, professional
+ * fees = with VAT; totals; the stages in order; each country's time frame, documents and payment terms.
+ */
+private function quotation_proposalData($quotation, $store, int $dec): array
+{
+    $lines = [];
+    $tot = ['gov' => 0.0, 'pro' => 0.0, 'vat' => 0.0, 'total' => 0.0];
+    $stages = [];
+    $countries = [];
+    $cur = '';
+    foreach ($quotation->quotationDetails as $d) {
+        $cur = $cur ?: (string) ($d->currency->currency ?? $d->currency->code ?? '');
+        $groups = [];
+        $lt = ['gov' => 0.0, 'pro' => 0.0, 'vat' => 0.0, 'total' => 0.0];
+        foreach ($d->quotationActivities->sortBy(fn ($a) => [(int) ($a->activity->sequence ?? 0), $a->id]) as $a) {
+            $amt = (float) ($a->amount ?? 0); $vat = (float) ($a->tax ?? 0);
+            $g = trim((string) ($a->activity->group->name ?? 'Services')) ?: 'Services';
+            $groups[$g][] = ['name' => $a->activity->name ?? 'Service', 'amount' => $amt, 'vat' => $vat, 'total' => $amt + $vat, 'gov' => $vat == 0.0];
+            $lt[$vat == 0.0 ? 'gov' : 'pro'] += $amt; $lt['vat'] += $vat; $lt['total'] += $amt + $vat;
+            if (!isset($stages[$g])) $stages[$g] = ['name' => $g, 'items' => []];
+            $stages[$g]['items'][$a->activity->name ?? 'Service'] = true;
+        }
+        foreach ($lt as $k => $v) $tot[$k] += $v;
+        $c = $d->country;
+        if ($c && !isset($countries[$c->id])) {
+            $countries[$c->id] = ['name' => $c->name, 'timeframe' => $c->time_frame, 'description' => $c->description,
+                'documents' => array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $c->required_documents)))),
+                'terms' => array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $c->payment_terms))))];
+        }
+        $lines[] = ['mark' => $d->trademark->trademark ?? null, 'logo' => ($d->trademark && $d->trademark->logo && is_file(public_path('uploads/trademarks/' . $d->trademark->logo))) ? public_path('uploads/trademarks/' . $d->trademark->logo) : null,
+            'class' => $d->class->name ?? null, 'class_desc' => $d->class_description ?: ($d->class->description ?? null), 'country' => $c->name ?? null,
+            'service' => $d->job->name ?? null, 'groups' => $groups, 'tot' => $lt];
+    }
+    $logo = ($store && $store->logo && is_file(public_path('uploads/store/' . $store->logo))) ? public_path('uploads/store/' . $store->logo) : null;
+    return ['pLines' => $lines, 'pTot' => $tot, 'pStages' => array_values($stages), 'pCountries' => array_values($countries),
+        'pCur' => $cur ?: (string) ($store->currency ?? ''), 'pDec' => $dec, 'pLogo' => $logo];
+}
+
 public function quotation_generateProposalPdf($id)  
 {
     // Eager load all necessary relationships
@@ -155241,6 +155281,13 @@ public function quotation_generateProposalPdf($id)
     ];
 
     // Load view and generate PDF
+    // (2026-12-05) the new proposal (company branding, every line and fee, process, documents, terms, acceptance);
+    // ?template=classic keeps the old one
+    if (request('template') !== 'classic') {
+        $pdf = Pdf::loadView('pdf.trademark_proposal_modern', $data + $this->quotation_proposalData($quotation, $store, $currencyDecimals));
+        $pdf->setPaper('A4', 'portrait');
+        return $pdf->stream('Proposal_' . $quotation->quotation_no . '.pdf');
+    }
     $pdf = Pdf::loadView('pdf.trademark_proposal', $data);
     $pdf->setPaper('A4', 'portrait');
     
