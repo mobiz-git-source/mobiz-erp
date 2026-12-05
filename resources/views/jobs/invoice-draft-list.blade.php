@@ -1,92 +1,75 @@
-{{-- resources/views/jobs/invoice-draft-list.blade.php --}}
 @extends('layouts.layout')
-
 @section('content')
-{{-- (2026-11-16) modern shell (partials.mz-skin); form and scripts unchanged --}}
+{{-- (2026-12-05) Job invoices waiting for approval: oldest first by age, total waiting, Review opens the invoice
+     (approve / reject there, with the confirmation). Data: MobizErpController@jobInv_draftInvoices. --}}
 @include('partials.mz-style')
-@include('partials.mz-skin')
+@php
+    $dec = $currencyDecimals ?? 2;
+    $m = fn ($v) => number_format((float) $v, $dec);
+    $today = now()->startOfDay();
+    $total = $invoices->sum('grand_total');
+    $oldest = $invoices->min('in_date');
+    $age = fn ($d) => $d ? (int) \Carbon\Carbon::parse($d)->startOfDay()->diffInDays($today) : null;
+    $old7 = $invoices->filter(fn ($i) => ($age($i->in_date) ?? 0) > 7)->count();
+@endphp
+<style>
+  .ia-kpis { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin-bottom:10px; }
+  @media (max-width: 700px) { .ia-kpis { grid-template-columns:minmax(0, 1fr); } }
+  .ia-tbl .no a { font-weight:700; color:#3730a3 !important; white-space:nowrap; }
+  .ia-tbl .sub { display:block; font-size:.7rem; color:var(--muted); }
+  .ia-age { display:inline-block; font-size:.68rem; font-weight:800; padding:2px 8px; border-radius:7px; background:#eef0f5; color:#475569; white-space:nowrap; }
+  .ia-age.a { background:#fff4dd; color:#a86b0f; } .ia-age.r { background:#fdecec; color:#c2362f; }
+  .ia-bar { display:flex; gap:8px; align-items:center; padding:12px 14px; border-bottom:1px solid var(--line); }
+</style>
 <div class="main-panel mz-panel">
   <div class="content-wrapper">
-    <div class="mz mz-skin">
-      <div class="mz-hero"><div><h1>Draft Invoices</h1></div><div class="mz-right"><a class="mz-hb solid" href="{{ route('jobs.index') }}"><i class="mdi mdi-plus"></i> New</a></div></div>
+    <div class="mz">
+      <div class="mz-hero">
+        <div><h1>Invoices to approve</h1><p>Job invoices in draft: review each one, then approve it (posts to the accounts) or send it back</p></div>
+        <div class="mz-right"><a class="mz-hb" href="{{ route('jobs.index') }}"><i class="mdi mdi-briefcase-outline"></i> Jobs</a></div>
+      </div>
+      @if ($msg = session('success'))<div class="mz-alert ok">{{ $msg }}</div>@endif
+      @if ($msg = session('error'))<div class="mz-alert err">{{ $msg }}</div>@endif
+      @if ($msg = session('warning'))<div class="mz-alert info">{{ $msg }}</div>@endif
+
+      <div class="ia-kpis">
+        <div class="mz-kpi"><span>Waiting</span><b>{{ $invoices->count() }}</b><small>draft invoice{{ $invoices->count() === 1 ? '' : 's' }}</small></div>
+        <div class="mz-kpi amber"><span>Value waiting</span><b>{{ $m($total) }}</b><small>not yet in the accounts</small></div>
+        <div class="mz-kpi"><span>Oldest</span><b>{{ $oldest ? $age($oldest) . ' days' : '–' }}</b><small>{{ $old7 }} older than a week</small></div>
+      </div>
+
       <div class="mz-card">
-        <div class="skin-body">
-          
-
-          @if ($errors->any())
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-              <strong>Validation Error!</strong>
-              <ul class="mb-0">
-                @foreach ($errors->all() as $error)
-                  <li>{{ $error }}</li>
-                @endforeach
-              </ul>
-              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-          @endif
-
-          @if (session('error'))
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-              <strong>Error!</strong> {{ session('error') }}
-              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-          @endif
-
-          @if(session('success'))
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-              {{ session('success') }}
-              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-          @endif
-
-          @if(session('warning'))
-            <div class="alert alert-warning alert-dismissible fade show" role="alert">
-              {{ session('warning') }}
-              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-            </div>
-          @endif
-
-          <div class="table-responsive">
-            <table class="table table-bordered">
-              <thead>
-                <tr>
-                  <th>Invoice #</th>
-                  <th>Date</th>
-                  <th>Customer</th>
-                  <th style="text-align:right">Grand Total</th>
-                  <th>Status</th>
-                  <th>Created By</th>
-                  <th>Actions</th>
+        <div class="ia-bar"><input type="search" class="mz-search" id="iaQ" placeholder="Search invoice no or client…" autocomplete="off"></div>
+        <div class="mz-scroll">
+          <table class="mz-tbl ia-tbl">
+            <thead><tr><th>Invoice</th><th>Client</th><th>Waiting</th><th>Prepared by</th><th class="n">Amount</th><th></th></tr></thead>
+            <tbody id="iaBody">
+              @forelse($invoices->sortBy('in_date') as $inv)
+                @php $a = $age($inv->in_date); @endphp
+                <tr data-q="{{ mb_strtolower($inv->invoice_no . ' ' . ($inv->cust->name ?? '')) }}">
+                  <td class="no"><a href="{{ route('invoices.view', $inv->id) }}">{{ $inv->invoice_no }}</a><span class="sub">{{ sys_date($inv->in_date) }}</span></td>
+                  <td>{{ $inv->cust->name ?? '–' }}</td>
+                  <td><span class="ia-age {{ $a > 14 ? 'r' : ($a > 7 ? 'a' : '') }}">{{ $a === 0 ? 'today' : $a . ' day' . ($a === 1 ? '' : 's') }}</span></td>
+                  <td>{{ $inv->userdata->name ?? '–' }}</td>
+                  <td class="n"><b>{{ $m($inv->grand_total) }}</b></td>
+                  <td class="n"><a class="mz-btn pri" href="{{ route('invoices.view', $inv->id) }}"><i class="mdi mdi-eye-check-outline"></i> Review</a></td>
                 </tr>
-              </thead>
-              <tbody>
-                @forelse($invoices as $invoice)
-                <tr>
-                  <td>{{ $invoice->invoice_no }}</td>
-                  <td>{{ sys_date($invoice->in_date) }}</td>
-                  <td>{{ $invoice->cust->name ?? 'N/A' }}</td>
-                  <td style="text-align:right">{{ number_format($invoice->grand_total,$currencyDecimals ?? 2) }}</td>
-                  <td>
-                    <span class="badge badge-warning">Draft</span>
-                  </td>
-                  <td>{{ $invoice->userdata->name ?? 'N/A' }}</td>
-                  <td>
-                    <a href="{{ route('invoices.view', $invoice->id) }}" class="btn btn-sm btn-info">
-                      <i class="mdi mdi-eye"></i> View & Confirm
-                    </a>
-                  </td>
-                </tr>
-                @empty
-                <tr>
-                  <td colspan="7" class="text-center">No draft invoices found.</td>
-                </tr>
-                @endforelse
-              </tbody>
-            </table>
-          </div>
+              @empty
+                <tr><td colspan="6" class="mz-empty"><i class="mdi mdi-check-circle-outline" style="font-size:30px;color:#a7dcc4;display:block"></i>No invoices waiting for approval.</td></tr>
+              @endforelse
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
   </div>
 </div>
+@endsection
+@section('script')
+<script>
+document.getElementById('iaQ').addEventListener('input', function () {
+  var v = this.value.trim().toLowerCase();
+  document.querySelectorAll('#iaBody tr[data-q]').forEach(function (r) { r.style.display = !v || r.dataset.q.indexOf(v) >= 0 ? '' : 'none'; });
+});
+</script>
 @endsection

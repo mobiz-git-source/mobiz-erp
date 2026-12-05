@@ -2068,6 +2068,7 @@ Route::match(['put', 'patch'], 'class-master/{class_master}', [MobizErpControlle
 Route::delete('class-master/{class_master}', [MobizErpController::class, 'classMaster_destroy'])->name('class-master.destroy');
 Route::get('get-job-activities/{job_id}', [MobizErpController::class, 'quotation_getJobActivities']);
 Route::get('awaiting-approval-internal-index', [MobizErpController::class, 'quotation_Awaiting_Approval_index']);
+Route::post('quotations/{id}/decide', [MobizErpController::class, 'quotation_decide'])->name('quotations.decide');   // (2026-12-05)
 Route::get('quotations/datatable', [MobizErpController::class, 'quotation_datatable'])->name('quotations.datatable');
 Route::get('/jobs/create-from-quotation/{quotation}', [MobizErpController::class, 'job_createFromQuotation'])->name('jobs.create.from.quotation');
 Route::post('/jobs/store-from-quotation', [MobizErpController::class, 'job_storeFromQuotation'])->name('jobs.store.from.quotation');

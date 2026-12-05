@@ -522,3 +522,9 @@ Keywords: trademark, mark, renewal date, application number, registration, trade
 4. **Update status** on the mark's page moves it to the next stage with the dates of that stage (publication date, registration number and date) and a note. Every change goes into the mark's **Timeline** with who made it.
 5. When a mark becomes **Registered** without a renewal date, the renewal date is set to 10 years from the application date. You can change it.
 6. A mark used by a job or a quotation cannot be deleted.
+
+## Approve quotations, job invoices, and follow up the next stage
+Keywords: approve quotation, quotation approval, send back quotation, reject quotation, approve invoice, draft invoice, next stage, unapproved activities, follow up client
+1. [Quotations to approve](/awaiting-approval-internal-index) lists the quotations sent to you, each with its lines and fees. **Approve**, **Send back** (say what to change) or **Reject** (say why). The person who made it is notified and the quotation's change history records it. An admin sees every quotation waiting.
+2. [Invoices to approve](/job-invoice-draft) lists the job invoices in draft, oldest first, with how long each has waited and the total waiting. **Review** opens the invoice to approve it (it is then posted to the accounts) or reject it.
+3. [Stage follow-up](/unapproved-activities) lists the quotations whose stage is finished while the next stage still waits for the client's go-ahead, longest waiting first. The green button opens WhatsApp with a ready reminder to the client; **Approve stage** opens the quotation.
