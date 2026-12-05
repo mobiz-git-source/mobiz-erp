@@ -150879,10 +150879,10 @@ public function jobsDash_index(Request $request)
         ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
         ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
         ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
-        ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
+        ->leftJoin('job_details as jd0', fn ($x) => $x->on('jd0.job_id', '=', 'j.id')->whereRaw('jd0.id = (SELECT MIN(x0.id) FROM job_details x0 WHERE x0.job_id = j.id)'))->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, jd0.job_master_id, qd0.job_id)'))
         ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
-        ->leftJoin('country as co', 'co.id', '=', DB::raw('COALESCE(j.country_id, qd0.country_id, tm.country_id)'))
-        ->leftJoin('class_masters as cl', 'cl.id', '=', DB::raw('COALESCE(j.class_id, qd0.class_id, tm.class_id)'))
+        ->leftJoin('country as co', 'co.id', '=', DB::raw('COALESCE(j.country_id, jd0.country_id, qd0.country_id, tm.country_id)'))
+        ->leftJoin('class_masters as cl', 'cl.id', '=', DB::raw('COALESCE(j.class_id, jd0.class_id, qd0.class_id, tm.class_id)'))
         ->where('j.store_id', $sid)->whereNull('j.deleted_at')
         ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.expected_date', 'c.name', 'jm.name', 'tm.trademark', 'co.name', 'cl.name')
         ->select('j.id', 'j.job_number', 'j.created_at', 'j.expected_date', 'c.name as customer', 'jm.name as job_type', 'tm.trademark', 'co.name as country', 'cl.name as class')
@@ -150957,10 +150957,10 @@ public function job_index()
         ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
         ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
         ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
-        ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
+        ->leftJoin('job_details as jd0', fn ($x) => $x->on('jd0.job_id', '=', 'j.id')->whereRaw('jd0.id = (SELECT MIN(x0.id) FROM job_details x0 WHERE x0.job_id = j.id)'))->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, jd0.job_master_id, qd0.job_id)'))
         ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
-        ->leftJoin('country as co', 'co.id', '=', DB::raw('COALESCE(j.country_id, qd0.country_id, tm.country_id)'))
-        ->leftJoin('class_masters as cl', 'cl.id', '=', DB::raw('COALESCE(j.class_id, qd0.class_id, tm.class_id)'))
+        ->leftJoin('country as co', 'co.id', '=', DB::raw('COALESCE(j.country_id, jd0.country_id, qd0.country_id, tm.country_id)'))
+        ->leftJoin('class_masters as cl', 'cl.id', '=', DB::raw('COALESCE(j.class_id, jd0.class_id, qd0.class_id, tm.class_id)'))
         ->leftJoin('quotations as q', 'q.id', '=', 'j.quotation_id')
         ->where('j.store_id', $sid)->whereNull('j.deleted_at')
         ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.trademark_id', 'c.name', 'jm.name', 'tm.trademark', 'tm.logo', 'co.name', 'cl.name', 'q.quotation_no', 'q.id')
@@ -150995,8 +150995,10 @@ public function job_show($id)
         'activities.documents.user', 'activities.logs.user', 'activities.product:id,name',
     ])->where('store_id', $sid)->findOrFail($id);   // (2026-12-05) was not limited to the user's company
 
-    // job type, class and country: the job's own, else its quotation line's, else the trademark's
-    $qd = $job->quotation_detail_id ? DB::table('quotation_details')->where('id', $job->quotation_detail_id)->first(['job_id', 'class_id', 'country_id']) : null;
+    // job type, class and country: the job's own, else its first job detail's (or quotation line's), else the trademark's
+    // job_details holds the job type, class and country of each mark on the job (the job row often has none)
+    $qd = DB::table('job_details')->where('job_id', $job->id)->orderBy('id')->first(['job_master_id as job_id', 'class_id', 'country_id'])
+        ?: ($job->quotation_detail_id ? DB::table('quotation_details')->where('id', $job->quotation_detail_id)->first(['job_id', 'class_id', 'country_id']) : null);
     $tmRow = $job->trademark_id ? DB::table('trademarks')->where('id', $job->trademark_id)->first(['class_id', 'country_id']) : null;
     $facts = [
         'type' => $job->jobMaster->name ?? (($qd && $qd->job_id) ? DB::table('job_master')->where('id', $qd->job_id)->value('name') : null),
@@ -152711,7 +152713,7 @@ public function job_view($id)
                 'tasks.checklists'
             ]);
         }
-    ])->findOrFail($id);
+    ])->where('store_id', Auth::user()->store_id)->findOrFail($id);   // (2026-12-05) was not limited to the user's company
     
     // ==================== CRITICAL FIX: Build master data per job detail ====================
     $jobMasterDataMap = [];
@@ -153306,7 +153308,7 @@ public function job_report(Request $request)
         ->leftJoin('users as u', 'u.id', '=', 't.assigned_to')
         ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
         ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
-        ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
+        ->leftJoin('job_details as jd0', fn ($x) => $x->on('jd0.job_id', '=', 'j.id')->whereRaw('jd0.id = (SELECT MIN(x0.id) FROM job_details x0 WHERE x0.job_id = j.id)'))->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, jd0.job_master_id, qd0.job_id)'))
         ->leftJoin('products as p', 'p.id', '=', 'a.name')   // the activity's "name" is the service product's id
         ->where('t.store_id', $sid)->whereNull('t.deleted_at')->whereNull('a.deleted_at')->whereNull('j.deleted_at')
         ->where(fn ($w) => $w->where('t.status', '<>', 'Completed')->orWhere(fn ($x) => $x->where('t.status', 'Completed')

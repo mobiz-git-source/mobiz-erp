@@ -192,7 +192,7 @@ class TrademarkCareController extends Controller
         $marks = Trademark::with(['classMaster:id,name', 'country:id,name', 'documents' => fn ($q) => $q->where('shared', 1)])
             ->where('store_id', $l->store_id)->where('customer_id', $l->customer_id)->orderBy('trademark')->get();
         $jobs = DB::table('jobs as j')
-            ->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, qd0.job_id)'))
+            ->leftJoin('job_details as jd0', fn ($x) => $x->on('jd0.job_id', '=', 'j.id')->whereRaw('jd0.id = (SELECT MIN(x0.id) FROM job_details x0 WHERE x0.job_id = j.id)'))->leftJoin('quotation_details as qd0', 'qd0.id', '=', 'j.quotation_detail_id')->leftJoin('job_master as jm', 'jm.id', '=', DB::raw('COALESCE(j.job_master_id, jd0.job_master_id, qd0.job_id)'))
             ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
             ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
             ->where('j.store_id', $l->store_id)->where('j.customer_id', $l->customer_id)->whereNull('j.deleted_at')
