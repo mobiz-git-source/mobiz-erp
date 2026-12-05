@@ -150931,38 +150931,87 @@ public function jobsDash_index(Request $request)
         'renewals', 'renew90', 'renewPast', 'bill', 'drafts', 'types', 'recent', 'dec', 'cur'));
 }
 
+/**
+ * (2026-12-05) Jobs list: every job with its progress (completed tasks / tasks), next task and who has it, overdue,
+ * billing (invoiced / value), filters in the page. One grouped query for the progress, one for the next tasks.
+ */
 public function job_index()
 {
-    $user = Auth::user();
-    $storeId = $user->store_id;
-
-    $jobs = Job::with([
-            'customer', 
-            'country', 
-            'class',
-            'activities.tasks.jobMasterActivityTask','jobDetails.trademark',
-        ])
-        ->where('store_id', $storeId) // ✅ Only store filter
-        ->latest()
-         ->get();
-
-    return view('jobs.index', compact('jobs'));
+    $sid = (int) Auth::user()->store_id;
+    $today = now()->toDateString();
+    $jobs = DB::table('jobs as j')
+        ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
+        ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
+        ->leftJoin('customers as c', 'c.id', '=', 'j.customer_id')
+        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->leftJoin('trademarks as tm', 'tm.id', '=', 'j.trademark_id')
+        ->leftJoin('country as co', 'co.id', '=', 'j.country_id')
+        ->leftJoin('class_masters as cl', 'cl.id', '=', 'j.class_id')
+        ->leftJoin('quotations as q', 'q.id', '=', 'j.quotation_id')
+        ->where('j.store_id', $sid)->whereNull('j.deleted_at')
+        ->groupBy('j.id', 'j.job_number', 'j.created_at', 'j.trademark_id', 'c.name', 'jm.name', 'tm.trademark', 'tm.logo', 'co.name', 'cl.name', 'q.quotation_no', 'q.id')
+        ->select('j.id', 'j.job_number', 'j.created_at', 'j.trademark_id', 'c.name as customer', 'jm.name as job_type', 'tm.trademark', 'tm.logo', 'co.name as country', 'cl.name as class',
+                 'q.quotation_no', 'q.id as quotation_id')
+        ->selectRaw("COUNT(t.id) tasks, SUM(t.status = 'Completed') done, SUM(t.status <> 'Completed' AND t.expected_end_date < ?) overdue,
+                     MAX(t.expected_end_date) due_end", [$today])
+        ->orderByDesc('j.id')->get();
+    $money = DB::table('job_activities')->where('store_id', $sid)->whereNull('deleted_at')->whereIn('job_id', $jobs->pluck('id')->all() ?: [0])
+        ->groupBy('job_id')->selectRaw('job_id, SUM(total_amount) v, SUM(invoice_amount) inv, SUM(paid_amount) paid')->get()->keyBy('job_id');
+    $next = DB::table('job_activity_tasks as t')->join('job_activities as a', 'a.id', '=', 't.job_activity_id')->leftJoin('users as u', 'u.id', '=', 't.assigned_to')
+        ->where('t.store_id', $sid)->whereNull('t.deleted_at')->whereNull('a.deleted_at')->where('t.status', '<>', 'Completed')
+        ->orderBy('a.job_id')->orderBy('t.sequence')->orderBy('t.id')
+        ->get(['a.job_id', 't.task_name', 't.expected_end_date', 'u.name as assignee'])->groupBy('job_id')->map->first();
+    $isAccounts = (bool) (Auth::user()->role->is_accounts ?? false);
+    $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    return view('jobs.index', compact('jobs', 'money', 'next', 'isAccounts', 'dec'));
 }
 
+/**
+ * (2026-12-05) Job page: header facts, progress, every activity with its tasks (status, who, due / done), fees and
+ * invoicing, documents and log; activity feed. The work itself is done on the job workspace (jobs.edit-details).
+ */
 public function job_show($id)
 {
+    $sid = (int) Auth::user()->store_id;
     $job = Job::with([
-        'customer',
-        'country',
-        'class',
-        'activities.department',
-        'activities.assignedUser',
-        'activities.documents',
-        'activities.logs',
-         'activities.product'
-    ])->findOrFail($id);
+        'customer', 'country', 'class', 'jobMaster', 'quotation', 'trademark', 'assignedUser',
+        'activities' => fn ($q) => $q->orderBy('id'),
+        'activities.tasks' => fn ($q) => $q->orderBy('sequence')->orderBy('id'),
+        'activities.tasks.assignedUser', 'activities.assignedUser', 'activities.department',
+        'activities.documents.user', 'activities.logs.user',
+    ])->where('store_id', $sid)->findOrFail($id);   // (2026-12-05) was not limited to the user's company
 
-    return view('jobs.show', compact('job'));
+    $tasks = $job->activities->flatMap->tasks;
+    $today = now()->startOfDay();
+    $stats = [
+        'tasks' => $tasks->count(),
+        'done' => $tasks->where('status', 'Completed')->count(),
+        'late' => $tasks->filter(fn ($t) => $t->status !== 'Completed' && $t->expected_end_date && \Carbon\Carbon::parse($t->expected_end_date)->lt($today))->count(),
+        'start' => $tasks->pluck('start_date')->filter()->min(),
+        'due' => $tasks->pluck('expected_end_date')->filter()->max(),
+        'value' => (float) $job->activities->sum('total_amount'),
+        'invoiced' => (float) $job->activities->sum('invoice_amount'),
+        'paid' => (float) $job->activities->sum('paid_amount'),
+    ];
+    $feed = collect();
+    foreach ($job->activities as $a) {
+        foreach ($a->tasks->where('status', 'Completed') as $t) {
+            $at = $t->end_date ?: $t->updated_at;
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-check', 'tone' => 'ok', 'text' => $t->task_name, 'sub' => ($t->assignedUser->name ?? 'Someone') . ' completed it · ' . $a->name]);
+        }
+        foreach ($a->logs as $l) {
+            $at = $l->logged_at ?: $l->created_at;
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-message-text-outline', 'tone' => 'info', 'text' => trim(($l->status ? $l->status . ': ' : '') . ($l->remarks ?? '')) ?: 'Update', 'sub' => ($l->user->name ?? '') . ' · ' . $a->name]);
+        }
+        foreach ($a->documents as $d) {
+            $at = $d->uploaded_at ?: $d->created_at;
+            if ($at) $feed->push(['at' => \Carbon\Carbon::parse($at), 'icon' => 'mdi-paperclip', 'tone' => 'doc', 'text' => $d->document_name ?: 'Document', 'sub' => ($d->user->name ?? '') . ' attached it · ' . $a->name]);
+        }
+    }
+    $feed = $feed->sortByDesc('at')->take(25)->values();
+    $isAccounts = (bool) (Auth::user()->role->is_accounts ?? false);
+    $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    return view('jobs.show', compact('job', 'stats', 'feed', 'isAccounts', 'dec'));
 }
 
 public function job_edit($id)
@@ -153782,9 +153831,75 @@ public function job_getTaskSubtasks($jobId, $taskId)
     // QuotationController (merged 2026-11-16) -- methods prefixed quotation_
     // ======================================================================
 
-public function quotation_index()
+/**
+ * (2026-12-05) Quotations list, server side: status chips, client-acceptance filter, search, paging (30). Totals, marks,
+ * countries and the job made from each quotation come from grouped queries (one each), not per row.
+ * Non-managers see their own quotations, as before.
+ */
+public function quotation_index(Request $request)
 {
-    return view('quotations.index');
+    $user = Auth::user();
+    $sid = (int) $user->store_id;
+    $own = !$user->isManager();
+    $base = fn () => DB::table('quotations as q')->where('q.store_id', $sid)->whereNull('q.deleted_at')->when($own, fn ($x) => $x->where('q.user_id', $user->id));
+
+    $counts = $base()->groupBy('q.status')->selectRaw('q.status, COUNT(*) n')->pluck('n', 'status');
+    $sentCount = (int) $base()->where('q.status', 'Approved - internal')->where('q.customer_status', 'Sent')->count();
+    $acceptedCount = (int) $base()->where('q.customer_status', 'Approved')->count();
+
+    $st = (string) $request->query('status', '');
+    $cs = (string) $request->query('client', '');
+    $term = trim((string) $request->query('q', ''));
+    $list = $base()
+        ->leftJoin('customers as c', 'c.id', '=', 'q.customer_id')
+        ->leftJoin('users as u', 'u.id', '=', 'q.user_id')
+        ->when($st !== '', fn ($x) => $x->where('q.status', $st))
+        ->when($cs !== '', fn ($x) => $x->where('q.customer_status', $cs))
+        ->when($term !== '', fn ($x) => $x->where(function ($w) use ($term, $sid) {
+            $like = '%' . $term . '%';
+            $w->where('q.quotation_no', 'like', $like)->orWhere('c.name', 'like', $like)
+              ->orWhereExists(fn ($e) => $e->select(DB::raw(1))->from('quotation_details as d')->join('trademarks as t', 't.id', '=', 'd.trademark_id')
+                    ->whereColumn('d.quotation_id', 'q.id')->whereNull('d.deleted_at')->where('t.trademark', 'like', $like));
+        }))
+        ->orderByDesc('q.id')
+        ->select('q.id', 'q.quotation_no', 'q.created_at', 'q.valid_until', 'q.status', 'q.customer_status', 'q.fast_track', 'q.customer_id', 'q.contact_person_id',
+                 'c.name as customer', 'u.name as prepared_by')
+        ->paginate(30)->withQueryString();
+
+    $ids = $list->pluck('id')->all() ?: [0];
+    $totals = DB::table('quotation_activities as a')->join('quotation_details as d', 'd.id', '=', 'a.quotation_detail_id')
+        ->whereIn('d.quotation_id', $ids)->whereNull('a.deleted_at')->whereNull('d.deleted_at')
+        ->groupBy('d.quotation_id')->selectRaw('d.quotation_id, SUM(a.total_amount) t')->pluck('t', 'quotation_id');
+    $lines = DB::table('quotation_details as d')->leftJoin('trademarks as t', 't.id', '=', 'd.trademark_id')->leftJoin('country as co', 'co.id', '=', 'd.country_id')
+        ->leftJoin('class_masters as cl', 'cl.id', '=', 'd.class_id')
+        ->whereIn('d.quotation_id', $ids)->whereNull('d.deleted_at')
+        ->get(['d.quotation_id', 't.id as tm_id', 't.trademark', 'co.name as country', 'cl.name as class'])->groupBy('quotation_id');
+    $jobs = DB::table('jobs')->whereIn('quotation_id', $ids)->whereNull('deleted_at')->groupBy('quotation_id')->selectRaw('quotation_id, COUNT(*) n, MIN(id) first_id')->get()->keyBy('quotation_id');
+    $audits = DB::table('quotation_audit_logs')->whereIn('quotation_id', $ids)->groupBy('quotation_id')->selectRaw('quotation_id, COUNT(*) n')->pluck('n', 'quotation_id');
+    $contacts = DB::table('customer_contacts')->whereIn('id', $list->pluck('contact_person_id')->filter()->all() ?: [0])->pluck('name', 'id');
+
+    $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    return view('quotations.index', compact('list', 'counts', 'sentCount', 'acceptedCount', 'totals', 'lines', 'jobs', 'audits', 'contacts', 'dec', 'st', 'cs', 'term'));
+}
+
+/** (2026-12-05) the client's answer to an approved quotation: Sent / Approved (accepted) / Rejected (declined) / Not Sent */
+public function quotation_setCustomerStatus(Request $request, $id)
+{
+    $v = $request->validate(['customer_status' => 'required|in:Not Sent,Sent,Approved,Rejected']);
+    $q = Quotation::where('store_id', Auth::user()->store_id)->findOrFail($id);
+    if ($q->status !== 'Approved - internal') {
+        return back()->with('error', 'Only an approved quotation can be sent to the client.');
+    }
+    $old = $q->customer_status;
+    if ($old === $v['customer_status']) return back();
+    DB::transaction(function () use ($q, $old, $v) {
+        $q->customer_status = $v['customer_status'];
+        $q->save();
+        QuotationAuditLog::create(['quotation_id' => $q->id, 'user_id' => Auth::id(), 'store_id' => $q->store_id,
+            'field_name' => 'Customer Status', 'old_value' => $old, 'new_value' => $v['customer_status']]);
+    });
+    $words = ['Sent' => 'marked as sent to the client', 'Approved' => 'accepted by the client', 'Rejected' => 'declined by the client', 'Not Sent' => 'marked as not sent'];
+    return back()->with('success', 'Quotation ' . $q->quotation_no . ' ' . $words[$v['customer_status']] . '.');
 }
 
 public function quotation_datatable(Request $request)
@@ -154755,6 +154870,46 @@ public function quotation_getQuotationGroups($id)
     }
 }
 
+/**
+ * (2026-12-05) data for the new proposal PDF (pdf.trademark_proposal_modern): one entry per quotation line (mark, class,
+ * country, service) with its fees by stage (activity group), government fees = activities without VAT, professional
+ * fees = with VAT; totals; the stages in order; each country's time frame, documents and payment terms.
+ */
+private function quotation_proposalData($quotation, $store, int $dec): array
+{
+    $lines = [];
+    $tot = ['gov' => 0.0, 'pro' => 0.0, 'vat' => 0.0, 'total' => 0.0];
+    $stages = [];
+    $countries = [];
+    $cur = '';
+    foreach ($quotation->quotationDetails as $d) {
+        $cur = $cur ?: (string) ($d->currency->currency ?? $d->currency->code ?? '');
+        $groups = [];
+        $lt = ['gov' => 0.0, 'pro' => 0.0, 'vat' => 0.0, 'total' => 0.0];
+        foreach ($d->quotationActivities->sortBy(fn ($a) => [(int) ($a->activity->sequence ?? 0), $a->id]) as $a) {
+            $amt = (float) ($a->amount ?? 0); $vat = (float) ($a->tax ?? 0);
+            $g = trim((string) ($a->activity->group->name ?? 'Services')) ?: 'Services';
+            $groups[$g][] = ['name' => $a->activity->name ?? 'Service', 'amount' => $amt, 'vat' => $vat, 'total' => $amt + $vat, 'gov' => $vat == 0.0];
+            $lt[$vat == 0.0 ? 'gov' : 'pro'] += $amt; $lt['vat'] += $vat; $lt['total'] += $amt + $vat;
+            if (!isset($stages[$g])) $stages[$g] = ['name' => $g, 'items' => []];
+            $stages[$g]['items'][$a->activity->name ?? 'Service'] = true;
+        }
+        foreach ($lt as $k => $v) $tot[$k] += $v;
+        $c = $d->country;
+        if ($c && !isset($countries[$c->id])) {
+            $countries[$c->id] = ['name' => $c->name, 'timeframe' => $c->time_frame, 'description' => $c->description,
+                'documents' => array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $c->required_documents)))),
+                'terms' => array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $c->payment_terms))))];
+        }
+        $lines[] = ['mark' => $d->trademark->trademark ?? null, 'logo' => ($d->trademark && $d->trademark->logo && is_file(public_path('uploads/trademarks/' . $d->trademark->logo))) ? public_path('uploads/trademarks/' . $d->trademark->logo) : null,
+            'class' => $d->class->name ?? null, 'class_desc' => $d->class_description ?: ($d->class->description ?? null), 'country' => $c->name ?? null,
+            'service' => $d->job->name ?? null, 'groups' => $groups, 'tot' => $lt];
+    }
+    $logo = ($store && $store->logo && is_file(public_path('uploads/store/' . $store->logo))) ? public_path('uploads/store/' . $store->logo) : null;
+    return ['pLines' => $lines, 'pTot' => $tot, 'pStages' => array_values($stages), 'pCountries' => array_values($countries),
+        'pCur' => $cur ?: (string) ($store->currency ?? ''), 'pDec' => $dec, 'pLogo' => $logo];
+}
+
 public function quotation_generateProposalPdf($id)  
 {
     // Eager load all necessary relationships
@@ -155149,6 +155304,13 @@ public function quotation_generateProposalPdf($id)
     ];
 
     // Load view and generate PDF
+    // (2026-12-05) the new proposal (company branding, every line and fee, process, documents, terms, acceptance);
+    // ?template=classic keeps the old one
+    if (request('template') !== 'classic') {
+        $pdf = Pdf::loadView('pdf.trademark_proposal_modern', $data + $this->quotation_proposalData($quotation, $store, $currencyDecimals));
+        $pdf->setPaper('A4', 'portrait');
+        return $pdf->stream('Proposal_' . $quotation->quotation_no . '.pdf');
+    }
     $pdf = Pdf::loadView('pdf.trademark_proposal', $data);
     $pdf->setPaper('A4', 'portrait');
     
@@ -163902,206 +164064,256 @@ private function notif_truncateMessage($message, $length = 100)
     // TrademarkController (merged 2026-11-16) -- methods prefixed trademark_
     // ======================================================================
 
+/**
+ * (2026-12-05) Trademarks rework: portfolio list with filters, a trademark page with lifecycle, timeline, renewal,
+ * jobs and quotations; mark image; status changes logged (trademark_status_log); renewal date filled in automatically
+ * (filing date + Trademark::TERM_YEARS) when a mark is registered without one.
+ */
 public function trademark_index()
 {
-    $trademarks = Trademark::with(['customer', 'classMaster', 'country']) // Include country
-        ->store()
-        ->orderBy('id','desc')
-        ->get(); 
-
-    return view('trademarks.index', compact('trademarks'));
+    $trademarks = Trademark::with(['customer:id,name', 'classMaster:id,name', 'country:id,name'])->store()->orderByDesc('id')->get();
+    $jobCounts = DB::table('jobs')->where('store_id', Auth::user()->store_id)->whereNull('deleted_at')->whereNotNull('trademark_id')
+        ->groupBy('trademark_id')->selectRaw('trademark_id, COUNT(*) n')->pluck('n', 'trademark_id');
+    $statuses = Trademark::getStatuses();
+    return view('trademarks.index', compact('trademarks', 'jobCounts', 'statuses'));
 }
 
-public function trademark_create()
-    {
-        // Get only customers where is_customer = 'Yes'
-        $customers = Customer::where('is_customer', 'Yes')
-          
-            ->Store()->get();
-            
-        $classes = ClassMaster::Store()->get();
-        $statuses = Trademark::getStatuses();
-        $country = Country::store()->get();
+private function trademark_formData(): array
+{
+    return [
+        'customers' => Customer::where('is_customer', 'Yes')->Store()->orderBy('name')->get(['id', 'name']),
+        'classes' => ClassMaster::Store()->orderByRaw('CAST(name AS UNSIGNED), name')->get(['id', 'name', 'description']),
+        'statuses' => Trademark::getStatuses(),
+        'country' => Country::store()->orderBy('name')->get(['id', 'name']),
+    ];
+}
 
-        return view('trademarks.create', compact('customers', 'classes', 'statuses','country'));
+public function trademark_create(Request $request)
+{
+    $d = $this->trademark_formData();
+    $d['prefill'] = ['customer_id' => $request->query('customer_id')];
+    return view('trademarks.create', $d);
+}
+
+/** shared validation for create / update */
+private function trademark_validate(Request $request): array
+{
+    $filed = ['Filed', 'Under Examination', 'Published', 'Registered'];
+    $v = $request->validate([
+        'customer_id'       => ['required', \Illuminate\Validation\Rule::exists('customers', 'id')->where('store_id', Auth::user()->store_id)],
+        'trademark'         => 'required|string|max:255',
+        'mark_type'         => 'nullable|in:' . implode(',', Trademark::MARK_TYPES),
+        'applicant_name'    => 'nullable|string|max:255',
+        'class_id'          => ['required', \Illuminate\Validation\Rule::exists('class_masters', 'id')->where('store_id', Auth::user()->store_id)],
+        'country_id'        => 'required|exists:country,id',
+        'status'            => 'required|in:' . implode(',', Trademark::getStatuses()),
+        'application_no'    => 'nullable|required_if:status,' . implode(',', $filed) . '|string|max:100',
+        'application_date'  => 'nullable|required_if:status,' . implode(',', $filed) . '|date',
+        'publication_date'  => 'nullable|date',
+        'registration_no'   => 'nullable|string|max:100',
+        'registration_date' => 'nullable|date',
+        'renewal_date'      => 'nullable|date',
+        'goods_services'    => 'nullable|string|max:5000',
+        'notes'             => 'nullable|string|max:5000',
+        'logo'              => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+    ], [
+        'application_no.required_if' => 'The application number is needed once the mark is filed.',
+        'application_date.required_if' => 'The application date is needed once the mark is filed.',
+    ]);
+    if (empty($v['applicant_name'])) {
+        $v['applicant_name'] = (string) Customer::where('id', $v['customer_id'])->value('name');
     }
+    $v['renewal_date'] = $this->trademark_autoRenewal($v['status'], $v['application_date'] ?? null, $v['registration_date'] ?? null, $v['renewal_date'] ?? null);
+    unset($v['logo']);
+    return $v;
+}
+
+/** renewal = filing date + term when the mark is registered and no renewal date is given */
+private function trademark_autoRenewal(string $status, $appDate, $regDate, $renewal)
+{
+    if ($renewal || $status !== 'Registered') return $renewal ?: null;
+    $base = $appDate ?: $regDate;
+    return $base ? \Carbon\Carbon::parse($base)->addYears(Trademark::TERM_YEARS)->toDateString() : null;
+}
+
+/** saves an uploaded mark image (compressed) and returns its file name; removes the old one */
+private function trademark_saveLogo(Request $request, Trademark $tm): void
+{
+    $dir = public_path('uploads/trademarks');
+    if ($request->boolean('remove_logo') && $tm->logo) {
+        @unlink($dir . '/' . $tm->logo);
+        $tm->logo = null;
+    }
+    $file = $request->file('logo');
+    if (!$file || !$file->isValid()) return;
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    $ext = strtolower($file->getClientOriginalExtension() ?: 'png');
+    $name = $tm->store_id . '-' . $tm->id . '-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(6)) . '.' . $ext;
+    $file->move($dir, $name);
+    \App\Services\DmsFileCompressor::compressInPlace($dir . '/' . $name);
+    if ($tm->logo) @unlink($dir . '/' . $tm->logo);
+    $tm->logo = $name;
+}
 
 public function trademark_store(Request $request)
 {
-    $validated = $request->validate([
-        'customer_id'      => 'required|exists:customers,id',
-        'trademark'        => 'required|string|max:255',
-        'applicant_name'   => 'required|string|max:255',
-        'class_id'         => 'required|exists:class_masters,id',
-        'country_id'       => 'required|string|max:100',
-        'status'           => 'required|in:' . implode(',', Trademark::getStatuses()),
-        'application_no'   => 'nullable|string|max:100',
-        'application_date' => 'nullable|date',
-        'renewal_date'     => 'nullable|date',
-    ]);
+    $validated = $this->trademark_validate($request);
 
     // ✅ IDEMPOTENCY GUARD — blocks duplicate create on double-click or retry.
     $idempotencyToken = $request->input('idempotency_token');
-
     if (empty($idempotencyToken)) {
-        return back()->withInput()
-            ->with('error', 'Missing idempotency token. Please refresh the page and try again.');
+        return back()->withInput()->with('error', 'Missing idempotency token. Please refresh the page and try again.');
     }
-
     $existing = DB::table('idempotency_tokens')->where('token', $idempotencyToken)->first();
-
     if ($existing) {
-        $message = $existing->result_invoice_no
-            ? "Trademark already created (Ref: {$existing->result_invoice_no}). Duplicate request ignored."
-            : 'This creation request was already processed. Duplicate request ignored.';
-
-        return redirect()->route('trademarks.index')->with('info', $message);
+        return $existing->result_invoice_no
+            ? redirect()->route('trademarks.show', $existing->result_invoice_no)->with('info', 'This trademark was already created. Duplicate request ignored.')
+            : redirect()->route('trademarks.index')->with('info', 'This creation request was already processed. Duplicate request ignored.');
     }
-
     $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
-        'token'      => $idempotencyToken,
-        'form_type'  => 'trademark_create',
-        'store_id'   => Auth::user()->store_id,
-        'user_id'    => Auth::id(),
-        'created_at' => now(),
-        'updated_at' => now(),
+        'token' => $idempotencyToken, 'form_type' => 'trademark_create', 'store_id' => Auth::user()->store_id,
+        'user_id' => Auth::id(), 'created_at' => now(), 'updated_at' => now(),
     ]);
-
     if (!$inserted) {
-        return back()->withInput()
-            ->with('error', 'This submission is already being processed.');
+        return back()->withInput()->with('error', 'This submission is already being processed.');
     }
 
     DB::beginTransaction();
     try {
-        $validated['user_id']  = Auth::id();
+        $validated['user_id'] = Auth::id();
         $validated['store_id'] = Auth::user()->store_id;
-
-        // Trademark::create() already returns the created model — no model
-        // change needed. (Unlike the Model::create_xxx() factory pattern
-        // used in a few other controllers.)
         $trademark = Trademark::create($validated);
-
-        // ✅ Record the result on the token
-        DB::table('idempotency_tokens')
-            ->where('token', $idempotencyToken)
-            ->update([
-                'result_invoice_no' => $trademark->id,
-                'updated_at'        => now(),
-            ]);
-
+        \App\Models\TrademarkStatusLog::record($trademark, null, $trademark->status, 'Trademark added');
+        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->update(['result_invoice_no' => $trademark->id, 'updated_at' => now()]);
         DB::commit();
-
-        return redirect()->route('trademarks.index')
-            ->with('success', 'Trademark created successfully.');
-
     } catch (\Exception $e) {
         DB::rollBack();
         DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-
-        return back()->withInput()
-            ->with('error', 'Error creating Trademark: ' . $e->getMessage());
+        return back()->withInput()->with('error', 'Error creating Trademark: ' . $e->getMessage());
     }
+    $this->trademark_saveLogo($request, $trademark);
+    $trademark->save();
+
+    return redirect()->route('trademarks.show', $trademark->id)->with('success', 'Trademark ' . $trademark->trademark . ' added.');
 }
 
 public function trademark_show(Trademark $trademark)
-    {
-        abort_unless((int) $trademark->store_id === (int) Auth::user()->store_id, 404);   // (2026-11-16) other stores' records
-        $trademark->load(['customer', 'classMaster', 'user']);
-        return view('trademarks.show', compact('trademark'));
-    }
+{
+    abort_unless((int) $trademark->store_id === (int) Auth::user()->store_id, 404);   // (2026-11-16) other stores' records
+    $trademark->load(['customer', 'classMaster', 'country', 'user', 'statusLog.user']);
+    $sid = (int) Auth::user()->store_id;
+
+    $jobs = DB::table('jobs as j')
+        ->leftJoin('job_master as jm', 'jm.id', '=', 'j.job_master_id')
+        ->leftJoin('job_activities as a', fn ($x) => $x->on('a.job_id', '=', 'j.id')->whereNull('a.deleted_at'))
+        ->leftJoin('job_activity_tasks as t', fn ($x) => $x->on('t.job_activity_id', '=', 'a.id')->whereNull('t.deleted_at'))
+        ->where('j.store_id', $sid)->whereNull('j.deleted_at')->where('j.trademark_id', $trademark->id)
+        ->groupBy('j.id', 'j.job_number', 'j.created_at', 'jm.name')
+        ->select('j.id', 'j.job_number', 'j.created_at', 'jm.name as job_type')
+        ->selectRaw("COUNT(t.id) tasks, SUM(t.status = 'Completed') done")
+        ->orderByDesc('j.id')->get();
+
+    $quotes = DB::table('quotation_details as qd')->join('quotations as q', 'q.id', '=', 'qd.quotation_id')
+        ->where('qd.store_id', $sid)->whereNull('qd.deleted_at')->whereNull('q.deleted_at')->where('qd.trademark_id', $trademark->id)
+        ->orderByDesc('q.id')->get(['q.id', 'q.quotation_no', 'q.status', 'q.created_at', 'q.total_cost']);
+
+    $siblings = Trademark::store()->with(['classMaster:id,name', 'country:id,name'])
+        ->where('customer_id', $trademark->customer_id)->where('id', '<>', $trademark->id)->orderBy('trademark')->limit(12)->get();
+
+    $statuses = Trademark::getStatuses();
+    return view('trademarks.show', compact('trademark', 'jobs', 'quotes', 'siblings', 'statuses'));
+}
 
 public function trademark_edit($id)
 {
     $trademark = Trademark::where('store_id', Auth::user()->store_id)->findOrFail($id);
-    
-    $customers = Customer::where('is_customer', 'Yes')
-        ->Store()
-        ->get();
-        
-    $classes = ClassMaster::Store()->get();
-    $statuses = Trademark::getStatuses();
-    $country = Country::store()->get();
-
-    return view('trademarks.edit', compact('trademark', 'customers', 'classes', 'statuses','country'));
+    return view('trademarks.edit', ['trademark' => $trademark] + $this->trademark_formData());
 }
 
 public function trademark_update(Request $request, $id)
 {
+    $trademark = Trademark::where('store_id', Auth::user()->store_id)->findOrFail($id);
+    $validated = $this->trademark_validate($request);
+
     // ✅ IDEMPOTENCY GUARD — blocks duplicate update on double-click or retry.
     $idempotencyToken = $request->input('idempotency_token');
-
     if (empty($idempotencyToken)) {
-        return back()->withInput()
-            ->with('error', 'Missing idempotency token. Please refresh the page and try again.');
+        return back()->withInput()->with('error', 'Missing idempotency token. Please refresh the page and try again.');
     }
-
-    $existing = DB::table('idempotency_tokens')->where('token', $idempotencyToken)->first();
-
-    if ($existing) {
-        $message = $existing->result_invoice_no
-            ? "Trademark already updated (Ref: {$existing->result_invoice_no}). Duplicate request ignored."
-            : 'This update request was already processed. Duplicate request ignored.';
-
-        return redirect()->route('trademarks.index')->with('info', $message);
+    if (DB::table('idempotency_tokens')->where('token', $idempotencyToken)->exists()) {
+        return redirect()->route('trademarks.show', $trademark->id)->with('info', 'This update was already saved. Duplicate request ignored.');
     }
-
     $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
-        'token'      => $idempotencyToken,
-        'form_type'  => 'trademark_update',
-        'store_id'   => Auth::user()->store_id,
-        'user_id'    => Auth::id(),
-        'created_at' => now(),
-        'updated_at' => now(),
+        'token' => $idempotencyToken, 'form_type' => 'trademark_update', 'store_id' => Auth::user()->store_id,
+        'user_id' => Auth::id(), 'created_at' => now(), 'updated_at' => now(),
     ]);
-
     if (!$inserted) {
-        return back()->withInput()
-            ->with('error', 'This submission is already being processed.');
+        return back()->withInput()->with('error', 'This submission is already being processed.');
     }
 
     DB::beginTransaction();
     try {
-        $validated = $request->validate([
-            'customer_id'      => 'required|exists:customers,id',
-            'trademark'        => 'required|string|max:255',
-            'applicant_name'   => 'required|string|max:255',
-            'class_id'         => 'required|exists:class_masters,id',
-            'country_id'       => 'required|string|max:100',
-            'status'           => 'required|in:' . implode(',', Trademark::getStatuses()),
-            'application_no'   => 'nullable|string|max:100',
-            'application_date' => 'nullable|date',
-            'renewal_date'     => 'nullable|date',
-        ]);
-
-        $trademark = Trademark::where('store_id', Auth::user()->store_id)->findOrFail($id);
-        $trademark->update($validated);
-
-        // ✅ Record the result on the token
-        DB::table('idempotency_tokens')
-            ->where('token', $idempotencyToken)
-            ->update([
-                'result_invoice_no' => $trademark->id,
-                'updated_at'        => now(),
-            ]);
-
+        $from = $trademark->status;
+        $trademark->fill($validated);
+        $this->trademark_saveLogo($request, $trademark);
+        $trademark->save();
+        if ($from !== $trademark->status) {
+            \App\Models\TrademarkStatusLog::record($trademark, $from, $trademark->status, 'Changed on the edit form');
+        }
+        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->update(['result_invoice_no' => $trademark->id, 'updated_at' => now()]);
         DB::commit();
-
-        return redirect()->route('trademarks.index')
-            ->with('success', 'Trademark updated successfully.');
-
     } catch (\Exception $e) {
         DB::rollBack();
         DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-
-        return back()->withInput()
-            ->with('error', 'Error updating Trademark: ' . $e->getMessage());
+        return back()->withInput()->with('error', 'Error updating Trademark: ' . $e->getMessage());
     }
+
+    return redirect()->route('trademarks.show', $trademark->id)->with('success', 'Trademark updated.');
+}
+
+/** (2026-12-05) move a trademark to another status from its page, with the dates that stage brings and a note */
+public function trademark_setStatus(Request $request, $id)
+{
+    $tm = Trademark::where('store_id', Auth::user()->store_id)->findOrFail($id);
+    $v = $request->validate([
+        'status'            => 'required|in:' . implode(',', Trademark::getStatuses()),
+        'note'              => 'nullable|string|max:500',
+        'application_no'    => 'nullable|string|max:100',
+        'application_date'  => 'nullable|date',
+        'publication_date'  => 'nullable|date',
+        'registration_no'   => 'nullable|string|max:100',
+        'registration_date' => 'nullable|date',
+        'renewal_date'      => 'nullable|date',
+    ]);
+    $to = $v['status'];
+    foreach (['application_no', 'application_date', 'publication_date', 'registration_no', 'registration_date', 'renewal_date'] as $f) {
+        if (!empty($v[$f])) $tm->{$f} = $v[$f];
+    }
+    if (in_array($to, ['Filed', 'Under Examination', 'Published', 'Registered'], true) && (!$tm->application_no || !$tm->application_date)) {
+        return back()->with('error', 'Enter the application number and date: they are needed from "Filed" on.');
+    }
+    $tm->renewal_date = $this->trademark_autoRenewal($to, $tm->application_date, $tm->registration_date, $tm->renewal_date);
+    $from = $tm->status;
+    $tm->status = $to;
+    DB::transaction(function () use ($tm, $from, $to, $v) {
+        $tm->save();
+        if ($from !== $to || !empty($v['note'])) {
+            \App\Models\TrademarkStatusLog::record($tm, $from, $to, $v['note'] ?? null);
+        }
+    });
+    return back()->with('success', $from === $to ? 'Note added.' : $tm->trademark . ' moved to ' . $to . '.');
 }
 
 public function trademark_destroy(Request $request, Trademark $trademark)
 {
         abort_unless((int) $trademark->store_id === (int) Auth::user()->store_id, 404);   // (2026-11-16) other stores' records
+    // (2026-12-05) a mark that jobs or quotations use is kept (they would lose their trademark)
+    $usedJobs = DB::table('jobs')->where('trademark_id', $trademark->id)->whereNull('deleted_at')->count();
+    $usedQuotes = DB::table('quotation_details')->where('trademark_id', $trademark->id)->whereNull('deleted_at')->count();
+    if ($usedJobs || $usedQuotes) {
+        return redirect()->route('trademarks.show', $trademark->id)
+            ->with('error', 'Not deleted: ' . $trademark->trademark . ' is used by ' . collect([$usedJobs ? $usedJobs . ' job(s)' : null, $usedQuotes ? $usedQuotes . ' quotation line(s)' : null])->filter()->implode(' and ') . '.');
+    }
     // ✅ IDEMPOTENCY GUARD — blocks duplicate delete on double-click or retry.
     $idempotencyToken = $request->input('idempotency_token');
 

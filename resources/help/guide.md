@@ -514,3 +514,29 @@ Keywords: task list, my tasks, overdue tasks, due today, reassign task, change d
 2. Click **Mine** for your own tasks, **Unassigned** for tasks with nobody on them, **Completed (30 days)** for what was finished recently. Search, or filter by person and job type.
 3. The person icon next to a task reassigns it or moves its due date (managers and accounts). The person gets a notification and the job's log records the change.
 4. **Work** opens the job workspace to start or complete the task.
+## Jobs list and the job page
+Keywords: jobs, job list, job progress, job page, tasks, overdue job, job billing, work on tasks
+1. [Jobs](/jobs) lists every job with its progress (completed tasks out of all tasks), the next task with who has it and its due date, and how much is invoiced. Click **In progress**, **Overdue**, **Not planned** or **Completed** to filter; search by job, client, mark or quotation; filter by job type or person.
+2. A job is created from an approved quotation (Quotations › ⋯ › **Create job**).
+3. Open a job to see the mark, client, quotation, job type, start and expected finish, the progress ring and the value, invoiced and collected amounts. Each activity shows its tasks (done, due, overdue, who has it), its fee and invoicing, and its documents. **Activity** on the right lists what happened last.
+4. **Work on tasks** opens the job workspace where tasks are started, completed, reassigned and documents added. **Invoice** (accounts users) and **Purchase** are at the top.
+## Quotations list (jobs / trademarks)
+Keywords: quotation list, quotation status, send quotation to client, client accepted, client declined, proposal pdf, proforma, create job from quotation
+1. [Quotations](/quotations) shows each quotation with its marks, countries, total, validity, internal approval and the client's answer. Click a status above the list to filter; **Waiting for the client** shows approved quotations sent and not yet answered.
+2. Search by quotation number, client or mark. 30 quotations a page.
+3. Once a quotation is **Approved** internally: **Proposal** opens the proposal PDF; the **⋯** menu has the proforma invoice, **Create job**, and the client's answer: **Sent to the client**, **Accepted by the client**, **Declined by the client**. Each answer is kept in the quotation's change history.
+4. A validity date in amber is close (7 days or less); in red it has passed. Accepted, declined or converted quotations are not flagged.
+## Jobs & Trademarks dashboard
+Keywords: jobs dashboard, trademark dashboard, job progress, overdue tasks, team workload, renewals
+1. Open [Jobs & Trademarks](/jobs-dashboard) (or click **Jobs** in the sidebar). The tiles show quotations, approved quotations with no job yet, jobs in progress, overdue tasks, invoices to approve and trademarks; click a tile to open that list.
+2. **Jobs in progress** shows each job's progress (completed tasks out of all tasks), its next task, who has it and when it is due. A job with a task past its date is marked overdue.
+3. **Needs attention** lists only what is waiting: tasks past their date, quotations and activities to approve, draft invoices, open tasks with nobody assigned, trademarks without a renewal date and renewals already late.
+
+## Trademarks
+Keywords: trademark, mark, renewal date, application number, registration, trademark status, class, country, logo
+1. [Trademarks](/trademarks) lists every client's marks. Click a coloured status above the list to see only those marks, or **Renewal in 90 days** / **No renewal date**. Search by mark, client or application number, and filter by client, country or class. **CSV** downloads what is shown.
+2. **New trademark**: the mark and its type (word, logo …), the client (the applicant is the client unless you type another owner), the class and country, and the status. From **Filed** on, the application number and date are required. Add the mark's image on the right.
+3. Open a mark to see its lifecycle (New → Filed → Under Examination → Published → Registered), the renewal countdown, the jobs and quotations for it, and the client's other marks.
+4. **Update status** on the mark's page moves it to the next stage with the dates of that stage (publication date, registration number and date) and a note. Every change goes into the mark's **Timeline** with who made it.
+5. When a mark becomes **Registered** without a renewal date, the renewal date is set to 10 years from the application date. You can change it.
+6. A mark used by a job or a quotation cannot be deleted.
