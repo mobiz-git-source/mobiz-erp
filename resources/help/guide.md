@@ -172,6 +172,13 @@ Keywords: sales return, so return, return from customer, credit for return, conf
 2. **New return** opens the return form as before. A draft: **Open & confirm** to check the lines and confirm it, or cancel the draft (nothing was posted).
 3. A confirmed return: **Reverse** posts it back on its own date (stock out again, VAT and credit reversed) after the same check as before (a return used in a credit allocation must be undone there first); give the reason. The history button shows the reversal record.
 
+## App access (which icons a user sees in the mobile app)
+Keywords: app access, mobile app icons, app permissions, app menu, give app access, remove app icon, driver app, salesman app, app role
+1. [App access](/app-access) (also **App access** next to a user on [Users](/user)) lists the app users. **role** means the user sees every icon of their app role's screens, as before; **own** means they have their own list.
+2. Pick a user: every icon the company has in the app shows by screen (Home, Customer, Driver, Store). Tick the icons the user should have and untick the ones they should not. An icon from another screen can be given too: choose **on** the screen where it should show; it must be a screen the user's app opens (shown at the top).
+3. **Save**. The user gets the new icons the next time the app starts or after logging in again. **Back to role default** gives them their role's icons again; **Copy from** gives them the same list as another user.
+4. Icons a company does not have (switched off for the company) never show, whatever is ticked.
+
 ## POS sale
 Keywords: pos, point of sale, counter, cash sale, shop sale, open counter, close counter
 1. Open the counter: [New counter](/pos/counter/new).

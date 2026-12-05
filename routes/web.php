@@ -388,6 +388,11 @@ Route::get('/products/{id}/units', [MobizErpController::class, 'production_getUn
     Route::get('profile-update', [MobizErpController::class, 'storeMaster_edit'])->name('profile-update');
     // Route::get('user', [MobizErpController::class, 'userMaster_index']);
     // (2026-11-16) was Route::resource('user', UserController::class) - explicit routes, only actions that exist
+    // (2026-12-06) App access: the mobile app icons of each app user (role default, or their own list)
+    Route::get('app-access', [\App\Http\Controllers\AppAccessController::class, 'index'])->name('app-access');
+    Route::post('app-access/{user}', [\App\Http\Controllers\AppAccessController::class, 'save'])->whereNumber('user')->name('app-access.save');
+    Route::post('app-access/{user}/reset', [\App\Http\Controllers\AppAccessController::class, 'reset'])->whereNumber('user')->name('app-access.reset');
+    Route::post('app-access/{user}/copy', [\App\Http\Controllers\AppAccessController::class, 'copy'])->whereNumber('user')->name('app-access.copy');
     Route::get('user', [MobizErpController::class, 'userMaster_index'])->name('user.index');
     Route::get('user/create', [MobizErpController::class, 'userMaster_create'])->name('user.create');
     Route::post('user', [MobizErpController::class, 'userMaster_store'])->name('user.store');

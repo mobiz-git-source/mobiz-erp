@@ -9,9 +9,36 @@ use App\Mobile\Models\StoreAppicon;
 use App\Mobile\Models\AppIcon;
 class StoreAppiconController extends Controller
 {
-    //
+    /**
+     * (2026-12-06) App access per user: a user given their own icons on the ERP's App access page gets exactly those
+     * on each screen (same reply shape as before); everyone else gets the company's icons of the screen, as before.
+     * Returns null when the user has no own icons (or is not logged in).
+     */
+    private function custom(Request $request, string $screen)
+    {
+        try {
+            $user = auth('api')->user();
+            if (!$user || !\App\Services\AppAccess::ready()) return null;
+            $ticks = \App\Services\AppAccess::ticks((int) $user->id);
+            if (!$ticks) return null;
+            $ids = array_keys(array_filter($ticks, fn ($on) => $on === $screen));
+            $rows = StoreAppicon::with('icon')->Store($user->store_id)->whereIn('app_icons_id', $ids ?: [0])->orderBy('id')->get()
+                ->filter(fn ($item) => $item->icon->isNotEmpty())
+                ->unique('app_icons_id')
+                ->map(function ($item) use ($screen) {
+                    $item->icon->transform(function ($icon) use ($screen) { $icon->parameters = $screen; return $icon; });
+                    return $item;
+                })->values();
+            return $rows->isNotEmpty() ? response()->json(['success' => $rows, 'messages' => []])
+                : response()->json(['success' => false, 'messages' => ['No data found']]);
+        } catch (\Throwable $e) {
+            return null;   // fall back to the company's icons
+        }
+    }
+
     public function icons(Request $request)
 {
+    if ($r = $this->custom($request, 'Home')) return $r;
     try {
         // Fetch the data with the relationship filtered by 'parameters = Home'
         $storeAppIcons = StoreAppicon::with(['icon' => function ($query) {
@@ -34,6 +61,7 @@ class StoreAppiconController extends Controller
 }
 public function icons_customer(Request $request)
 {
+    if ($r = $this->custom($request, 'Customer')) return $r;
     try {
         $storeAppIcons = StoreAppicon::with(['icon' => function ($query) {
             $query->where('parameters', 'Customer');
@@ -55,6 +83,7 @@ public function icons_customer(Request $request)
 }
 public function icons_driver(Request $request)
 {
+    if ($r = $this->custom($request, 'Driver')) return $r;
     try {
         $storeAppIcons = StoreAppicon::with(['icon' => function ($query) {
             $query->where('parameters', 'Driver')
@@ -91,6 +120,7 @@ public function icons_driver(Request $request)
 
     public function icons_store(Request $request)
 {
+    if ($r = $this->custom($request, 'Store')) return $r;
     try {
         // Fetch the data with the relationship filtered by 'parameters = Home'
         $storeAppIcons = StoreAppicon::with(['icon' => function ($query) {

@@ -145,9 +145,27 @@ if ($store->allow_access === 'No') {
         'authorisation' => [
             'token' => $token,
             'type' => 'bearer',
-        ]
+        ],
+        // (2026-12-06) the icons this user may use, by screen (same as GET /api/app-access)
+        'app_access' => $this->appAccess($user),
     ]);
 }
+
+    /** (2026-12-06) the user's icons by screen; null if it cannot be worked out (the app then uses its role rule) */
+    private function appAccess($user): ?array
+    {
+        try {
+            $a = \App\Services\AppAccess::forUser($user);
+            $screens = [];
+            foreach (\App\Services\AppAccess::SCREENS as $sc) {
+                $screens[$sc] = array_map(fn ($i) => ['id' => (int) $i->id, 'name' => $i->name, 'url' => $i->url, 'icon' => $i->icon, 'image' => $i->image,
+                    'screen' => $sc, 'home_screen' => $i->screen], $a['icons'][$sc]);
+            }
+            return ['custom' => $a['custom'], 'role_screens' => $a['screens'], 'screens' => $screens];
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
 
     public function register(Request $request){
         $request->validate([
