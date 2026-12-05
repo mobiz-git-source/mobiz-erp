@@ -546,6 +546,16 @@ Keywords: trademark class, Nice classification, class 1-45, goods, services, act
 2. [Activity groups](/activity-groups) group the stages of a job type (e.g. Government fees, Professional fees) and show which job types use each.
 3. A class or group in use cannot be deleted.
 
+## Working on a job's tasks (job workspace)
+Keywords: work on tasks, start task, complete task, end task, assign task, hand over, skip ahead, checklist, task form, sub-task, job notes, job documents
+1. Open a job and click **Work on tasks** (also the play button on Jobs and **Work** on Tasks). The stages are on the left; the current stage is open. A stage opens when the stage before it is complete.
+2. **Assign** (operations, admins, accounts, marketing managers): choose who does a task and by when. The list shows the people of the task's department first. A task can be assigned once the task before it is done.
+3. The person a task is assigned to clicks **Start**, then **Complete**. Completing asks who does the next task and by when (unless it already has someone), and notifies them.
+4. **Skip ahead** (only on tasks that allow it): the task stays open and the next task is handed over now; complete it later.
+5. Open a task's details to tick its **checklist** (with remarks and a valid-until date where needed), fill its **form** (fields marked * are required before completing) and update its **sub-tasks**.
+6. Each stage has **Notes** for the team and **Documents** (upload several files at once).
+7. **Classic** at the top opens the previous workspace, still used for task reports and for adding stages or tasks to a job.
+
 ## Jobs board
 Keywords: jobs board, kanban, job pipeline, job stages, ready to invoice, my jobs, overdue jobs
 1. [Jobs board](/jobs-board) (also **Board** on Jobs and the dashboard) shows every open job as a card: **To start**, **In progress**, **Ready to invoice** (all tasks done, not fully invoiced) and **Done** (finished in the last 60 days).

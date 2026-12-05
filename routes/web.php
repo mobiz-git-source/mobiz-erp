@@ -2081,6 +2081,13 @@ Route::get('/jobs-dashboard', [MobizErpController::class, 'jobsDash_index'])->na
 Route::middleware('auth')->get('/jobs-board', [\App\Http\Controllers\JobsBoardController::class, 'index'])->name('jobs.board');   // (2026-12-05)
 Route::get('/jobs', [MobizErpController::class, 'job_index'])->name('jobs.index');
 Route::get('/jobs/{id}', [MobizErpController::class, 'job_show'])->name('jobs.show');
+// (2026-12-05) job workspace, rebuilt: one action at a time (JobWorkController); the classic one stays at jobs.edit-details
+Route::middleware('auth')->prefix('jobs/{id}/work')->name('jobs.work')->group(function () {
+    Route::get('/', [\App\Http\Controllers\JobWorkController::class, 'show'])->name('');
+    foreach (['assign', 'start', 'finish', 'checklist', 'forms', 'subtask', 'note', 'document'] as $act) {
+        Route::post($act, [\App\Http\Controllers\JobWorkController::class, $act])->name('.' . $act);
+    }
+});
 // (2026-11-16) was Route::resource('notification-rule', NotificationRuleController::class) - explicit routes, only actions that exist
 Route::get('notification-rule', [MobizErpController::class, 'notifRule_index'])->name('notification-rule.index');
 Route::get('notification-rule/create', [MobizErpController::class, 'notifRule_create'])->name('notification-rule.create');

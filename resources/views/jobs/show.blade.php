@@ -83,7 +83,7 @@
           <a class="mz-hb" href="{{ route('jobs.index') }}"><i class="mdi mdi-arrow-left"></i> Jobs</a>
           @if($isAccounts)<a class="mz-hb" href="{{ route('jobs.edit', $job->id) }}"><i class="mdi mdi-receipt-text-outline"></i> Invoice</a>@endif
           <a class="mz-hb" href="{{ route('jobs.create-purchase', $job->id) }}"><i class="mdi mdi-cart-outline"></i> Purchase</a>
-          <a class="mz-hb solid" href="{{ route('jobs.edit-details', $job->id) }}"><i class="mdi mdi-play-circle-outline"></i> Work on tasks</a>
+          <a class="mz-hb solid" href="{{ route('jobs.work', $job->id) }}"><i class="mdi mdi-play-circle-outline"></i> Work on tasks</a>
         </div>
       </div>
 
