@@ -73,7 +73,7 @@
   dialog.dx-dlg { border:0; border-radius:16px; padding:0; width:min(520px, 94vw); box-shadow:0 30px 80px -20px rgba(30,27,58,.45); font-family:inherit; --accent:var(--mz-accent, #4f46e5); }
   dialog.dx-dlg * { box-sizing:border-box; } dialog.dx-dlg::backdrop { background:rgba(17,24,39,.45); }
   .dx-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
-  .dx-dlg .b { padding:14px 18px; display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:.84rem; }
+  .dx-dlg .b { position:static; border-radius:0;  padding:14px 18px; display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:.84rem; }
   .dx-dlg label { display:flex; flex-direction:column; gap:4px; font-size:.7rem; font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:#64748b; }
   .dx-dlg input, .dx-dlg select, .dx-dlg textarea { height:36px; border:1px solid #e3e7ef; border-radius:9px; padding:0 9px; font:inherit; font-size:.84rem; text-transform:none; letter-spacing:0; color:#1f2937; }
   .dx-dlg textarea { height:auto; padding:7px 9px; } .dx-dlg .w { grid-column:1 / -1; } .dx-dlg .was { grid-column:1 / -1; background:#f6f7fb; border-radius:10px; padding:8px 10px; font-size:.8rem; color:#475569; }

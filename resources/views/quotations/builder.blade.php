@@ -68,7 +68,7 @@
   dialog.qb-dlg { border:0; border-radius:16px; padding:0; width:min(440px, 94vw); box-shadow:0 30px 80px -20px rgba(30,27,58,.45); font-family:inherit; --accent:var(--mz-accent, #4f46e5); }
   dialog.qb-dlg * { box-sizing:border-box; } dialog.qb-dlg::backdrop { background:rgba(17,24,39,.45); }
   .qb-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
-  .qb-dlg .b { padding:14px 18px; font-size:.84rem; } .qb-dlg .f { display:flex; justify-content:flex-end; gap:8px; padding:0 18px 16px; } .qb-dlg .mz-btn { height:34px; }
+  .qb-dlg .b { position:static; border-radius:0;  padding:14px 18px; font-size:.84rem; } .qb-dlg .f { display:flex; justify-content:flex-end; gap:8px; padding:0 18px 16px; } .qb-dlg .mz-btn { height:34px; }
   .qb-dlg select, .qb-dlg textarea { width:100%; border:1px solid #e3e7ef; border-radius:10px; padding:8px 10px; font:inherit; }
 </style>
 

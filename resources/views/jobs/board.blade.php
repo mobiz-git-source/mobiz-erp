@@ -45,7 +45,7 @@
   .kb-type { font-size:.7rem; color:var(--muted); margin-bottom:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .kb-stage { display:inline-flex; align-items:center; gap:4px; font-size:.7rem; font-weight:700; color:#4338ca; background:#eef0ff; border-radius:6px; padding:2px 7px; margin-bottom:7px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .kb-prog { display:flex; align-items:center; gap:8px; font-size:.68rem; color:var(--muted); }
-  .kb-prog .b { flex:1; height:6px; border-radius:6px; background:#eef0f6; overflow:hidden; } .kb-prog .b i { display:block; height:100%; background:linear-gradient(90deg, #6366f1, #8b5cf6); }
+  .kb-prog .b { position:static; border-radius:0;  flex:1; height:6px; border-radius:6px; background:#eef0f6; overflow:hidden; } .kb-prog .b i { display:block; height:100%; background:linear-gradient(90deg, #6366f1, #8b5cf6); }
   .kb-card.late .kb-prog .b i { background:linear-gradient(90deg, #f59e0b, #ef4444); } .kb-col.done .kb-prog .b i, .kb-col.bill .kb-prog .b i { background:#10b981; }
   .kb-ft { display:flex; align-items:center; gap:7px; margin-top:9px; padding-top:8px; border-top:1px dashed #eceef4; font-size:.7rem; color:#475569; }
   .kb-av { flex:none; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font-size:.58rem; font-weight:800; color:#fff; background:hsl(var(--h), 52%, 44%); }

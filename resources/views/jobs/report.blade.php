@@ -21,7 +21,7 @@
   @media (max-width: 1000px) { .jr-grid { grid-template-columns:minmax(0, 1fr); } }
   .jr-chart { display:flex; align-items:flex-end; gap:6px; height:180px; padding:14px 16px 6px; overflow-x:auto; }
   .jr-mo { flex:1; min-width:34px; display:flex; flex-direction:column; align-items:center; gap:4px; }
-  .jr-mo .b { display:flex; align-items:flex-end; gap:2px; height:140px; }
+  .jr-mo .b { position:static; border-radius:0;  display:flex; align-items:flex-end; gap:2px; height:140px; }
   .jr-mo .b i { display:block; width:12px; border-radius:4px 4px 0 0; } .jr-mo .b i.r { background:linear-gradient(#6366f1, #8b5cf6); } .jr-mo .b i.c { background:#f59e0b; }
   .jr-mo span { font-size:.62rem; color:#94a3b8; white-space:nowrap; }
   .jr-leg { display:flex; gap:14px; padding:0 16px 12px; font-size:.72rem; color:#64748b; } .jr-leg i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }

@@ -36,7 +36,7 @@
   dialog.dv-dlg { border:0; border-radius:16px; padding:0; width:min(520px, 94vw); box-shadow:0 30px 80px -20px rgba(30,27,58,.45); font-family:inherit; --accent:var(--mz-accent, #4f46e5); }
   dialog.dv-dlg * { box-sizing:border-box; } dialog.dv-dlg::backdrop { background:rgba(17,24,39,.45); }
   .dv-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
-  .dv-dlg .b { padding:14px 18px; display:grid; grid-template-columns:1fr 1fr; gap:10px; } .dv-dlg label { display:flex; flex-direction:column; gap:4px; font-size:.66rem; font-weight:700; text-transform:uppercase; color:#64748b; }
+  .dv-dlg .b { position:static; border-radius:0;  padding:14px 18px; display:grid; grid-template-columns:1fr 1fr; gap:10px; } .dv-dlg label { display:flex; flex-direction:column; gap:4px; font-size:.66rem; font-weight:700; text-transform:uppercase; color:#64748b; }
   .dv-dlg .f { display:flex; justify-content:flex-end; gap:8px; padding:0 18px 16px; } .dv-dlg .mz-btn { height:34px; }
 </style>
 <div class="main-panel mz-panel">
