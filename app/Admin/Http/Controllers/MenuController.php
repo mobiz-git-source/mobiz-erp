@@ -48,18 +48,18 @@ public function index($id)
                  ->where('md.store_id',  '=', $id)
                  ->where('md.is_admin', '=', 1);   // ← moved here
         })
-        ->leftJoin('menu_primary as p', 'm.primary', '=', 'p.id')
+        ->leftJoin('menu_primary as p', 'm.primary_id', '=', 'p.id')
         ->select(
             'm.id',
-            'm.primary',
+            'm.primary_id',
             'm.secondary',
             'm.url',
-            'p.primary as primary_name',
+            'p.name as primary_name',
             // default 0 so new rows come back unchecked
             \DB::raw('COALESCE(md.checked, 0) as checked')
         )
         ->where('m.status', 1)
-        ->orderBy('p.primary')   // optional: keep groups predictable
+        ->orderBy('p.name')   // optional: keep groups predictable
         ->orderBy('m.secondary')
         ->get();
 
@@ -160,7 +160,7 @@ public function menu_detail_updation($id)
        
         $menuDetails=MenuDetails::where('store_id',$id)->get();
         foreach($menuDetails as $detail){
-            $menuPrimary=MenuPrimary::where('primary',$detail->primary)->first();
+            $menuPrimary=MenuPrimary::where('name',$detail->primary)->first();
             if(!$menuPrimary){return 'Prinary not Found';}
 
             $menu=Menu::where('secondary',$detail->secondary)->first();
@@ -195,8 +195,8 @@ public function menu_index()
 {
     // (2026-11-26) menus grouped by section in sidebar order, with how many companies have each one ticked
     $menus = DB::table('menus')
-        ->leftJoin('menu_primary', 'menus.primary', '=', 'menu_primary.id')
-        ->select('menus.*', 'menu_primary.primary as primary_name', 'menu_primary.display_order as primary_order')
+        ->leftJoin('menu_primary', 'menus.primary_id', '=', 'menu_primary.id')
+        ->select('menus.*', 'menu_primary.name as primary_name', 'menu_primary.display_order as primary_order')
         ->orderBy('menus.Display_Order', 'ASC')
         ->orderBy('menus.id', 'ASC')
         ->get();
@@ -320,7 +320,7 @@ public function menu_store(Request $request)
         ]);
 
         $menuId = DB::table('menus')->insertGetId([
-            'primary'       => $validated['primary'],
+            'primary_id'    => $validated['primary'],
             'secondary'     => $validated['secondary'],
             'url'           => $validated['menu_url'] ?? '',
             'Display_Order' => $validated['display_order'] ?? 0,
@@ -394,7 +394,7 @@ public function edit($id)
 
     $primaryMenus = DB::table('menu_primary')->orderBy('id', 'ASC')->get();
     // (2026-11-26) the other menus of every section, to show where this one will sit
-    $siblings = DB::table('menus')->orderBy('Display_Order')->orderBy('id')->get(['id', 'primary', 'secondary', 'Display_Order', 'status'])->groupBy('primary');
+    $siblings = DB::table('menus')->orderBy('Display_Order')->orderBy('id')->get(['id', 'primary_id', 'secondary', 'Display_Order', 'status'])->groupBy('primary_id');
 
     return view('admin::menus.edit', compact('menu', 'primaryMenus', 'siblings'));
 }
@@ -450,7 +450,7 @@ public function update(Request $request, $id)
     DB::beginTransaction();
     try {
         DB::table('menus')->where('id', $id)->update([
-            'primary'       => $validated['primary'],
+            'primary_id'    => $validated['primary'],
             'secondary'     => $validated['secondary'],
             'url'           => $validated['menu_url'] ?? '',
             'Display_Order' => $validated['display_order'] ?? 0,
@@ -488,8 +488,8 @@ public function primary_index()
         ->orderBy('id', 'ASC')
         ->get();
     // (2026-12-01) how many menus each section has (a section without menus can be deleted)
-    $menuCount = DB::table('menus')->whereNotNull('primary')->groupBy('primary')->selectRaw('`primary` p, COUNT(*) n')->pluck('n', 'p');
-    $activeCount = DB::table('menus')->whereNotNull('primary')->where('status', 1)->groupBy('primary')->selectRaw('`primary` p, COUNT(*) n')->pluck('n', 'p');
+    $menuCount = DB::table('menus')->whereNotNull('primary_id')->groupBy('primary_id')->selectRaw('primary_id p, COUNT(*) n')->pluck('n', 'p');
+    $activeCount = DB::table('menus')->whereNotNull('primary_id')->where('status', 1)->groupBy('primary_id')->selectRaw('primary_id p, COUNT(*) n')->pluck('n', 'p');
 
     return view('admin::menus.primary.index', compact('primaryMenus', 'menuCount', 'activeCount'));
 }
@@ -499,13 +499,13 @@ public function primary_destroy($id)
 {
     $menu = DB::table('menu_primary')->where('id', $id)->first();
     if (!$menu) return redirect()->route('admin.menu-primary.index')->with('error', 'Primary menu not found.');
-    $n = DB::table('menus')->where('primary', $id)->count();
-    if ($n > 0) return redirect()->route('admin.menu-primary.index')->with('error', '"' . $menu->primary . '" still has ' . $n . ' menu(s): move or delete them first.');
+    $n = DB::table('menus')->where('primary_id', $id)->count();
+    if ($n > 0) return redirect()->route('admin.menu-primary.index')->with('error', '"' . $menu->name . '" still has ' . $n . ' menu(s): move or delete them first.');
     DB::transaction(function () use ($id) {
         if (\Illuminate\Support\Facades\Schema::hasColumn('menu_details', 'primary_id')) DB::table('menu_details')->where('primary_id', $id)->delete();
         DB::table('menu_primary')->where('id', $id)->delete();
     });
-    return redirect()->route('admin.menu-primary.index')->with('success', 'Primary menu "' . $menu->primary . '" deleted.');
+    return redirect()->route('admin.menu-primary.index')->with('success', 'Primary menu "' . $menu->name . '" deleted.');
 }
 
 public function primary_create()
@@ -516,12 +516,12 @@ public function primary_create()
 public function primary_store(Request $request)
 {
     $validated = $request->validate([
-        'primary'       => 'required|string|max:255|unique:menu_primary,primary',
+        'primary'       => 'required|string|max:255|unique:menu_primary,name',
         'display_order' => 'nullable|numeric|between:-9999,9999',   // (2026-11-26) negative allowed: -1 puts a menu first
     ]);
 
     DB::table('menu_primary')->insert([
-        'primary'       => $validated['primary'],
+        'name'          => $validated['primary'],
         'status'        => 1,
         'display_order' => $validated['display_order'] ?? 0,
         'created_at'    => now(),
@@ -555,13 +555,13 @@ public function primary_update(Request $request, $id)
     }
 
     $validated = $request->validate([
-        'primary'       => 'required|string|max:255|unique:menu_primary,primary,' . $id,
+        'primary'       => 'required|string|max:255|unique:menu_primary,name,' . $id,
         'display_order' => 'nullable|numeric|between:-9999,9999',   // (2026-11-26) negative allowed: -1 puts a menu first
          'status'     => 'required',
     ]);
 
     DB::table('menu_primary')->where('id', $id)->update([
-        'primary'       => $validated['primary'],
+        'name'          => $validated['primary'],
         'status'        => $validated['status'],
         'display_order' => $validated['display_order'] ?? 0,
         'updated_at'    => now(),

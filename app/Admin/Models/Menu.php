@@ -11,7 +11,7 @@ class Menu extends Model
     protected $table = 'menus';
 
     protected $fillable = [
-        'primary',
+        'primary_id',
         'secondary',
     ];
 

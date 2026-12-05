@@ -93,7 +93,7 @@
                                                                     <label class="form-check-label" for="menu_{{ $menu->id }}">
                                                                         {{ $menu->secondary }}
                                                                     </label>
-                                                                    <input type="hidden" name="primary[{{ $menu->id }}]" value="{{ $menu->primary }}">
+                                                                    <input type="hidden" name="primary[{{ $menu->id }}]" value="{{ $menu->primary_id }}">
                                                                 </div>
                                                             </li>
                                                         @endforeach

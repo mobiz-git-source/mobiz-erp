@@ -32,10 +32,10 @@
         } elseif ($isShopAdmin) {
             // Shop admin: all admin-checked menus
             $menus = DB::table('menus as m')
-                ->leftJoin('menu_primary as p', 'm.primary', '=', 'p.id')
+                ->leftJoin('menu_primary as p', 'm.primary_id', '=', 'p.id')
                 ->where('m.status', 1)
                 ->whereIn('m.id', $adminCheckedMenuIds)
-                ->select('m.primary', 'm.secondary', 'm.url', 'p.primary as primary_name', 'p.display_order as primary_order', 'm.id', DB::raw($mzsDashCol))
+                ->select('m.primary_id', 'm.secondary', 'm.url', 'p.name as primary_name', 'p.display_order as primary_order', 'm.id', DB::raw($mzsDashCol))
                 ->orderBy('p.display_order', 'ASC')
                 ->orderBy('m.Display_Order', 'ASC')
                 ->get();
@@ -43,14 +43,14 @@
             // Regular user: the user's ticked menus, limited to admin-checked ones
             $menus = DB::table('menu_details as md')
                 ->leftJoin('menus as m', 'md.secondary_id', '=', 'm.id')
-                ->leftJoin('menu_primary as p', 'm.primary', '=', 'p.id')
+                ->leftJoin('menu_primary as p', 'm.primary_id', '=', 'p.id')
                 ->where('md.checked', 1)
                 ->where('m.status', 1)
                 ->where('md.store_id', $storeId)
                 ->where('md.user_id', $userId)
                 ->where('md.is_admin', 0)
                 ->whereIn('md.secondary_id', $adminCheckedMenuIds)
-                ->select('m.primary', 'm.secondary', 'm.url', 'p.primary as primary_name', 'p.display_order as primary_order', 'm.id', DB::raw($mzsDashCol))
+                ->select('m.primary_id', 'm.secondary', 'm.url', 'p.name as primary_name', 'p.display_order as primary_order', 'm.id', DB::raw($mzsDashCol))
                 ->orderBy('p.display_order', 'ASC')
                 ->orderBy('m.Display_Order', 'ASC')
                 ->get();

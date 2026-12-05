@@ -68,7 +68,7 @@
                             @foreach($primaryMenus as $primaryMenu)
                                 <option value="{{ $primaryMenu->id }}"
                                     {{ old('primary') == $primaryMenu->id ? 'selected' : '' }}>
-                                    {{ $primaryMenu->primary }}
+                                    {{ $primaryMenu->name }}
                                 </option>
                             @endforeach
                         </select>

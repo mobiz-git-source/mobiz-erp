@@ -51,7 +51,7 @@
             <div><label class="f" for="primary_menu_id">Section *</label>
               <select name="primary" id="primary_menu_id" class="fc" required>
                 <option value=""></option>
-                @foreach($primaryMenus as $pm)<option value="{{ $pm->id }}" {{ old('primary', $menu->primary) == $pm->id ? 'selected' : '' }}>{{ $pm->primary }}</option>@endforeach
+                @foreach($primaryMenus as $pm)<option value="{{ $pm->id }}" {{ old('primary', $menu->primary_id) == $pm->id ? 'selected' : '' }}>{{ $pm->name }}</option>@endforeach
               </select></div>
             <div><label class="f" for="menu_name">Name in the sidebar *</label>
               <input type="text" name="secondary" id="menu_name" class="fc" value="{{ old('secondary', $menu->secondary) }}" required></div>

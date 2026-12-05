@@ -21,7 +21,7 @@
   .mx-sec li small { color:var(--muted); font-size:.7rem; margin-left:auto; }
   .mx.only-group .mx-sec.other { display:none; }
 </style>
-@php $sections = $menus->groupBy('primary'); $on = $menus->where('checked', 1)->count(); @endphp
+@php $sections = $menus->groupBy('primary_id'); $on = $menus->where('checked', 1)->count(); @endphp
 <div class="main-panel">
   <div class="content-wrapper mx {{ $isGroup ? 'only-group' : '' }}" id="mxWrap">
     <div class="mx-hero">
@@ -51,7 +51,7 @@
               @foreach($group as $menu)
                 <li data-text="{{ strtolower($name . ' ' . $menu->secondary . ' ' . $menu->url) }}">
                   <label><input type="checkbox" class="mx-cb" name="menu_details[]" value="{{ $menu->id }}" data-url="{{ $menu->url }}" {{ $menu->checked ? 'checked' : '' }}> {{ $menu->secondary }}<small>{{ $menu->url }}</small></label>
-                  <input type="hidden" name="primary[{{ $menu->id }}]" value="{{ $menu->primary }}">
+                  <input type="hidden" name="primary[{{ $menu->id }}]" value="{{ $menu->primary_id }}">
                 </li>
               @endforeach
             </ul>

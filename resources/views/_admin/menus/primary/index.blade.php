@@ -42,14 +42,14 @@
             @php $n = (int) ($menuCount[$pm->id] ?? 0); $a = (int) ($activeCount[$pm->id] ?? 0); @endphp
             <tr>
               <td>{{ $pm->display_order }}</td>
-              <td><span class="pm-name">{{ $pm->primary }}</span> <span style="color:#9ca3af;font-size:.75rem">#{{ $pm->id }}</span></td>
+              <td><span class="pm-name">{{ $pm->name }}</span> <span style="color:#9ca3af;font-size:.75rem">#{{ $pm->id }}</span></td>
               <td>@if($pm->status)<span class="pm-pill on">Active</span>@else<span class="pm-pill off">Inactive</span>@endif</td>
               <td class="n">@if($n)<a href="{{ route('admin.menus.index') }}">{{ $n }}</a>@else<span class="pm-zero">0</span>@endif</td>
               <td class="n">{{ $a }}</td>
               <td>
                 <div class="pm-act">
                   <a href="{{ route('admin.menu-primary.edit', $pm->id) }}"><i class="mdi mdi-pencil"></i> Edit</a>
-                  <form method="POST" action="{{ route('admin.menu-primary.destroy', $pm->id) }}" onsubmit="return confirm('Delete the section {{ addslashes($pm->primary) }}?')">
+                  <form method="POST" action="{{ route('admin.menu-primary.destroy', $pm->id) }}" onsubmit="return confirm('Delete the section {{ addslashes($pm->name) }}?')">
                     @csrf @method('DELETE')
                     <button type="submit" class="del" @if($n) disabled title="It has {{ $n }} menu(s): move or delete them first" @else title="No menus in it: can be deleted" @endif><i class="mdi mdi-delete"></i> Delete</button>
                   </form>

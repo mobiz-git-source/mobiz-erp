@@ -39407,10 +39407,10 @@ $accountGroupNo = SystemCounter::next('account_transactions_group');
         $ids = self::userMenuIds($user);
         if (!$ids) return collect();
         try {
-            return DB::table('menus as m')->leftJoin('menu_primary as p', 'p.id', '=', 'm.primary')
+            return DB::table('menus as m')->leftJoin('menu_primary as p', 'p.id', '=', 'm.primary_id')
                 ->whereIn('m.id', $ids)->where('m.status', 1)->where('m.is_dashboard', 1)
                 ->orderBy('p.display_order')->orderBy('m.Display_Order')
-                ->get(['m.id', 'm.secondary', 'm.url', 'p.primary as section']);
+                ->get(['m.id', 'm.secondary', 'm.url', 'p.name as section']);
         } catch (\Throwable $e) {
             return collect();   // column not added yet
         }
@@ -160677,7 +160677,7 @@ public function menu_menu($id)
 
     $dashSel = \Illuminate\Support\Facades\Schema::hasColumn('menus', 'is_dashboard') ? 'COALESCE(m.is_dashboard, 0) as is_dashboard' : '0 as is_dashboard';
     $menus = \DB::table('menus as m')
-        ->join('menu_primary as p', 'm.primary', '=', 'p.id')
+        ->join('menu_primary as p', 'm.primary_id', '=', 'p.id')
         ->leftJoin('menu_details as md', function ($join) use ($id, $storeId) {
             $join->on('m.id', '=', 'md.secondary_id')
                  ->where('md.store_id', '=', $storeId)
@@ -160686,7 +160686,7 @@ public function menu_menu($id)
         })
         ->whereIn('m.id', $adminCheckedMenus ?: [0])
         ->where('m.status', 1)
-        ->select('m.id', 'm.primary', 'm.secondary', 'm.url', 'p.primary as primary_name',
+        ->select('m.id', 'm.primary_id', 'm.secondary', 'm.url', 'p.name as primary_name',
                  \DB::raw('COALESCE(md.checked, 0) as checked'),   // a new user starts with nothing ticked
                  \DB::raw($dashSel))
         ->orderBy('p.display_order')->orderBy('m.Display_Order')->orderBy('m.secondary')
@@ -160790,12 +160790,12 @@ public function menu_menuMatrix(Request $request)
     
     // Get all programs (menus) that are enabled for this store
     $allPrograms = \DB::table('menus as m')
-        ->join('menu_primary as p', 'm.primary', '=', 'p.id')
+        ->join('menu_primary as p', 'm.primary_id', '=', 'p.id')
         ->join('menu_details as md', 'm.id', '=', 'md.secondary_id')
         ->where('md.store_id', $storeId)
         ->where('md.is_admin', 1)
         ->where('md.checked', 1)
-        ->select('m.id', 'm.primary', 'm.secondary', 'p.primary as primary_name')
+        ->select('m.id', 'm.primary_id', 'm.secondary', 'p.name as primary_name')
         ->distinct()
         ->get();
     
@@ -160826,15 +160826,15 @@ public function menu_menuMatrix(Request $request)
                 ->toArray();
             
             $userPrograms = \DB::table('menus as m')
-                ->join('menu_primary as p', 'm.primary', '=', 'p.id')
+                ->join('menu_primary as p', 'm.primary_id', '=', 'p.id')
                 ->whereIn('m.id', $adminCheckedMenus)
                 ->select(
                     'm.id',
-                    'm.primary',
+                    'm.primary_id',
                     'm.secondary',
-                    'p.primary as primary_name'
+                    'p.name as primary_name'
                 )
-                ->orderBy('m.primary', 'asc')
+                ->orderBy('m.primary_id', 'asc')
                 ->orderBy('m.secondary', 'asc')
                 ->get()
                 ->map(function($menu) use ($userPreferences) {
@@ -160942,9 +160942,9 @@ public function menu_menuMatrixStore(Request $request)
         
         // Get the program details to get the primary_id
         $program = \DB::table('menus as m')
-            ->join('menu_primary as p', 'm.primary', '=', 'p.id')
+            ->join('menu_primary as p', 'm.primary_id', '=', 'p.id')
             ->where('m.id', $programId)
-            ->select('m.primary as primary_id', 'm.secondary')
+            ->select('m.primary_id', 'm.secondary')
             ->first();
         
         if (!$program) {

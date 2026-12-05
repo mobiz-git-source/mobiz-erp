@@ -18,13 +18,13 @@
   .pf-btn.pri { background:var(--ac); border-color:var(--ac); color:#fff; }
 </style>
 <div class="pf">
-  <div class="pf-hero"><h1>{{ $new ? 'New primary menu' : 'Edit · ' . $menu->primary }}</h1><a href="{{ route('admin.menu-primary.index') }}"><i class="mdi mdi-arrow-left"></i> Primary menus</a></div>
+  <div class="pf-hero"><h1>{{ $new ? 'New primary menu' : 'Edit · ' . $menu->name }}</h1><a href="{{ route('admin.menu-primary.index') }}"><i class="mdi mdi-arrow-left"></i> Primary menus</a></div>
   @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
   <form class="pf-card" method="POST" action="{{ $new ? route('admin.menu-primary.store') : route('admin.menu-primary.update', $menu->id) }}">
     @csrf
     @unless($new) @method('PUT') @endunless
     <div class="pf-grid">
-      <div><label>Section name *</label><input type="text" name="primary" value="{{ old('primary', $menu->primary ?? '') }}" required maxlength="255" placeholder="e.g. Production"></div>
+      <div><label>Section name *</label><input type="text" name="primary" value="{{ old('primary', $menu->name ?? '') }}" required maxlength="255" placeholder="e.g. Production"></div>
       <div><label>Display order</label><input type="number" name="display_order" step="1" min="-9999" max="9999" value="{{ old('display_order', $menu->display_order ?? 0) }}"><div class="hint">Lower comes first (-1 = top)</div></div>
       @unless($new)
         <div><label>Status *</label><select name="status" required><option value="1" @selected((string) old('status', $menu->status) === '1')>Active</option><option value="0" @selected((string) old('status', $menu->status) === '0')>Inactive</option></select></div>

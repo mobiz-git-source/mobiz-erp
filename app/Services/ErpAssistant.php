@@ -156,14 +156,14 @@ class ErpAssistant
         return Cache::remember('erp_assistant_menus_' . $u->id, 600, function () use ($u) {
             $adminChecked = DB::table('menu_details')->where('store_id', $u->store_id)->where('is_admin', 1)->where('checked', 1)->pluck('secondary_id')->all();
             if (!$adminChecked) return [];
-            $q = DB::table('menus as m')->leftJoin('menu_primary as p', 'm.primary', '=', 'p.id')->where('m.status', 1);
+            $q = DB::table('menus as m')->leftJoin('menu_primary as p', 'm.primary_id', '=', 'p.id')->where('m.status', 1);
             if ((int) $u->is_shop_admin === 1) {
                 $q->whereIn('m.id', $adminChecked);
             } else {
                 $q->join('menu_details as md', 'md.secondary_id', '=', 'm.id')->where('md.checked', 1)->where('md.store_id', $u->store_id)
                   ->where('md.user_id', $u->id)->where('md.is_admin', 0)->whereIn('md.secondary_id', $adminChecked);
             }
-            return $q->orderBy('p.display_order')->orderBy('m.Display_Order')->get(['p.primary as section', 'm.secondary as name', 'm.url'])
+            return $q->orderBy('p.display_order')->orderBy('m.Display_Order')->get(['p.name as section', 'm.secondary as name', 'm.url'])
                 ->map(fn ($r) => ['section' => (string) $r->section, 'name' => (string) $r->name, 'url' => preg_match('~^https?://~', (string) $r->url) ? (string) $r->url : '/' . ltrim((string) $r->url, '/')])
                 ->unique('url')->values()->all();
         });

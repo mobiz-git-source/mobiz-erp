@@ -97,7 +97,7 @@
                   @foreach($items as $m)
                     <li class="{{ $m->checked ? '' : 'off' }}" data-name="{{ strtolower($m->secondary) }}">
                       <input type="checkbox" class="ma-item" data-sec="{{ $slug }}" name="menu_details[]" id="menu_{{ $m->id }}" value="{{ $m->id }}" {{ $m->checked ? 'checked' : '' }}>
-                      <input type="hidden" name="primary[{{ $m->id }}]" value="{{ $m->primary }}">
+                      <input type="hidden" name="primary[{{ $m->id }}]" value="{{ $m->primary_id }}">
                       <label for="menu_{{ $m->id }}">{{ $m->secondary }}</label>
                       @if((int) $m->is_dashboard === 1)
                         <span class="ma-dash">Dashboard</span>
