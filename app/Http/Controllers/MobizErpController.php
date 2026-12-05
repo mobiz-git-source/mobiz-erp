@@ -154205,7 +154205,7 @@ public function quotation_store(Request $request)
 
 public function quotation_edit($id)
 {
-    $quotation = Quotation::with('details.activities','details.trademark')->findOrFail($id);
+    $quotation = Quotation::with('details.activities','details.trademark')->where('store_id', Auth::user()->store_id)->findOrFail($id);   // (2026-12-05) was any company's
     $customers = Customer::store()->get();
     $jobs = JobMaster::store()->get();
     $countries = Country::store()->get();
@@ -155376,35 +155376,65 @@ private function quotation_getFieldLabel($field)
     return $labels[$field] ?? ucfirst(str_replace('_', ' ', $field));
 }
 
+/**
+ * (2026-12-05) Quotations waiting for my approval, with their lines and fees, approved / sent back / rejected in place
+ * (quotation_decide). Approvers (operations manager / executive, marketing manager) see the quotations sent to them;
+ * an admin sees all that are waiting.
+ */
 public function quotation_Awaiting_Approval_index()
 {
     $user = Auth::user();
-    
-    // Check if user has role with is_operations_manager or is_marketing_manager = 1
-   $hasApproverRole = $user->role && (
-    $user->role->is_operations_manager == 1 ||
-    $user->role->is_operations_executive == 1 ||
-    $user->role->is_marketing_manager == 1
-);
-    
-    $quotations = Quotation::with('details.activities.jobActivity', 'customer', 'contactPerson','details.trademark',)
-        ->where('store_id', Auth::user()->store_id)
-        ->where('status', 'Awaiting Approval - internal');
-    
-    // If user has approver role, only show quotations where they are the approver
-    if ($hasApproverRole) {
-        $quotations = $quotations->where('approver_id', $user->id);
-    } else {
-        // If user doesn't have approver role, return empty collection or show none
-        $quotations = $quotations->whereRaw('1 = 0'); // This returns no records
+    $r = $user->role;
+    $isApprover = $r && ((int) $r->is_operations_manager === 1 || (int) $r->is_operations_executive === 1 || (int) $r->is_marketing_manager === 1);
+    $isAdmin = $r && (int) $r->is_admin === 1;
+    $quotations = Quotation::with(['customer', 'contactPerson', 'user', 'approver', 'details.trademark', 'details.country', 'details.class', 'details.job',
+            'details.activities' => fn ($q) => $q->orderBy('id'), 'details.activities.activity.group'])
+        ->where('store_id', $user->store_id)->where('status', 'Awaiting Approval - internal')
+        ->when(!$isAdmin, fn ($q) => $isApprover ? $q->where('approver_id', $user->id) : $q->whereRaw('1 = 0'))
+        ->orderBy('id')->get();
+    $currencyDecimals = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    $canDecide = $isApprover || $isAdmin;
+    return view('quotations.awaiting-approval-internal', compact('quotations', 'currencyDecimals', 'canDecide'));
+}
+
+/** (2026-12-05) approve / send back for revision / reject a quotation waiting for internal approval */
+public function quotation_decide(Request $request, $id)
+{
+    $v = $request->validate([
+        'decision' => 'required|in:approve,revision,reject',
+        'remarks'  => 'nullable|required_unless:decision,approve|string|min:3|max:1000',
+    ], ['remarks.required_unless' => 'Say what needs to change (or why it is rejected).']);
+    $user = Auth::user();
+    $r = $user->role;
+    $q = Quotation::where('store_id', $user->store_id)->findOrFail($id);
+    $isAdmin = $r && (int) $r->is_admin === 1;
+    if ($q->status !== 'Awaiting Approval - internal') {
+        return back()->with('info', 'Quotation ' . $q->quotation_no . ' is no longer waiting for approval (' . $q->status . ').');
     }
-    
-    $quotations = $quotations->orderBy('id', 'desc')->get();
-    $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
-    return view('quotations.awaiting-approval-internal', compact('quotations','currencyDecimals'));
+    if (!$isAdmin && (int) $q->approver_id !== (int) $user->id) {
+        return back()->with('error', 'This quotation was sent to another approver.');
+    }
+    $map = [
+        'approve'  => ['Approved - internal', 'quotation_approved', 'Quotation Approved', 'has been approved'],
+        'revision' => ['Revision Required', 'quotation_revision_required', 'Quotation Revision Required', 'requires revision'],
+        'reject'   => ['Rejected', 'quotation_rejected', 'Quotation Rejected', 'has been rejected'],
+    ];
+    [$status, $type, $title, $verb] = $map[$v['decision']];
+    $remarks = trim((string) ($v['remarks'] ?? ''));
+    DB::transaction(function () use ($q, $status, $remarks, $v, $user) {
+        $old = $q->status;
+        $q->status = $status;
+        if ($v['decision'] === 'revision') $q->revision_remarks = $remarks;
+        if ($v['decision'] === 'reject') $q->rejection_remarks = $remarks;
+        $q->save();
+        QuotationAuditLog::create(['quotation_id' => $q->id, 'user_id' => $user->id, 'store_id' => $q->store_id,
+            'field_name' => 'Status', 'old_value' => $old, 'new_value' => $status . ($remarks !== '' ? ' - ' . $remarks : '')]);
+    });
+    $this->quotation_sendQuotationNotification($q->user_id, $type, $title,
+        "Quotation #{$q->quotation_no} {$verb} by {$user->name}." . ($remarks !== '' ? " Remarks: {$remarks}" : ''),
+        $q, $user->store_id, ['by' => $user->name, 'at' => now()->format('Y-m-d H:i:s'), 'remarks' => $remarks]);
+    $words = ['approve' => 'approved', 'revision' => 'sent back for revision', 'reject' => 'rejected'];
+    return back()->with('success', 'Quotation ' . $q->quotation_no . ' ' . $words[$v['decision']] . '.');
 }
 
 public function quotation_unapprovedActivitiesList()
@@ -155486,6 +155516,10 @@ public function quotation_unapprovedActivitiesList()
                     $jobRecord = \App\Models\Job::Store()->where('quotation_id', $quotation->id)->first();
                     
                     $unapprovedActivities->push([
+                        // (2026-12-05) links and the client's number for the follow-up page
+                        'quotation_id' => $quotation->id,
+                        'job_id' => $jobRecord->id ?? null,
+                        'phone' => preg_replace('/[^0-9]/', '', (string) ($quotation->customer->whatsapp_number ?: $quotation->customer->contact_number ?? '')),
                         'quotation_no' => $quotation->quotation_no ?? 'N/A',
                         'job_no' => $jobRecord ? $jobRecord->job_number : 'N/A', // Job invoice number
                         'customer_name' => $quotation->customer->name ?? 'N/A',
