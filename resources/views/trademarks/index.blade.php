@@ -44,6 +44,7 @@
           <p>Every client's marks, where each application stands and when it must be renewed</p>
         </div>
         <div class="mz-right">
+          <a class="mz-hb" href="{{ url('trademark-renewals') }}"><i class="mdi mdi-calendar-refresh"></i> Renewals</a>
           <a class="mz-hb" href="{{ url('jobs-dashboard') }}"><i class="mdi mdi-view-dashboard-outline"></i> Dashboard</a>
           <button type="button" class="mz-hb" id="tmCsv"><i class="mdi mdi-download"></i> CSV</button>
           <a class="mz-hb solid" href="{{ route('trademarks.create') }}"><i class="mdi mdi-plus"></i> New trademark</a>

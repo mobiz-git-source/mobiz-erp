@@ -546,3 +546,23 @@ Keywords: approve quotation, quotation approval, send back quotation, reject quo
 1. [Quotations to approve](/awaiting-approval-internal-index) lists the quotations sent to you, each with its lines and fees. **Approve**, **Send back** (say what to change) or **Reject** (say why). The person who made it is notified and the quotation's change history records it. An admin sees every quotation waiting.
 2. [Invoices to approve](/job-invoice-draft) lists the job invoices in draft, oldest first, with how long each has waited and the total waiting. **Review** opens the invoice to approve it (it is then posted to the accounts) or reject it.
 3. [Stage follow-up](/unapproved-activities) lists the quotations whose stage is finished while the next stage still waits for the client's go-ahead, longest waiting first. The green button opens WhatsApp with a ready reminder to the client; **Approve stage** opens the quotation.
+
+## Trademark renewals and reminders
+Keywords: renewal, renew trademark, renewal reminder, renewal quotation, expiry, automatic reminder, renewed
+1. [Renewals](/trademark-renewals) (also the **Renewals** button on Trademarks) lists every mark due in the next 12 months: overdue, next 30 days, 31–90 days and 3–12 months, with the client, the last reminder and the renewal quotation.
+2. **Create quote** makes a draft renewal quotation for the client in one click, priced from the **Renewal** job type (Job master: a job type with "Renewal" in its name). Open it to check and send for approval as usual.
+3. The envelope button emails the client a reminder (needs **Store email settings**); the green button opens WhatsApp with the message ready. Both are recorded on the mark.
+4. **Renewed** sets the next renewal date (10 years on by default) and the status Registered, and records it in the mark's timeline.
+5. **No renewal date** at the bottom lists filed and registered marks without one: tick them and **Fill the selected** to set application date + 10 years.
+6. Automatic reminders: System setup › **trademark_renewal_reminders** = yes emails clients 90, 60, 30 and 7 days before the renewal date (every morning at 9) and notifies the person who added the mark.
+
+## Trademark documents
+Keywords: trademark certificate, power of attorney, POA, filing receipt, trademark documents, upload
+1. On the mark's page, **Documents › Add documents**: choose the type (certificate, POA, filing receipt …), an expiry date if it has one, and one or more files (PDF, pictures, Word or Excel, up to 20 MB each). Pictures and PDFs are compressed to save space.
+2. Tick **Share with client** to show the document on the client's status page. The eye button switches sharing on or off later.
+
+## Client status link (share progress with the client)
+Keywords: client portal, client link, share status, customer link, track trademark, client page
+1. On a mark's page click **Client link**. Copy the link or send it straight by WhatsApp or email. One link per client covers all their marks.
+2. The client sees, without logging in: each mark and its stage, application and registration numbers, the renewal date, the progress of each job and its current step, and the documents you shared.
+3. The window shows how many times the client opened it. **New link** stops the old one working; **Switch off** hides the page.

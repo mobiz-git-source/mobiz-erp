@@ -2271,6 +2271,23 @@ Route::get('/print-jobs-data', [MobizErpController::class, 'production_printJobD
 // (2026-11-16) was Route::resource('trademarks', TrademarkController::class) - explicit routes, only actions that exist
 Route::get('trademarks', [MobizErpController::class, 'trademark_index'])->name('trademarks.index');
 Route::post('trademarks/{id}/status', [MobizErpController::class, 'trademark_setStatus'])->name('trademarks.status');   // (2026-12-05)
+// (2026-12-05) stage 4: trademark documents, renewals, client status link (TrademarkCareController)
+Route::middleware('auth')->group(function () {
+    Route::post('trademarks/{id}/documents', [\App\Http\Controllers\TrademarkCareController::class, 'docUpload'])->whereNumber('id')->name('trademarks.docs.upload');
+    Route::get('trademarks/{id}/documents/{doc}', [\App\Http\Controllers\TrademarkCareController::class, 'docOpen'])->whereNumber('id')->whereNumber('doc')->name('trademarks.docs.open');
+    Route::post('trademarks/{id}/documents/{doc}/share', [\App\Http\Controllers\TrademarkCareController::class, 'docUpdate'])->whereNumber('id')->whereNumber('doc')->name('trademarks.docs.share');
+    Route::delete('trademarks/{id}/documents/{doc}', [\App\Http\Controllers\TrademarkCareController::class, 'docDelete'])->whereNumber('id')->whereNumber('doc')->name('trademarks.docs.delete');
+    Route::get('trademark-renewals', [\App\Http\Controllers\TrademarkCareController::class, 'renewals'])->name('trademarks.renewals');
+    Route::post('trademarks/{id}/renewal-quote', [\App\Http\Controllers\TrademarkCareController::class, 'quote'])->whereNumber('id')->name('trademarks.renewal.quote');
+    Route::post('trademarks/{id}/remind', [\App\Http\Controllers\TrademarkCareController::class, 'remind'])->whereNumber('id')->name('trademarks.renewal.remind');
+    Route::post('trademarks/{id}/renewed', [\App\Http\Controllers\TrademarkCareController::class, 'renewed'])->whereNumber('id')->name('trademarks.renewal.done');
+    Route::post('trademark-renewals/fill-dates', [\App\Http\Controllers\TrademarkCareController::class, 'fillDates'])->name('trademarks.renewal.fill');
+    Route::get('client-link/{customer}', [\App\Http\Controllers\TrademarkCareController::class, 'linkInfo'])->whereNumber('customer')->name('client-link.info');
+    Route::post('client-link/{customer}', [\App\Http\Controllers\TrademarkCareController::class, 'linkToggle'])->whereNumber('customer')->name('client-link.toggle');
+});
+// the client's status page: no login, the 40-character token is the key
+Route::get('client/{token}', [\App\Http\Controllers\TrademarkCareController::class, 'clientPage'])->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1')->name('client.status');
+Route::get('client/{token}/doc/{doc}', [\App\Http\Controllers\TrademarkCareController::class, 'clientDoc'])->where('token', '[A-Za-z0-9]{40}')->whereNumber('doc')->middleware('throttle:60,1')->name('client.doc');
 Route::get('trademarks/create', [MobizErpController::class, 'trademark_create'])->name('trademarks.create');
 Route::post('trademarks', [MobizErpController::class, 'trademark_store'])->name('trademarks.store');
 Route::get('trademarks/{trademark}', [MobizErpController::class, 'trademark_show'])->name('trademarks.show');

@@ -24,8 +24,8 @@
         [(int) $drafts->n, 'Invoices to approve', $cur . ' ' . $m($drafts->v) . ' in draft', url('job-invoice-draft'), 'amber', 'mdi-receipt-text-check-outline'],
         [$quot['ready'], 'Approved, no job yet', $cur . ' ' . $m($quot['ready_value']) . ' ready to start', url('quotations'), 'info', 'mdi-rocket-launch-outline'],
         [(int) ($taskTot->unassigned ?? 0), 'Open tasks with nobody assigned', 'assign them to a person', url('task-list'), 'info', 'mdi-account-question-outline'],
-        [$tmNoRenewal, 'Trademarks without a renewal date', 'renewal reminders need it', url('trademarks'), 'info', 'mdi-calendar-alert'],
-        [$renewPast, 'Renewals overdue', 'renewal date has passed', url('trademarks'), 'bad', 'mdi-calendar-remove-outline'],
+        [$tmNoRenewal, 'Trademarks without a renewal date', 'renewal reminders need it', url('trademark-renewals'), 'info', 'mdi-calendar-alert'],
+        [$renewPast, 'Renewals overdue', 'renewal date has passed', url('trademark-renewals'), 'bad', 'mdi-calendar-remove-outline'],
     ], fn ($a) => $a[0] > 0));
 @endphp
 <style>
@@ -220,7 +220,7 @@
 
       <div class="jd-grid jd-g3">
         <div class="mz-card">
-          <div class="mz-card-h"><h3>Upcoming renewals</h3><a href="{{ url('trademarks') }}" style="font-size:.74rem;font-weight:600">All trademarks →</a></div>
+          <div class="mz-card-h"><h3>Upcoming renewals</h3><a href="{{ url('trademark-renewals') }}" style="font-size:.74rem;font-weight:600">Renewals →</a></div>
           <div class="jd-body">
             @if($renewals->count())
               <ul class="jd-ren">

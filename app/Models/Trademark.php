@@ -137,4 +137,15 @@ class Trademark extends Model
     {
         return mb_strtoupper(mb_substr(preg_replace('/[^\p{L}\p{N}]/u', '', (string) $this->trademark), 0, 2)) ?: 'TM';
     }
+
+    /** (2026-12-05) documents and renewal reminders */
+    public function documents()
+    {
+        return $this->hasMany(TrademarkDocument::class, 'trademark_id')->orderByDesc('id');
+    }
+
+    public function reminders()
+    {
+        return $this->hasMany(TrademarkReminder::class, 'trademark_id')->orderByDesc('id');
+    }
 }
