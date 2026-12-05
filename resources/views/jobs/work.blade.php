@@ -72,7 +72,7 @@
   dialog.jw-dlg { border:0; border-radius:16px; padding:0; width:min(460px, 94vw); box-shadow:0 30px 80px -20px rgba(30,27,58,.45); font-family:inherit; --accent:var(--mz-accent, #4f46e5); }
   dialog.jw-dlg * { box-sizing:border-box; } dialog.jw-dlg::backdrop { background:rgba(17,24,39,.45); }
   .jw-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
-  .jw-dlg .b { padding:14px 18px; font-size:.84rem; color:#334155; }
+  .jw-dlg .b { position:static; border-radius:0;  padding:14px 18px; font-size:.84rem; color:#334155; }
   .jw-dlg label { display:block; font-weight:600; font-size:.76rem; margin:10px 0 4px; }
   .jw-dlg select, .jw-dlg input { width:100%; height:38px; border:1px solid #e3e7ef; border-radius:10px; padding:0 10px; font:inherit; background:#fff; }
   .jw-dlg .hint { font-size:.72rem; color:var(--muted); margin-top:4px; }

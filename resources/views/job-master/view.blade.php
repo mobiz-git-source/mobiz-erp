@@ -50,7 +50,7 @@
   dialog.jt-dlg { border:0; border-radius:16px; padding:0; width:min(420px, 94vw); box-shadow:0 30px 80px -20px rgba(30,27,58,.45); font-family:inherit; --accent:var(--mz-accent, #4f46e5); }
   dialog.jt-dlg * { box-sizing:border-box; } dialog.jt-dlg::backdrop { background:rgba(17,24,39,.45); }
   .jt-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
-  .jt-dlg .b { padding:16px 18px; font-size:.84rem; color:#334155; }
+  .jt-dlg .b { position:static; border-radius:0;  padding:16px 18px; font-size:.84rem; color:#334155; }
   .jt-dlg input { width:100%; height:38px; border:1px solid #e3e7ef; border-radius:10px; padding:0 10px; font:inherit; margin-top:6px; }
   .jt-dlg .f { display:flex; justify-content:flex-end; gap:8px; padding:0 18px 16px; } .jt-dlg .mz-btn { height:34px; }
 </style>

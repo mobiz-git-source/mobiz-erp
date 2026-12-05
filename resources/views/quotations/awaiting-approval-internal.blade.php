@@ -27,7 +27,7 @@
   .qa-note { margin:4px 16px 0; padding:9px 12px; border-radius:10px; background:#fffbeb; color:#92400e; font-size:.8rem; }
   .qa-dec { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start; padding:12px 16px; border-top:1px solid var(--line); background:#fbfbfe; }
   .qa-dec form { margin:0; }
-  .qa-dec .b { height:36px; padding:0 16px; border-radius:10px; font-weight:700; font-size:.82rem; border:1px solid #e3e7ef; background:#fff; cursor:pointer; display:inline-flex; align-items:center; gap:6px; color:#334155; }
+  .qa-dec .b { position:static; border-radius:0;  height:36px; padding:0 16px; border-radius:10px; font-weight:700; font-size:.82rem; border:1px solid #e3e7ef; background:#fff; cursor:pointer; display:inline-flex; align-items:center; gap:6px; color:#334155; }
   .qa-dec .b.ok { background:#12805c; border-color:#12805c; color:#fff; }
   .qa-dec .b.rev { color:#c2410c; border-color:#fed7aa; } .qa-dec .b.no { color:#c2362f; border-color:#f3d3d3; }
   .qa-dec .sp { flex:1; }

@@ -83,7 +83,7 @@
   dialog.cl-dlg { --accent:var(--mz-accent, #4f46e5); --muted:#64748b; } .cl-dlg a.mz-btn { text-decoration:none; color:#334155; }
   .cl-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; display:flex; justify-content:space-between; }
   .cl-dlg .h button { background:none; border:0; color:#fff; font-size:20px; cursor:pointer; }
-  .cl-dlg .b { padding:16px 18px 18px; font-size:.84rem; color:#334155; }
+  .cl-dlg .b { position:static; border-radius:0;  padding:16px 18px 18px; font-size:.84rem; color:#334155; }
   .cl-url { display:flex; gap:6px; margin:10px 0; } .cl-url input { flex:1; border:1px solid #e3e7ef; border-radius:10px; padding:8px 10px; font:inherit; font-size:.8rem; background:#f8f9fd; }
   .cl-acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; } .cl-acts .mz-btn { height:34px; }
   .cl-meta { font-size:.74rem; color:var(--muted); }

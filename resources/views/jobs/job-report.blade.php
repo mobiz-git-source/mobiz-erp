@@ -61,7 +61,7 @@
   dialog.tk-dlg * { box-sizing:border-box; }
   dialog.tk-dlg::backdrop { background:rgba(17,24,39,.45); }
   .tk-dlg .h { background:linear-gradient(135deg, #3730a3, #4f46e5); color:#fff; padding:14px 18px; font-weight:700; }
-  .tk-dlg .b { padding:14px 18px 18px; }
+  .tk-dlg .b { position:static; border-radius:0;  padding:14px 18px 18px; }
   .tk-dlg label { display:block; font-size:.66rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:#8a93a3; margin:10px 0 4px; }
   .tk-dlg select, .tk-dlg input { width:100%; border:1px solid #e3e7ef; border-radius:10px; padding:8px 10px; font:inherit; font-size:.86rem; }
   .tk-dlg .act { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
