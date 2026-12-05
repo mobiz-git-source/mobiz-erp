@@ -30654,19 +30654,7 @@ $goodsOutReturnDetail->product_type = $newTypeId;
     // invoice versions - see soReturnUnitCost()/soReturnGetInventoryGL().
     // =====================================================================
 
-    public function sales_soReturnIndex(Request $request)
-    {
-        try {
-            $results = SOReturn::with('user','customer')->Store()->orderBy('id','desc')->get();
-            return view('so-return.index', [
-                'results' => $results,
-                'currencyDecimals' => $this->sales_resolveCurrencyDecimals(Auth::user()->store_id),
-            ]);
-        } catch (\Exception $e) {
-            return $this->sales_friendlyStockError($e);
-        }
-    }
-
+// (2026-12-05) sales_soReturnIndex() removed: Sales returns page (SalesReturnsController).
     public function sales_soReturnCreate(Request $request) 
     {
         try {
@@ -31912,84 +31900,9 @@ private function sales_getProductSetup($product, $storeId)
         }
     }
     
-    public function sales_soReturnCancel($id) 
-    {
-        try {
-            $results = SOReturn::with('detail','user','customer')->find($id);
-            $results->status = 0;
-            // Sales commission: see SalescommissionController::cancelledPriorDocs()
-            $results->cancelled_at = now();
-            $results->save();
-            
-            // $invoiceOutstanding = InvoiceOutstanding::where('master_id',$results->id)
-            //     ->where('store_id',$results->store_id)
-            //     ->where('invoice_type','salesreturn')
-            //     ->first();
-                
-            // if($invoiceOutstanding) {
-            //     $invoiceOutstanding->status = 0;
-            //     $invoiceOutstanding->save();
-            // }
-            
-            $details = SOReturnDetail::where('goods_out_id', $results->id)->get();
-            // SYSTEMCOUNTER_FIX: atomic counter (note: $warehousegroup_no's only consumer below
-            // is currently commented out, so this claim is presently unused dead code either way)
-            $warehousegroup_no = SystemCounter::next('warehouse_stock_transaction_group');
-
-            foreach ($details as $detail) {
-                $productDetail = ProductDetail::where('product_id',$detail->item_id)
-                    ->where('unit',$detail->unit)
-                    ->where('store_id', $results->store_id)
-                    ->first();
-                    
-                if($productDetail) {
-                    $quantityToAdd = $detail->quantity * $productDetail->qty;
-                }
-                
-            //     $stock_transactions = new WarehouseStockTransaction;
-            //     $stock_transactions->in_date = Carbon::now()->toDateString();
-            //     $stock_transactions->in_time = date('H:i:s');
-            //     $stock_transactions->group_no = $warehousegroup_no;
-            //     $stock_transactions->item_id = $detail->item_id;
-            //     $stock_transactions->unit = $detail->unit;
-            //     $stock_transactions->mrp = $detail->mrp;
-            //     $stock_transactions->in_qty = 0;
-            //     $stock_transactions->out_qty = $detail->quantity;
-            //     $stock_transactions->converted_in_qty = 0;
-            //     $stock_transactions->converted_out_qty = $quantityToAdd;
-            //     $stock_transactions->invoice_number = $results->invoice_no;
-            //     $stock_transactions->transaction_id = $results->id;
-            //     $stock_transactions->transaction_type = 'SOReturnCancel';
-            //     $stock_transactions->description = 'SOReturn No:' . $results->invoice_no;
-            //     $stock_transactions->user_id = $results->user_id;
-            //     $stock_transactions->warehouse_id = $results->warehouse_id;
-            //     $stock_transactions->store_id = $results->store_id;
-            //     $stock_transactions->save();
-            }
-            
-            return back();
-        } catch (\Exception $e) {
-            return $this->sales_friendlyStockError($e);
-        }
-    }
-
-
+// (2026-12-05) sales_soReturnCancel() removed: Sales returns page (SalesReturnsController).
     // Add this method to your controller
-public function sales_soReturnCancelIndex()
-{
-    // Get all confirmed sales returns (status = 2)
-    $salesReturns = SOReturn::with('cust')
-         ->store()
-        ->where('status', 2)
-         // Confirmed status
-        ->orderBy('id', 'desc')
-        ->get();
-          $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
-    return view('so-return.cancel-index', compact('salesReturns','currencyDecimals'));
-}
+// (2026-12-05) sales_soReturnCancelIndex() removed: Sales returns page (SalesReturnsController).
 /**
  * STRICT validation - NO tolerance for differences
  */
@@ -32119,7 +32032,7 @@ public function sales_soReturnReversal(Request $request, $id)
     try {
         DB::transaction(function () use ($id, $request, $currencyDecimals, $group_no, $account_group_no) {
 
-            $salesReturn = SOReturn::findOrFail($id);
+            $salesReturn = SOReturn::where('store_id', Auth::user()->store_id)->findOrFail($id);   // (2026-12-05) this company's only
 
             // Validate status - only confirmed returns can be cancelled
             if ($salesReturn->status != 2) {

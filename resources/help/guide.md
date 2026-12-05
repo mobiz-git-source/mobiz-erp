@@ -142,6 +142,12 @@ Keywords: export, export invoice, zero rated, zero-rated, foreign currency, usd,
 3. The print is the UAE export tax invoice: Supplier (Exporter) / Recipient (Importer), VAT 0% zero-rated export, the totals in USD and the VAT and total in AED with the rate.
 The books are in AED: the ledger, customer balance, VAT return and all reports use the AED amounts at the invoice's rate; the USD figures are kept for the print. A foreign-currency invoice cannot be edited: cancel it and invoice again.
 
+## Sales returns
+Keywords: sales return, so return, return from customer, credit for return, confirm return, reverse return, cancel return, so return cancel
+1. [Sales returns](/sales-returns) lists every return: **Drafts** (saved, not posted; listed whatever their date), **Confirmed** (posted: stock back in, VAT and the customer's credit), **Reversed** and **Cancelled**, for the dates chosen. Click a figure or a tab to list them; search by return number or customer.
+2. **New return** opens the return form as before. A draft: **Open & confirm** to check the lines and confirm it, or cancel the draft (nothing was posted).
+3. A confirmed return: **Reverse** posts it back on its own date (stock out again, VAT and credit reversed) after the same check as before (a return used in a credit allocation must be undone there first); give the reason. The history button shows the reversal record.
+
 ## POS sale
 Keywords: pos, point of sale, counter, cash sale, shop sale, open counter, close counter
 1. Open the counter: [New counter](/pos/counter/new).
