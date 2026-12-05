@@ -28,7 +28,7 @@
         <div class="al-day">{{ \Carbon\Carbon::parse($day)->isToday() ? 'Today' : (\Carbon\Carbon::parse($day)->isYesterday() ? 'Yesterday' : \Carbon\Carbon::parse($day)->format('l, d M Y')) }}</div>
         <div class="al">
           @foreach($items as $log)
-            @php $who = $log->user->name ?? 'System'; @endphp
+            @php $who = str_starts_with((string) $log->field_name, 'Client answer') ? 'Client (online)' : ($log->user->name ?? 'System'); @endphp
             <div class="al-i"><span class="al-av" style="--h: {{ $hue($who) }}">{{ $ini($who) }}</span>
               <div class="top"><b>{{ $log->field_name }}</b><span>{{ $who }}</span><small>{{ \Carbon\Carbon::parse($log->created_at)->format('H:i') }}</small></div>
               <div class="al-ch">@if($log->old_value !== null && $log->old_value !== '')<span class="al-old">{{ \Illuminate\Support\Str::limit($log->old_value, 160) }}</span><i class="mdi mdi-arrow-right" style="color:#94a3b8"></i>@endif<span class="al-new">{{ \Illuminate\Support\Str::limit((string) $log->new_value, 300) ?: '–' }}</span></div>
