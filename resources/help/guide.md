@@ -538,7 +538,8 @@ Keywords: job master, job type, service, stages, activities, workflow, duplicate
 2. Click a card (eye) to see the **workflow**: every stage with its fee and VAT, time, approval and payment flags, tasks (with the department, sub-tasks, checklists and form fields) and required documents, and the fee summary on the right.
 3. **Duplicate** copies a job type with everything under it (for example to make a GCC version of a UAE service). The copy starts switched off: check it, then switch it on.
 4. The switch turns a job type off: it is no longer offered on new quotations; existing jobs are not affected. A job type used by jobs or quotations cannot be deleted; switch it off instead.
-5. **New job type** / **Edit** open the builder where the stages, tasks and documents are set.
+5. **New job type** / **Edit** open the builder: add the stages in order (the service, group, standard fee, days; whether the client approves before it starts, payment is required, it can be skipped, it shows on the quotation, or it is switched off), the documents to collect, and the tasks in order (department, optional, can skip ahead). **Details** on a task sets its sub-tasks, checklist (with a valid-until date where needed), form fields (text, number, date, choice, long text; required; alert on a value) and reports. Arrows reorder, the copy button duplicates a stage, then **Save job type**.
+6. A stage used by quotations or jobs cannot be removed; switch it off instead.
 
 ## Trademark classes and activity groups
 Keywords: trademark class, Nice classification, class 1-45, goods, services, activity group
