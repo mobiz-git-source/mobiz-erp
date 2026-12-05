@@ -2080,6 +2080,7 @@ Route::get('/jobs/create-from-quotation/{quotation}', [MobizErpController::class
 Route::post('/jobs/store-from-quotation', [MobizErpController::class, 'job_storeFromQuotation'])->name('jobs.store.from.quotation');
 
 Route::get('/jobs-dashboard', [MobizErpController::class, 'jobsDash_index'])->name('jobs.dashboard');   // (2026-12-05)
+Route::middleware('auth')->get('/jobs-report', [\App\Http\Controllers\JobsReportController::class, 'index'])->name('jobs.report');   // (2026-12-05)
 Route::middleware('auth')->get('/jobs-board', [\App\Http\Controllers\JobsBoardController::class, 'index'])->name('jobs.board');   // (2026-12-05)
 Route::get('/jobs', [MobizErpController::class, 'job_index'])->name('jobs.index');
 Route::get('/jobs/{id}', [MobizErpController::class, 'job_show'])->name('jobs.show');
