@@ -2042,10 +2042,12 @@ Route::post('/lead-sources/{id}/update', [MobizErpController::class, 'lead_sourc
 Route::delete('lead-sources/{id}', [MobizErpController::class, 'lead_sourceDestroy'])->name('lead-sources.destroy');
 
 // (2026-11-16) was Route::resource('job-master', JobMasterController::class) - explicit routes, only actions that exist
-Route::get('job-master', [MobizErpController::class, 'jobMaster_index'])->name('job-master.index');
+Route::middleware('auth')->get('job-master', [\App\Http\Controllers\JobSetupController::class, 'types'])->name('job-master.index');   // (2026-12-05) was jobMaster_index
+Route::middleware('auth')->post('job-master/{id}/toggle', [\App\Http\Controllers\JobSetupController::class, 'toggle'])->name('job-master.toggle');
+Route::middleware('auth')->post('job-master/{id}/duplicate', [\App\Http\Controllers\JobSetupController::class, 'duplicate'])->name('job-master.duplicate');
 Route::get('job-master/create', [MobizErpController::class, 'jobMaster_create'])->name('job-master.create');
 Route::post('job-master', [MobizErpController::class, 'jobMaster_store'])->name('job-master.store');
-Route::get('job-master/{job_master}', [MobizErpController::class, 'jobMaster_show'])->name('job-master.show');
+Route::middleware('auth')->get('job-master/{job_master}', [\App\Http\Controllers\JobSetupController::class, 'show'])->name('job-master.show');   // (2026-12-05) was jobMaster_show
 Route::get('job-master/{job_master}/edit', [MobizErpController::class, 'jobMaster_edit'])->name('job-master.edit');
 Route::match(['put', 'patch'], 'job-master/{job_master}', [MobizErpController::class, 'jobMaster_update'])->name('job-master.update');
 Route::delete('job-master/{job_master}', [MobizErpController::class, 'jobMaster_destroy'])->name('job-master.destroy');
@@ -2061,7 +2063,8 @@ Route::match(['put', 'patch'], 'quotations/{quotation}', [MobizErpController::cl
 Route::delete('quotations/{quotation}', [MobizErpController::class, 'quotation_destroy'])->name('quotations.destroy');
 
 // (2026-11-16) was Route::resource('class-master', ClassMasterController::class) - explicit routes, only actions that exist
-Route::get('class-master', [MobizErpController::class, 'classMaster_index'])->name('class-master.index');
+Route::middleware('auth')->get('class-master', [\App\Http\Controllers\JobSetupController::class, 'classes'])->name('class-master.index');   // (2026-12-05) was classMaster_index
+Route::middleware('auth')->post('class-master/load-nice', [\App\Http\Controllers\JobSetupController::class, 'loadNice'])->name('class-master.load-nice');
 Route::get('class-master/create', [MobizErpController::class, 'classMaster_create'])->name('class-master.create');
 Route::post('class-master', [MobizErpController::class, 'classMaster_store'])->name('class-master.store');
 Route::get('class-master/{class_master}/edit', [MobizErpController::class, 'classMaster_edit'])->name('class-master.edit');
@@ -2415,7 +2418,7 @@ Route::middleware(['auth'])->group(function () {
 });
 Route::middleware(['auth'])->group(function () {
         Route::prefix('activity-groups')->name('activity-groups.')->group(function () {
-        Route::get('/', [MobizErpController::class, 'activityGroup_index'])->name('index');
+        Route::get('/', [\App\Http\Controllers\JobSetupController::class, 'groups'])->name('index');   // (2026-12-05) was activityGroup_index
         Route::get('/create', [MobizErpController::class, 'activityGroup_create'])->name('create');
         Route::post('/', [MobizErpController::class, 'activityGroup_store'])->name('store');
         Route::get('edit-{id}', [MobizErpController::class, 'activityGroup_edit'])->name('edit');
