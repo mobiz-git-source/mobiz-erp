@@ -156515,6 +156515,14 @@ public function dms_documentstore(Request $request)
             'store_id' => Auth::user()->store_id,
             'user_id' => Auth::user()->id,
         ]);
+        // (2026-12-05) responsible person and own reminder, when the columns are there (19_documents_renewal.sql)
+        if (\Illuminate\Support\Facades\Schema::hasColumn('dms_documents', 'owner_user_id')) {
+            $owner = (int) $request->input('owner_user_id');
+            $document->forceFill([
+                'owner_user_id' => $owner && User::where('store_id', Auth::user()->store_id)->whereKey($owner)->exists() ? $owner : null,
+                'remind_days' => $request->filled('remind_days') ? max(1, min(365, (int) $request->input('remind_days'))) : null,
+            ])->save();
+        }
 
         // Store files
         if ($request->hasFile('files')) {
@@ -156572,68 +156580,19 @@ public function dms_documentindex(Request $request)
         ->get();
     $types = DmsType::store()->where('type', 'Company')->orderBy('name')->get(['id', 'name']);
     $window = max(1, min(365, (int) $request->input('days', self::DMS_EXPIRY_WINDOW)));
-    return view('dms.documents-index', compact('documents', 'types', 'window'));
+    // (2026-12-05) renewal: people for "responsible", renewal costs this year
+    $users = User::where('store_id', $storeId)->orderBy('name')->get(['id', 'name']);
+    $hasCare = \Illuminate\Support\Facades\Schema::hasColumn('dms_documents', 'owner_user_id');
+    if ($hasCare) $documents->load('owner:id,name');
+    $costYear = $hasCare ? (float) DmsDocuments::where('store_id', $storeId)->whereYear('created_at', now()->year)->sum('renewal_cost') : 0;
+    $dec = (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+    return view('dms.documents-index', compact('documents', 'types', 'window', 'users', 'hasCare', 'costYear', 'dec'));
 }
 
 /** (2026-11-26) days before expiry a document shows as "expiring" (documents page, dashboard Needs attention) */
 private const DMS_EXPIRY_WINDOW = 30;
 
-public function dms_renew(Request $request, $id)
-{
-    // ✅ IDEMPOTENCY GUARD — blocks duplicate document renewal on double-click or retry.
-    $idempotencyToken = $request->input('idempotency_token');
-
-    if (empty($idempotencyToken)) {
-        return redirect()->back()
-            ->with('error', 'Missing idempotency token. Please refresh the page and try again.');
-    }
-
-    $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
-        'token'      => $idempotencyToken,
-        'form_type'  => 'dms_document_renew',
-        'store_id'   => Auth::user()->store_id,
-        'user_id'    => Auth::id(),
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-
-    if ($inserted === 0) {
-        $existing = DB::table('idempotency_tokens')->where('token', $idempotencyToken)->first();
-        $message = ($existing && $existing->result_invoice_no)
-            ? 'This document was already renewed (ID: ' . $existing->result_invoice_no . '). Duplicate request ignored.'
-            : 'This document renewal request was already processed. Duplicate request ignored.';
-
-        return redirect()->back()->with('info', $message);
-    }
-
-    try {
-        $document = DmsDocuments::where('store_id', Auth::user()->store_id)->findOrFail($id);
-
-        // Allow renew only if it's expired and not already renewed
-        if ($document->status !== 'Renewed' && \Carbon\Carbon::parse($document->expired_date)->lt(now())) {
-            $document->update(['status' => 'Renewed']);
-
-            // ✅ Record the result on the token
-            DB::table('idempotency_tokens')
-                ->where('token', $idempotencyToken)
-                ->update([
-                    'result_invoice_no' => $document->id,
-                    'updated_at'        => now(),
-                ]);
-
-            return redirect()->back()->with('success', 'Document has been renewed.');
-        }
-
-        // Delete the token record since validation failed
-        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-
-        return redirect()->back()->with('error', 'Document is not eligible for renewal.');
-
-    } catch (\Exception $e) {
-        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-        return redirect()->back()->with('error', 'Failed to renew document: ' . $e->getMessage());
-    }
-}
+// (2026-12-05) dms_renew removed: DmsCareController (renew as a new version, document page with history, company-checked file removal)
 
 public function dms_documentedit($id)
 {
@@ -156791,68 +156750,9 @@ public function dms_attachFiles(Request $request, $id)
     }
 }
 
-public function dms_viewDocument($id)
-{
-    $document = DmsDocuments::with('details')->store()->findOrFail($id);
+// (2026-12-05) dms_viewDocument removed: DmsCareController (renew as a new version, document page with history, company-checked file removal)
 
-    return view('dms.documents-view', compact('document'));
-}
-
-public function dms_removeFile(Request $request, $detailId)
-{
-    // ✅ IDEMPOTENCY GUARD — blocks duplicate file removal on double-click or retry.
-    $idempotencyToken = $request->input('idempotency_token');
-
-    if (empty($idempotencyToken)) {
-        return redirect()->back()
-            ->with('error', 'Missing idempotency token. Please refresh the page and try again.');
-    }
-
-    $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
-        'token'      => $idempotencyToken,
-        'form_type'  => 'dms_document_remove_file',
-        'store_id'   => Auth::user()->store_id,
-        'user_id'    => Auth::id(),
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-
-    if ($inserted === 0) {
-        $existing = DB::table('idempotency_tokens')->where('token', $idempotencyToken)->first();
-        $message = ($existing && $existing->result_invoice_no)
-            ? 'This file was already removed (ID: ' . $existing->result_invoice_no . '). Duplicate request ignored.'
-            : 'This file removal request was already processed. Duplicate request ignored.';
-
-        return redirect()->back()->with('info', $message);
-    }
-
-    try {
-        $file = DmsDocumentDetail::findOrFail($detailId);
-
-        // ✅ Record the result on the token BEFORE deleting
-        DB::table('idempotency_tokens')
-            ->where('token', $idempotencyToken)
-            ->update([
-                'result_invoice_no' => $file->id,
-                'updated_at'        => now(),
-            ]);
-
-        $filePath = storage_path('app/public/documents/' . $file->file_path);
-
-        // Delete physical file if exists
-        if (file_exists($filePath)) {
-            unlink($filePath);
-        }
-
-        $file->delete();
-
-        return redirect()->back()->with('success', 'File removed successfully.');
-
-    } catch (\Exception $e) {
-        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-        return redirect()->back()->with('error', 'Failed to remove file: ' . $e->getMessage());
-    }
-}
+// (2026-12-05) dms_removeFile removed: DmsCareController (renew as a new version, document page with history, company-checked file removal)
 
 public function dms_delete(Request $request, $id)
 {

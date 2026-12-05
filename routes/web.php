@@ -1344,14 +1344,16 @@ Route::delete('/type/{id}', [MobizErpController::class, 'dms_destroy'])->name('t
 Route::get('documents-create', [MobizErpController::class, 'dms_documentcreate'])->name('documents.create');
 Route::post('documents-store', [MobizErpController::class, 'dms_documentstore'])->name('documents.store');
 Route::get('documents-index', [MobizErpController::class, 'dms_documentindex'])->name('documents.index');
-Route::post('/documents/renew/{id}', [MobizErpController::class, 'dms_renew'])->name('documents.renew');
+Route::middleware('auth')->post('/documents/renew/{id}', [\App\Http\Controllers\DmsCareController::class, 'renew'])->name('documents.renew');   // (2026-12-05) renewal = new version, was dms_renew
+Route::middleware('auth')->post('/documents/{id}/care', [\App\Http\Controllers\DmsCareController::class, 'care'])->name('documents.care');
+Route::middleware('auth')->post('/documents/{id}/files', [\App\Http\Controllers\DmsCareController::class, 'attach'])->name('documents.files.add');
 Route::get('/documents/edit/{id}', [MobizErpController::class, 'dms_documentedit'])->name('documents.edit');
 Route::post('/documents/update/{id}', [MobizErpController::class, 'dms_documentupdate'])->name('documents.update');
 Route::get('/documents/attach/{id}', [MobizErpController::class, 'dms_attachForm'])->name('documents.attachForm');
 Route::post('/documents/attach/{id}', [MobizErpController::class, 'dms_attachFiles'])->name('documents.attachFiles');
 
-Route::get('documents/{id}/view', [MobizErpController::class, 'dms_viewDocument'])->name('documents.view');
-Route::delete('documents/files/{detailId}', [MobizErpController::class, 'dms_removeFile'])->name('documents.file.remove');
+Route::middleware('auth')->get('documents/{id}/view', [\App\Http\Controllers\DmsCareController::class, 'show'])->name('documents.view');   // (2026-12-05) was dms_viewDocument
+Route::middleware('auth')->delete('documents/files/{detailId}', [\App\Http\Controllers\DmsCareController::class, 'removeFile'])->name('documents.file.remove');   // (2026-12-05) own company only, was dms_removeFile
 Route::delete('documents/{id}', [MobizErpController::class, 'dms_delete'])->name('documents.destroy');
 // payroll
 Route::get('payroll-create', [MobizErpController::class, 'payrollMaster_create'])->name('payroll.create');

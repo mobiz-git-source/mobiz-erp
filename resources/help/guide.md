@@ -402,8 +402,11 @@ Keywords: day close, salesman day close, van, route, settlement, salesman cash
 Keywords: documents, document expiry, trade licence expiry, expired documents, renew document, document type, dms, tenancy, insurance
 1. Open [Documents](/documents-index). The top shows how many are expired, expiring in the next 30 days, valid, without expiry date, and renewed (history); click one to list only those. **Renew next** lists the most urgent.
 2. **Add type** adds a document type (Trade licence, Tenancy contract, Insurance…) on the spot; click a type to list its documents.
-3. **New document** adds one with its reference, issue and expiry dates; **Attach** adds the files.
-4. When a document has expired, click **Renew** (it moves to history), then add the new document with its new dates.
+3. **New document** adds one with its reference, issue and expiry dates, the **responsible** person and how many days before expiry to remind (empty: 30); attach the files.
+4. **Renew** (on any document, expired or not, so you can renew early) opens a form: new reference, issue date, new expiry (suggested from the same term as before), renewal cost, files and notes. The renewed document becomes the current version; the old one is kept in the history with who renewed it and when.
+5. Click a document to open its page: the details, the files (add or remove), **Responsible & reminder**, and the **Renewal history** with every version, its dates, cost and files.
+6. The **expiry calendar** shows the next 12 months; click a month to list what expires then. The top also shows what was spent on renewals this year. **Export CSV** downloads the rows shown.
+7. **Expiry alerts**: in Store settings, setup, turn on `document_expiry_alerts`. Every morning (08:15) the responsible person (or the admins and operations managers when there is none) gets a notification and an email at the reminder days before expiry, 7 days before, on the day and once after it expires.
 Expired documents and those expiring in the next 30 days also show on the dashboard under **Needs attention**.
 
 ## Expense receipts: attach a document or picture later

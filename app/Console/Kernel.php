@@ -32,6 +32,8 @@ class Kernel extends ConsoleKernel
 
         // (2026-12-05) trademark renewal emails to clients (companies with System setup trademark_renewal_reminders = yes)
         $schedule->command('trademarks:renewal-reminders')->dailyAt('09:00')->withoutOverlapping();
+        // (2026-12-05) company document expiry alerts (System setup document_expiry_alerts = yes)
+        $schedule->command('documents:expiry-alerts')->dailyAt('08:15')->withoutOverlapping();
         // (2026-12-05) morning digest of job tasks and expiring documents (System setup jobs_daily_digest = yes)
         $schedule->command('jobs:daily-digest')->dailyAt('07:30')->withoutOverlapping();
 

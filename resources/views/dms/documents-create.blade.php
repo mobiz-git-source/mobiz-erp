@@ -84,6 +84,20 @@
               </div>
             </div>
 
+            {{-- (2026-12-05) who looks after it and when to be reminded --}}
+            @if(\Illuminate\Support\Facades\Schema::hasColumn('dms_documents', 'owner_user_id'))
+            <div class="col-md-12">
+              <div class="form-group row">
+                <label class="col-sm-2 col-form-label">Responsible</label>
+                <div class="col-sm-4">
+                  <select name="owner_user_id" class="form-control"><option value="">–</option>@foreach(\App\Models\User::where('store_id', auth()->user()->store_id)->orderBy('name')->get(['id', 'name']) as $u)<option value="{{ $u->id }}" @selected(old('owner_user_id', auth()->id()) == $u->id)>{{ $u->name }}</option>@endforeach</select>
+                </div>
+                <label class="col-sm-2 col-form-label">Remind days before</label>
+                <div class="col-sm-3"><input type="number" name="remind_days" min="1" max="365" class="form-control" placeholder="30" value="{{ old('remind_days') }}"></div>
+              </div>
+            </div>
+            @endif
+
             <div class="col-md-12">
               <div class="form-group row">
                 <label class="col-sm-2 col-form-label required">Upload Files</label>
