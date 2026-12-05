@@ -33036,6 +33036,13 @@ public function sales_checkProductCost(Request $request)
             ->withInput();
     }
 
+    // (2026-12-05) only an order of this company, and only while it has no delivery note or invoice (as the edit page shows)
+    $soRow = DB::table('goods_out_order')->where('id', (int) $request->salesOrderid)->where('store_id', Auth::user()->store_id)->whereNull('deleted_at')->first();
+    if (!$soRow) abort(404);
+    if (!\App\Http\Controllers\SalesOrderDeskController::state($soRow)['can_edit']) {
+        return redirect()->route('sales-orders.show', $soRow->id)->with('error', 'Order ' . $soRow->invoice_no . ' cannot be changed any more (cancelled, closed, delivered or invoiced).');
+    }
+
     $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
         'token'      => $idempotencyToken,
         'form_type'  => 'sales_order_update',
@@ -33051,7 +33058,7 @@ public function sales_checkProductCost(Request $request)
             ? 'This sales order was already updated (Order No: ' . $existing->result_invoice_no . '). Duplicate request ignored.'
             : 'This sales order update request was already processed. Duplicate request ignored.';
 
-        return redirect('sales-order')->with('info', $message);
+        return redirect()->route('sales-orders.show', $soRow->id)->with('info', $message);
     }
     try {
         
@@ -33073,6 +33080,8 @@ public function sales_checkProductCost(Request $request)
     $goodsOutOrder->total_tax = (float) $total_tax;
     $goodsOutOrder->round_off = (float) $round_off;
     $goodsOutOrder->grand_total = (float) $grandTotal;
+    // (2026-12-05) VAT on / off as chosen on the page (it was not saved, and every line got 5%)
+    if ($request->has('if_vat')) $goodsOutOrder->if_vat = (int) $request->if_vat === 1 ? 1 : 0;
     // $goodsOutOrder->status = 2;
     // (2026-11-18) currency of the order's prices
     if ($request->filled('currency_id') && Schema::hasColumn('goods_out_order', 'currency_id')) {
@@ -33105,8 +33114,14 @@ public function sales_checkProductCost(Request $request)
             $qty=$request->quantity[$index]?? 0;
             $mrp=$request->mrp[$index]?? 0;
             $taxable=($qty*$mrp);
-            $percentage=5;
-            $tax_amount=$taxable*$percentage/100;
+            // (2026-12-05) was a fixed 5% on every line, with or without VAT: now the product's rate from the tax master
+            // (as the invoice does) when the order has VAT, nothing otherwise, and free lines (type 2) at 0
+            $percentage = 0;
+            if ((int) $goodsOutOrder->if_vat === 1) {
+                $percentage = (float) (DB::table('products as p')->leftJoin('taxes as t', 't.id', '=', 'p.tax_id')->where('p.id', $itemId)->value('t.percentage') ?? 0);
+            }
+            if ((int) ($request->product_type[$index] ?? 0) === 2) { $mrp = 0; $taxable = 0; }
+            $tax_amount=round($taxable*$percentage/100, 2);
             $payble=$taxable+$tax_amount;
 
             $goodsOutOrderDetail = new GoodsOutOrderDetail;
@@ -33116,7 +33131,7 @@ public function sales_checkProductCost(Request $request)
             $goodsOutOrderDetail->quantity = $request->quantity[$index]?? 0;
             $goodsOutOrderDetail->approved_quantity = $request->approved_quantity[$index] ?? 0;
             $goodsOutOrderDetail->invoiced_quantity = $request->invoiced_quantity[$index] ?? 0;
-            $goodsOutOrderDetail->mrp = $request->mrp[$index]?? 0;
+            $goodsOutOrderDetail->mrp = $mrp;
             $goodsOutOrderDetail->taxable=$taxable;
             $goodsOutOrderDetail->tax_amt=$tax_amount; 
             $goodsOutOrderDetail->amount =$payble;
@@ -33164,10 +33179,12 @@ public function sales_checkProductCost(Request $request)
         ]);
  });
 
-    return redirect('sales-order')
-                     ->with('success', 'Sales order updated successfully.');
-                       return redirect('sales-order')
-                     ->with('success', 'Sales order updated successfully.');
+    // (2026-12-05) PO no / dates / delivery location / notes can be changed too (same writer as a new order)
+    $this->sales_salesOrderSaveCustomerFields($request, null, (int) $soRow->id);
+    \App\Http\Controllers\SalesOrderDeskController::log($soRow, 'Changed', null);
+    \App\Http\Controllers\SalesOrderDeskController::bump();
+    return redirect()->route('sales-orders.show', $soRow->id)
+                     ->with('success', 'Sales order ' . $soRow->invoice_no . ' saved.');
                     } catch (\Exception $e) {
                         // Delete the token record since the transaction failed
                         if (isset($idempotencyToken)) {
@@ -33242,35 +33259,17 @@ public function sales_salesOrderReport(Request $request)
         return $this->sales_friendlyStockError($e);
     }
 }
-    public function sales_salesOrderCloseReport(Request $request)
-    {
-        try {
-          
-              $van=User::Store()->get();
-               $from_date=$request->from_date;
-            $to_date=$request->to_date;
-            $user_id=$request->user_id;
-            if($user_id>0){
-            $results = GoodsOutOrder::with('van','user','customer')->Store()->User($user_id)->Intwodate($from_date,$to_date)->where('status',2)
-            ->where('close_status',0)->orderBy('id','desc')->get();
-            }else
-            {
-                 $results = GoodsOutOrder::with('van','user','customer')->Store()->Intwodate($from_date,$to_date)->where('status',2)
-                 ->where('close_status',0)->orderBy('id','desc')->get();
-            }
-            return view('van-salesorder.close_so_report',['results'=>$results,'van'=>$van]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
-    }
-    
       public function sales_salesOrderView($id) 
     {
   
         try {
             $data = $this->sales_salesOrderPageData((int) $id);
-            if (!$data) return redirect()->back()->with('error', 'Sales order not found.');
+            if (!$data) return redirect()->route('sales-orders')->with('error', 'Sales order not found.');
+            // (2026-12-05) what can still be done to it, and its history (changes, closing, cancelling)
+            $data['state'] = \App\Http\Controllers\SalesOrderDeskController::state($data['o']);
+            $data['history'] = DB::table('audit_log as a')->leftJoin('users as u', 'u.id', '=', 'a.user_id')
+                ->where('a.store_id', Auth::user()->store_id)->where('a.program', 'Sales Order')->where('a.referece_id', $data['o']->id)->whereNull('a.deleted_at')
+                ->orderBy('a.id')->get(['a.internal_remarks as event', 'a.remarks as note', 'a.date', 'a.time', 'a.created_at', 'u.name as user']);
             return view('van-salesorder.view', $data);
         } catch (\Exception $e) {
             return $this->sales_friendlyStockError($e);
@@ -33323,50 +33322,6 @@ public function sales_salesOrderReport(Request $request)
             return $this->sales_friendlyStockError($e);
         }
     }
-
-public function sales_salesOrderCreate(Request $request)
-{
-    try {
-        $product = Product::store()
-            ->with(['productDetail', 'productDetail.units'])
-            ->whereIn('product_type', ['Finished', 'Service'])
-            ->select('id', 'name')
-            ->orderBy('name', 'ASC')
-            ->get();
-
-        $productType = ProductType::all();
-
-        $storeSettings = StoreSettings::where('store_id', Auth::user()->store_id)->first();
-
-        $currencyDecimals = \App\Models\Currancy::Store()
-            ->where('is_default', 1)
-            ->whereNull('deleted_at')
-            ->value('no_of_decimals') ?? 2;
-
-        $customers = \App\Models\Customer::store()
-            ->orderBy('name')
-            ->get(['id', 'name', 'code']);
-
-        // Van list (following the pattern used in report())
-        $vans = Van::Store()->get(['id', 'name']);
-
-        // Sales users
-        $users = User::Store()->get(['id', 'name']);
-
-        return view('van-salesorder.create', [
-            'products'         => $product,
-            'productType'      => $productType,
-            'storeSettings'    => $storeSettings,
-            'currencyDecimals' => $currencyDecimals,
-            'customers'        => $customers,
-            'vans'             => $vans,
-            'users'            => $users,
-            'vatOptions'       => $this->sales_salesOrderVatOptions(),
-        ]);
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-    }
-}
 
 /**
  * VAT options for the Create SO screen, read from the tax master.
@@ -33458,8 +33413,16 @@ public function sales_salesOrderStore(Request $request)
 
         // Regular web form submit
         if ($results) {
-            return redirect('sales-order-index')
-                ->with('success', 'Sales Order created successfully.');
+            // (2026-12-05) to the new order (or a fresh form with "Save & new"); history line on the order
+            $newId = $createdOrderId ?: ($results->id ?? null);
+            $no = $newId ? DB::table('goods_out_order')->where('id', $newId)->value('invoice_no') : null;
+            if ($newId) \App\Http\Controllers\SalesOrderDeskController::log((object) ['id' => $newId, 'invoice_no' => $no], 'Created', null);
+            \App\Http\Controllers\SalesOrderDeskController::bump();
+            if ($request->input('after') === 'new') {
+                return redirect()->route('sales-order.create')->with('success', 'Sales order ' . $no . ' saved. Next order:');
+            }
+            return $newId ? redirect()->route('sales-orders.show', $newId)->with('success', 'Sales order ' . $no . ' saved.')
+                : redirect()->route('sales-orders')->with('success', 'Sales Order created successfully.');
         }
 
         return back()
@@ -33562,177 +33525,8 @@ private function sales_orderCurrency(Request $request): array
     return [$cur->id, (float) $rate];
 }
 
-public function sales_salesOrderIndex(Request $request)
-{
-    try {
-        $from_date = $request->filled('from_date') ? $request->from_date : null;
-        $to_date   = $request->filled('to_date')   ? $request->to_date   : null;
-        $user_id   = $request->user_id;
-        $so_no     = $request->so_no;
-        // (2026-12-01) opened with no filter: the last 3 months, not every order ever (4.5 s to build the whole list);
-        // the dates are shown in the filter and can be cleared / widened
-        if (!$from_date && !$to_date && empty($so_no) && !$request->has('from_date')) {
-            $from_date = now()->subMonths(3)->toDateString();
-            $to_date = now()->toDateString();
-            $request->merge(['from_date' => $from_date, 'to_date' => $to_date]);
-        }
-
-        $query = GoodsOutOrder::with('van', 'user', 'customerr')
-            ->Store()
-            ->where('status', 1); // ✅ only status = 1
-
-        if ($user_id > 0) {
-            $query->User($user_id);
-        }
-
-        if (!empty($so_no)) {
-            $query->where('invoice_no', 'LIKE', '%' . $so_no . '%');
-        }
-
-        if (!empty($from_date) && !empty($to_date)) {
-            $query->Intwodate($from_date, $to_date);
-        } elseif (!empty($from_date)) {
-            $query->where('in_date', '>=', $from_date);
-        } elseif (!empty($to_date)) {
-            $query->where('in_date', '<=', $to_date . ' 23:59:59');
-        }
-
-        $results = $query->orderBy('id', 'desc')->get();
-
-        $van   = User::Store()->get();
-        $users = User::Sales()->Store()->get();
-
-        $currencyDecimals = \App\Models\Currancy::Store()
-            ->where('is_default', 1)
-            ->whereNull('deleted_at')
-            ->value('no_of_decimals') ?? 2;
-
-        // (2026-11-18) codes of the company's other currencies, to mark orders priced in them
-        $fxBase  = \App\Models\Currancy::Store()->where('is_default', 1)->value('code') ?? 'AED';
-        $fxCodes = \App\Models\Currancy::Store()->where('is_default', '!=', 1)->pluck('code', 'id')->all();
-        return view('van-salesorder.index', [
-            'fxBase'           => $fxBase,
-            'fxCodes'          => $fxCodes,
-            'results'          => $results,
-            'van'              => $van,
-            'users'            => $users,
-            'currencyDecimals' => $currencyDecimals,
-        ]);
-
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-    }
-}
-    public function sales_salesOrderEdit($id) 
-{
-  try {  
-    // save
-    $product = Product::store()->with(['productDetail', 'productDetail.units'])->whereIn('product_type', ['Finished', 'Service'])->select('id', 'name') ->orderBy('name', 'ASC')->get();
-
-    // $product = Product::store()->with('productDetail')->select('id', 'name')->get();
-    
-    $productType = ProductType::all();
-     $vansale = GoodsOutOrder::with('detail', 'van', 'user')->find($id);
-    $storeSettings=StoreSettings::where('store_id',Auth::user()->store_id)->first();
-     $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
-    return view('van-salesorder.edit', [
-        'vansale' => $vansale,
-        'products' => $product,
-        'productType' => $productType,
-        'storeSettings'=>$storeSettings,
-         'currencyDecimals'=>$currencyDecimals
-    ]);
-} catch (\Exception $e) {
-    return $this->sales_friendlyStockError($e);
-}
-} 
-public function sales_salesOrderCancel($id) 
-{
-  try {
-    $vansale = GoodsOutOrder::find($id);
-    $vansale->status=0;
-    $vansale->save();
-
-   return redirect('sales-order');
-} catch (\Exception $e) {
-    return $this->sales_friendlyStockError($e);
-}
-}
- 
-    public function sales_sales_order(Request $request)
-    {
-        try {
-          
-   
-// $results = GoodsOutOrder::with(['pickListDetails']) // eager load if needed
-// ->leftJoin('pick_list_detail as pld', 'goods_out_order.id', '=', 'pld.so_id')
-// ->leftJoin('delivery_note as dn', 'dn.picklist_id', '=', 'pld.goods_out_id')
-// ->Store()
-// ->where('goods_out_order.status', 1)
-// ->where('goods_out_order.close_status', 0)
-// ->whereNull('dn.id')
-// ->orderByDesc('goods_out_order.id')
-// ->select('goods_out_order.*') // select only necessary columns
-// ->get();
-     // (2026-11-20) same orders as before (open, not closed, and either no pick list yet or a pick-list line without a
-     // delivery note / with a cancelled one), checked per order with EXISTS instead of joining every pick-list line and
-     // delivery note and grouping them back (1.7 s on company 16)
-     // (2026-11-25) same rule, worked out in PHP from three indexed lookups (open orders -> their pick-list lines ->
-     // the delivery notes of those pick lists) instead of nested EXISTS per order (1.9 s on store 16)
-     $openIds = DB::table('goods_out_order')->where('store_id', Auth::user()->store_id)->where('status', 1)->where('close_status', 0)->pluck('id')->all();
-     $show = [];
-     if ($openIds) {
-         $pl = collect();
-         foreach (array_chunk($openIds, 5000) as $chunk) {
-             $pl = $pl->concat(DB::table('pick_list_detail')->whereIn('so_id', $chunk)->select('so_id', 'goods_out_id')->distinct()->get());
-         }
-         $dn = [];   // pick list id => ['any' => bool, 'cancelled' => bool]
-         foreach (array_chunk($pl->pluck('goods_out_id')->filter()->unique()->values()->all(), 5000) as $chunk) {
-             foreach (DB::table('delivery_note')->whereIn('picklist_id', $chunk)->get(['picklist_id', 'status']) as $d) {
-                 $dn[$d->picklist_id]['any'] = true;
-                 if ((int) $d->status === 0) $dn[$d->picklist_id]['cancelled'] = true;
-             }
-         }
-         $bySo = $pl->groupBy('so_id');
-         foreach ($openIds as $id) {
-             $lines = $bySo->get($id);
-             if (!$lines) { $show[] = $id; continue; }                       // no pick list yet
-             foreach ($lines as $l) {
-                 $d = $dn[$l->goods_out_id] ?? null;
-                 if (!$d || !empty($d['cancelled'])) { $show[] = $id; break; }   // a pick list without a DN, or with a cancelled one
-             }
-         }
-     }
-     $results = DB::table('goods_out_order as goo')
-    ->leftJoin('customers as c', 'goo.customer_id', '=', 'c.id')
-    ->whereIn('goo.id', $show ?: [0])
-    ->orderByDesc('goo.id')
-    ->select(
-      'goo.total as SOtotal',
-      'goo.discount as SOdiscount',
-      'goo.total_tax as SOtotal_tax',
-      'goo.round_off as SOround_off',
-      'goo.grand_total as SOgrand_total',
-      'goo.id as SOID',
-      'goo.invoice_no as SoNo',
-      'goo.in_date as Soin_date',
-      'c.name as customer_name',
-      'c.code as customer_code'
-    )
-    ->get();
-    $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
-            return view('van-salesorder.order',['results'=>$results,'currencyDecimals'=>$currencyDecimals]);
-            
-    } catch (\Exception $e) {
-        return $this->sales_friendlyStockError($e);
-      }
-    }
+// (2026-12-05) sales_salesOrderIndex / sales_sales_order / sales_salesOrderCreate / sales_salesOrderEdit / sales_salesOrderCancel /
+// sales_salesOrderCloseReport removed: the order desk and builder are in SalesOrderDeskController (sales-orders...).
 
 public function sales_delivery_note(Request $request)
 {
@@ -33979,8 +33773,9 @@ public function sales_delivery_note(Request $request)
                 if ($o->rem !== null) $rem[$o->id] = (float) $o->rem;
             }
             $todayTs = strtotime($today->toDateString());
-            $stages = ['new' => ['Waiting for a pick list', 0, 0.0, url('sales-order-pending')], 'picking' => ['On a pick list', 0, 0.0, url('sales-order')],
-                       'to_invoice' => ['Delivered, to invoice', 0, 0.0, url('confirmation-invoice')], 'part' => ['Part invoiced, still open', 0, 0.0, url('sales-order-index')]];
+            // (2026-12-05) each stage opens its tab on the order desk
+            $stages = ['new' => ['Waiting for a pick list', 0, 0.0, url('sales-orders?tab=new')], 'picking' => ['On a pick list', 0, 0.0, url('sales-orders?tab=picking')],
+                       'to_invoice' => ['Delivered, to invoice', 0, 0.0, url('sales-orders?tab=to_invoice')], 'part' => ['Part invoiced, still open', 0, 0.0, url('sales-orders?tab=part')]];
             $ageB = ['0–2 days' => [0, 2], '3–7 days' => [3, 7], '8–14 days' => [8, 14], '15–30 days' => [15, 30], 'Over 30 days' => [31, 100000]];
             $aging = array_fill_keys(array_keys($ageB), [0, 0.0]);
             foreach ($open as $o) {

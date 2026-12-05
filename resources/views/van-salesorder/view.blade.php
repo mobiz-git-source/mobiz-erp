@@ -61,7 +61,21 @@
   .so-pend { color:#b45309; font-weight:700; } .so-zero { color:var(--muted); }
   .so-desc { display:block; font-size:.72rem; color:var(--muted); }
   .so-narr { padding:12px 14px; font-size:.85rem; white-space:pre-line; }
-  @media print { .mz-hero .mz-right, .main-panel .navbar { display:none !important; } }
+  @media print { .mz-hero .mz-right, .main-panel .navbar, .so-next { display:none !important; } }
+  .so-next { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; margin-bottom:12px; border-radius:12px; background:#eef2ff; border:1px solid #e0e7ff; color:#3730a3; font-size:.85rem; font-weight:600; }
+  .so-next > i { font-size:1.2rem; } .so-next span { flex:1; min-width:220px; } .so-next .mz-btn { height:32px; }
+  .so-tl { list-style:none; margin:0; padding:10px 16px 14px; }
+  .so-tl li { position:relative; padding:0 0 12px 22px; font-size:.83rem; }
+  .so-tl li:before { content:""; position:absolute; left:5px; top:6px; width:9px; height:9px; border-radius:50%; background:var(--accent, #4f46e5); }
+  .so-tl li:after { content:""; position:absolute; left:9px; top:17px; bottom:-2px; width:1px; background:#e3e7ef; }
+  .so-tl li:last-child:after { display:none; }
+  .so-tl li.bad:before { background:#dc2626; } .so-tl li.good:before { background:#16a34a; } .so-tl li.mute:before { background:#94a3b8; }
+  .so-tl b { font-weight:700; } .so-tl small { display:block; color:var(--muted); font-size:.74rem; }
+  dialog.so-dlg { --accent:var(--mz-accent, #4f46e5); border:0; border-radius:14px; padding:0; width:min(440px, 94vw); box-shadow:0 30px 80px rgba(15,23,42,.35); }
+  dialog.so-dlg::backdrop { background:rgba(15,23,42,.45); }
+  .so-dlg .so-dh { padding:14px 18px; background:var(--accent, #4f46e5); color:#fff; font-weight:700; }
+  .so-dlg .so-db { padding:16px 18px; font-size:.86rem; color:#334155; line-height:1.5; }
+  .so-dlg .so-df { display:flex; justify-content:flex-end; gap:8px; padding:0 18px 16px; }
 </style>
 
 <div class="main-panel mz-panel">
@@ -73,16 +87,37 @@
           <p>{{ $d($o->in_date) }}@if($customer) · {{ $customer->name }}@endif @if($salesman) · {{ $salesman }}@endif</p>
         </div>
         <div class="mz-right">
-          @include('partials.back-link', ['url' => url('sales-order-index')])
-          @if(!$cancelled && !$closed && !$pickLists->count())
-            <a href="{{ url('sales-order/' . $o->id . '/edit') }}" class="mz-hb"><i class="mdi mdi-pencil"></i> Edit</a>
+          @include('partials.back-link', ['url' => route('sales-orders')])
+          @if($state['can_edit'] ?? false)
+            <a href="{{ route('sales-orders.edit', $o->id) }}" class="mz-hb"><i class="mdi mdi-pencil"></i> Change</a>
           @endif
+          <a href="{{ route('sales-order.create', ['copy' => $o->id]) }}" class="mz-hb" title="A new order with the same customer and lines"><i class="mdi mdi-content-copy"></i> Copy</a>
           <a href="{{ url('van-salesorder/' . $o->id . '/print') }}" target="_blank" class="mz-hb"><i class="mdi mdi-printer"></i> Print</a>
+          @if($state['can_close'] ?? false)
+            <button type="button" class="mz-hb" data-so-act="close"><i class="mdi mdi-lock-outline"></i> Close</button>
+          @endif
+          @if($state['can_cancel'] ?? false)
+            <button type="button" class="mz-hb" data-so-act="cancel"><i class="mdi mdi-close-circle-outline"></i> Cancel</button>
+          @endif
         </div>
       </div>
 
       @if($m = Session::get('success'))<div class="mz-alert ok">{{ $m }}</div>@endif
       @if($m = Session::get('error'))<div class="mz-alert err">{{ $m }}</div>@endif
+      @if($m = Session::get('info'))<div class="mz-alert">{{ $m }}</div>@endif
+      @php
+        // (2026-12-05) what happens next to this order, with the screen that does it
+        $next = null;
+        if (!$cancelled && !$closed) {
+          if ($st[0] === 'Waiting for a pick list') $next = ['Next: put it on a pick list for the warehouse.', url('sales-order-pending'), 'Make a pick list'];
+          elseif ($st[0] === 'On a pick list') $next = ['Next: deliver it. The delivery note is made from the pick list.', url('delivery-note'), 'Delivery notes'];
+          elseif ($st[0] === 'Delivered, to invoice') $next = ['Next: confirm the invoice for what was delivered.', url('confirmation-invoice'), 'Invoice confirmation'];
+          elseif ($pendV > 0.004) $next = ['Part invoiced: ' . $code . ' ' . $f($pendV) . ' still to deliver. Pick the rest from Sales Backorders, or close the order if it will not be delivered.', url('sales-backorders'), 'Sales backorders'];
+        }
+      @endphp
+      @if($next)
+        <div class="so-next"><i class="mdi mdi-arrow-right-circle"></i><span>{{ $next[0] }}</span><a href="{{ $next[1] }}" class="mz-btn pri">{{ $next[2] }}</a></div>
+      @endif
 
       <div class="mz-kpis">
         <div class="mz-kpi"><span>Order value</span><b>{{ $code }} {{ $f($o->grand_total) }}</b><small>{{ $lines->count() }} line(s) · qty {{ $q($tq) }}</small></div>
@@ -238,7 +273,57 @@
           </ul>
         </div>
       </div>
+
+      @php
+        // (2026-12-05) the order's history: its documents and what was done to it, oldest first
+        $tl = collect();
+        $ts = fn ($date, $time = null) => $date ? \Carbon\Carbon::parse(substr((string) $date, 0, 10) . ' ' . ($time ? substr((string) $time, 0, 8) : '00:00:00')) : null;
+        $tl->push(['at' => $o->created_at ? \Carbon\Carbon::parse($o->created_at) : $ts($o->in_date, $g('in_time')), 't' => 'Order taken', 's' => trim(($createdBy ? 'by ' . $createdBy : '') . ($salesman ? ' · sales executive ' . $salesman : '')), 'c' => '']);
+        foreach ($pickLists as $pl) $tl->push(['at' => $ts($pl->in_date), 't' => 'Pick list ' . $pl->invoice_no, 's' => $pl->n . ' line(s)', 'c' => '']);
+        foreach ($dns as $dn) $tl->push(['at' => $ts($dn->in_date ?? null) ?? ($dn->created_at ? \Carbon\Carbon::parse($dn->created_at) : null), 't' => 'Delivery note ' . ($dn->invoice_no ?? ('#' . $dn->id)), 's' => (int) ($dn->status ?? 1) === 0 ? 'cancelled' : ((int) ($dn->convert_to_sale ?? 0) === 1 ? 'invoiced' : 'delivered, to invoice'), 'c' => (int) ($dn->status ?? 1) === 0 ? 'bad' : '']);
+        foreach ($invoices as $inv) $tl->push(['at' => $ts($inv->in_date), 't' => 'Invoice ' . $inv->invoice_no, 's' => $code . ' ' . $f($inv->grand_total) . ((int) $inv->status === 0 ? ' · cancelled' : ''), 'c' => (int) $inv->status === 0 ? 'bad' : 'good']);
+        foreach ($history ?? [] as $h) {
+          if ($h->event === 'Created') continue;
+          $tl->push(['at' => $h->created_at ? \Carbon\Carbon::parse($h->created_at) : $ts($h->date, $h->time), 't' => 'Order ' . strtolower($h->event), 's' => trim(($h->user ? 'by ' . $h->user : '') . ($h->note ? ' · ' . $h->note : '')), 'c' => in_array($h->event, ['Cancelled'], true) ? 'bad' : (in_array($h->event, ['Closed'], true) ? 'mute' : '')]);
+        }
+        $tl = $tl->filter(fn ($e) => $e['at'])->sortBy(fn ($e) => $e['at']->timestamp)->values();
+      @endphp
+      <div class="mz-card" style="margin-top:12px">
+        <div class="mz-card-h"><h3>History</h3><small>{{ $tl->count() }} event(s)</small></div>
+        <ul class="so-tl">
+          @foreach($tl as $e)
+            <li class="{{ $e['c'] }}"><b>{{ $e['t'] }}</b> <span style="color:var(--muted)">· {{ $e['at']->format('d-M-Y') }}{{ $e['at']->format('H:i') !== '00:00' ? ' ' . $e['at']->format('H:i') : '' }}</span>@if($e['s'])<small>{{ $e['s'] }}</small>@endif</li>
+          @endforeach
+        </ul>
+      </div>
     </div>
   </div>
 </div>
+@if(($state['can_close'] ?? false) || ($state['can_cancel'] ?? false))
+<dialog class="so-dlg" id="soDlg">
+  <form method="post" id="soDlgForm">
+    @csrf
+    <div class="so-dh" id="soDlgT"></div>
+    <div class="so-db" id="soDlgB"></div>
+    <div class="so-df">
+      <button type="button" class="mz-btn" onclick="document.getElementById('soDlg').close()">Keep it</button>
+      <button type="submit" class="mz-btn pri" id="soDlgGo"></button>
+    </div>
+  </form>
+</dialog>
+<script>
+document.querySelectorAll('[data-so-act]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var close = b.dataset.soAct === 'close';
+    document.getElementById('soDlgForm').action = @json(url('sales-orders/' . $o->id)) + '/' + b.dataset.soAct;
+    document.getElementById('soDlgT').textContent = (close ? 'Close ' : 'Cancel ') + @json($o->invoice_no) + '?';
+    document.getElementById('soDlgB').textContent = close
+      ? 'What has not been invoiced will not be delivered, and the order leaves the open lists and backorders. Invoices already made stay as they are.'
+      : 'The order is cancelled and leaves every list. It has no pick list, delivery note or invoice yet, so nothing else changes.';
+    document.getElementById('soDlgGo').textContent = close ? 'Close the order' : 'Cancel the order';
+    document.getElementById('soDlg').showModal();
+  });
+});
+</script>
+@endif
 @endsection
