@@ -507,3 +507,18 @@ Accounts › Cash flow statement › **Fund flow** (or open `fund-flow-statement
 - **Funds from operations:** the net profit, plus the items that did not involve working capital (depreciation, write-offs), and the same figure by section of the profit and loss.
 
 Working capital is every Current asset and Current liability as filed on the balance sheet, with cash and bank. Nothing to set up: to move an account between current and non-current, change it on the balance sheet (its section, or its group in the chart of accounts). Click a line to see its entries; Excel exports the three tables. Anyone with the Cash flow statement menu can open it.
+
+## Jobs & Trademarks dashboard
+Keywords: jobs dashboard, trademark dashboard, job progress, overdue tasks, team workload, renewals
+1. Open [Jobs & Trademarks](/jobs-dashboard) (or click **Jobs** in the sidebar). The tiles show quotations, approved quotations with no job yet, jobs in progress, overdue tasks, invoices to approve and trademarks; click a tile to open that list.
+2. **Jobs in progress** shows each job's progress (completed tasks out of all tasks), its next task, who has it and when it is due. A job with a task past its date is marked overdue.
+3. **Needs attention** lists only what is waiting: tasks past their date, quotations and activities to approve, draft invoices, open tasks with nobody assigned, trademarks without a renewal date and renewals already late.
+
+## Trademarks
+Keywords: trademark, mark, renewal date, application number, registration, trademark status, class, country, logo
+1. [Trademarks](/trademarks) lists every client's marks. Click a coloured status above the list to see only those marks, or **Renewal in 90 days** / **No renewal date**. Search by mark, client or application number, and filter by client, country or class. **CSV** downloads what is shown.
+2. **New trademark**: the mark and its type (word, logo …), the client (the applicant is the client unless you type another owner), the class and country, and the status. From **Filed** on, the application number and date are required. Add the mark's image on the right.
+3. Open a mark to see its lifecycle (New → Filed → Under Examination → Published → Registered), the renewal countdown, the jobs and quotations for it, and the client's other marks.
+4. **Update status** on the mark's page moves it to the next stage with the dates of that stage (publication date, registration number and date) and a note. Every change goes into the mark's **Timeline** with who made it.
+5. When a mark becomes **Registered** without a renewal date, the renewal date is set to 10 years from the application date. You can change it.
+6. A mark used by a job or a quotation cannot be deleted.

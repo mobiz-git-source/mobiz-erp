@@ -28,12 +28,22 @@ class Trademark extends Model
         'updated_at',
         'deleted_at',
         'country_id',
-        'applicant_name'
+        'applicant_name',
+        // (2026-12-05) trademarks rework
+        'mark_type', 'logo', 'registration_no', 'registration_date', 'publication_date', 'goods_services', 'notes',
     ];
+
+    /** (2026-12-05) the registration lifecycle in order (Expired is outside it) */
+    public const LIFECYCLE = ['New', 'Filed', 'Under Examination', 'Published', 'Registered'];
+    public const MARK_TYPES = ['Word', 'Logo', 'Word & logo', 'Slogan', 'Other'];
+    /** years a registration lasts before renewal (UAE and GCC: 10 years) */
+    public const TERM_YEARS = 10;
 
     protected $casts = [
         'application_date' => 'date',
         'renewal_date' => 'date',
+        'registration_date' => 'date',
+        'publication_date' => 'date',
         'created_on' => 'datetime',
         'updated_on' => 'datetime',
         'deleted_on' => 'datetime',
@@ -49,12 +59,13 @@ class Trademark extends Model
 
     public static function getStatuses(): array
     {
+        // (2026-12-05) in lifecycle order
         return [
-             self::STATUS_NEW,
-            self::STATUS_REGISTERED,
+            self::STATUS_NEW,
+            self::STATUS_FILED,
             self::STATUS_UNDER_EXAMINATION,
             self::STATUS_PUBLISHED,
-            self::STATUS_FILED,
+            self::STATUS_REGISTERED,
             self::STATUS_EXPIRED,
         ];
     }
@@ -84,5 +95,46 @@ class Trademark extends Model
       public function country()
     {
         return $this->belongsTo(Country::class, 'country_id'); // Add this relationship
+    }
+
+    /** (2026-12-05) status changes, newest first */
+    public function statusLog()
+    {
+        return $this->hasMany(TrademarkStatusLog::class, 'trademark_id')->orderByDesc('id');
+    }
+
+    /** days until renewal (negative = late), null without a renewal date */
+    public function getRenewalDaysAttribute(): ?int
+    {
+        return $this->renewal_date ? (int) now()->startOfDay()->diffInDays($this->renewal_date->copy()->startOfDay(), false) : null;
+    }
+
+    /** public URL of the mark's image */
+    public function getLogoUrlAttribute(): ?string
+    {
+        return $this->logo ? asset('uploads/trademarks/' . $this->logo) : null;
+    }
+
+    /** css class of a status pill (trademarks._style) */
+    public static function statusClass(?string $status): string
+    {
+        return 's-' . \Illuminate\Support\Str::slug((string) ($status ?: 'New'));
+    }
+
+    /** [text, css class] for the renewal badge */
+    public function getRenewalBadgeAttribute(): array
+    {
+        $d = $this->renewal_days;
+        if ($d === null) return ['No date', 'n'];
+        if ($d < 0) return [abs($d) . ' days late', 'r'];
+        if ($d === 0) return ['Today', 'r'];
+        if ($d <= 90) return ['in ' . $d . ' days', 'a'];
+        if ($d <= 365) return ['in ' . max(1, (int) round($d / 30)) . ' months', 'g'];
+        return ['in ' . round($d / 365, 1) . ' years', 'g'];
+    }
+
+    public function getInitialsAttribute(): string
+    {
+        return mb_strtoupper(mb_substr(preg_replace('/[^\p{L}\p{N}]/u', '', (string) $this->trademark), 0, 2)) ?: 'TM';
     }
 }
