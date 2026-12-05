@@ -552,6 +552,7 @@ public const SETUP_KEYS = [
     'restrict_creditors_from_bp' => ['flag', 'Business partner / customer list shows customers only (suppliers kept out)', 'no', null],
     'credit_documents_required' => ['flag', 'Credit customers need trade licence, VAT certificate and security cheque / application (no = optional)', 'yes', null],
     'material_request_pending_check' => ['flag', 'Material request: limit each material to the pending quantity of its production orders', 'no', null],
+    'trademark_renewal_reminders' => ['flag', 'Trademarks: email the client automatically 90, 60, 30 and 7 days before a renewal (needs the store email settings)', 'no', null],
     'restrict_marketing_notifications' => ['flag', 'No task status notifications to marketing managers', 'no', null],
     'sales_invoice_print_format' => ['string', 'Sales invoice print layout', 'classic', ['classic' => 'Classic', 'modern' => 'Modern']],
     'aging_buckets' => ['string', 'Ageing reports: age bucket cut-off days, comma separated (e.g. 30,60,90,120 = 0-30, 31-60, 61-90, 91-120, 120+)', '30,60,90,120', null],

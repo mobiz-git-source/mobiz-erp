@@ -164234,7 +164234,7 @@ public function trademark_store(Request $request)
 public function trademark_show(Trademark $trademark)
 {
     abort_unless((int) $trademark->store_id === (int) Auth::user()->store_id, 404);   // (2026-11-16) other stores' records
-    $trademark->load(['customer', 'classMaster', 'country', 'user', 'statusLog.user']);
+    $trademark->load(['customer', 'classMaster', 'country', 'user', 'statusLog.user', 'documents.uploader', 'reminders.user']);   // (2026-12-05) + documents, reminders
     $sid = (int) Auth::user()->store_id;
 
     $jobs = DB::table('jobs as j')
