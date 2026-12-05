@@ -54696,7 +54696,12 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
             };
             // (2026-11-25) ageing and inactive customers move slowly and cost 2+ s each on big companies: kept 15 minutes
             $ttl = in_array($key, ['aging', 'inactive', 'trend'], true) ? 900 : self::DASHBOARD_CACHE_SECONDS;
-            if ($request->boolean('fresh') && !$request->boolean('keep_rec')) Cache::forget('dash:rec:' . $sid . ':' . Carbon::today()->toDateString());   // (2026-11-28) refresh = fresh receivables too
+            // (2026-11-28) refresh = fresh receivables too
+            // (2026-12-05) but once per refresh: the button reloads the KPI, attention and ageing widgets together, and
+            // each one dropped the shared figures again, so all three ran the same 1-1.5 s query. Figures built in the
+            // last 60 s are kept; the cache lock in dashboard_receivableTotals() makes the others wait for the one build.
+            if ($request->boolean('fresh') && !$request->boolean('keep_rec')
+                && (int) Cache::get('dash:rec:at:' . $sid) < time() - 60) Cache::forget('dash:rec:' . $sid . ':' . Carbon::today()->toDateString());
             // (2026-12-02) a cold heavy widget (first look of the day, or after 2 hours with nobody on the dashboard)
             // made the viewer wait: 12 s for store 16's KPIs. Now the last copy (up to a day old) is shown at once,
             // with its own time, and the fresh one is built right after the page is answered, for the next load.
@@ -55118,7 +55123,8 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
     /** Receivables by age, unapplied credits, and top overdue customers. */
     private function dashboard_w_aging(array $p, array $vis)
     {
-        $base = $this->dashboard_receivableQuery();
+        // (2026-12-05) settled rows (paid = amount) add nothing: left out before the customer join (1.5 s for store 18)
+        $base = $this->dashboard_receivableQuery()->whereRaw('COALESCE(io.amount,0) <> COALESCE(io.paid,0)');
         $age = "DATEDIFF(CURDATE(), COALESCE(io.invoice_date, DATE(io.created_at)))";
         $bal = "(COALESCE(io.amount,0) - COALESCE(io.paid,0))";
 
@@ -55521,9 +55527,10 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
     private function dashboard_receivableTotalsBuild(string $key): array
     {
         return Cache::remember($key, 600, function () {
+        Cache::put('dash:rec:at:' . $this->dashboard_sid(), time(), 3600);
         $bal = "(COALESCE(io.amount,0) - COALESCE(io.paid,0))";
         $dueExpr = self::creditDueSql('COALESCE(io.invoice_date, DATE(io.created_at))', 'c.credit_days'); // (2026-11-16) calendar months
-        $r = $this->dashboard_receivableQuery()->selectRaw("
+        $r = $this->dashboard_receivableQuery()->whereRaw('COALESCE(io.amount,0) <> COALESCE(io.paid,0)')->selectRaw("
                 COALESCE(SUM($bal),0) total,
                 COALESCE(SUM(CASE WHEN $bal > 0 AND $dueExpr < CURDATE() THEN $bal ELSE 0 END),0) overdue,
                 COUNT(DISTINCT CASE WHEN ABS($bal) >= 0.005 THEN io.customer_id END) customers,
