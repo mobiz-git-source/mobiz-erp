@@ -22,13 +22,19 @@ class StoreAppiconController extends Controller
             $ticks = \App\Services\AppAccess::ticks((int) $user->id);
             if (!$ticks) return null;
             $ids = array_keys(array_filter($ticks, fn ($on) => $on === $screen));
-            $rows = StoreAppicon::with('icon')->Store($user->store_id)->whereIn('app_icons_id', $ids ?: [0])->orderBy('id')->get()
-                ->filter(fn ($item) => $item->icon->isNotEmpty())
+            // (2026-12-06) same reply shape as the company list below: that list is filtered WITHOUT re-indexing, so
+            // a screen whose icons are not the first rows of the company replies with an object keyed by position
+            // ({"5": {...}, "6": {...}}), and the current app reads the Customer / Driver / Store screens that way. A
+            // re-indexed array (as this first did) showed no icons there. So: the company's rows in the same order,
+            // filtered to the user's icons for this screen, keys kept.
+            $wanted = array_flip($ids);
+            $rows = StoreAppicon::with('icon')->Store($user->store_id)->get()
+                ->filter(fn ($item) => isset($wanted[(int) $item->app_icons_id]) && $item->icon->isNotEmpty())
                 ->unique('app_icons_id')
                 ->map(function ($item) use ($screen) {
                     $item->icon->transform(function ($icon) use ($screen) { $icon->parameters = $screen; return $icon; });
                     return $item;
-                })->values();
+                });
             return $rows->isNotEmpty() ? response()->json(['success' => $rows, 'messages' => []])
                 : response()->json(['success' => false, 'messages' => ['No data found']]);
         } catch (\Throwable $e) {
