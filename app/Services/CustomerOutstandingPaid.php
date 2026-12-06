@@ -164,6 +164,8 @@ class CustomerOutstandingPaid
     /**
      * (2026-12-06) What a receipt applied out of its own credit row (signed like the row, so <= 0), or null when
      * the row is not one this knows (then only uses by other documents count, as before):
+     * Lines onto a cancelled document (status 0) do not count: its cancellation gave that money back to the receipt
+     * as open credit (seen on GR1568: allocated to two purchase returns that were later cancelled).
      *  - an advance line (reference 'advance': app or web receipt that kept an excess): 0, only later uses count;
      *  - app receipt (payment_collection_master, voucher_no = invoice_no): its own allocation lines;
      *  - web Individual receipt (cheque_collection_group_customer, consolidated row without ccd_id): its own
@@ -177,9 +179,11 @@ class CustomerOutstandingPaid
             ->where('store_id', $row->store_id)->first(['id', 'status', 'account_type']);
         if ($pcm) {
             if ((string) $pcm->account_type === 'Employee') return null;
-            $sum = (float) DB::table('sales_payment_collection')->where('master_id', $pcm->id)->whereNull('deleted_at')
-                ->where(fn ($q) => $q->whereNull('collection_type')->orWhereNotIn('collection_type', ['Advance Allocation', 'PartyOffset']))
-                ->sum('amount');
+            $sum = (float) DB::table('sales_payment_collection as pc')
+                ->join('invoice_outstanding as t', 't.id', '=', 'pc.invoice_outstanding_id')->where('t.status', 1)
+                ->where('pc.master_id', $pcm->id)->whereNull('pc.deleted_at')
+                ->where(fn ($q) => $q->whereNull('pc.collection_type')->orWhereNotIn('pc.collection_type', ['Advance Allocation', 'PartyOffset']))
+                ->sum('pc.amount');
             return -1 * $sum;
         }
         if (!empty($row->ccd_id)) return null;
@@ -191,6 +195,7 @@ class CustomerOutstandingPaid
             ->where('ccm.cheque_receipt_id', $g->id)->where('ccm.store_id', $row->store_id)
             ->where('ccm.status', 2)->whereNull('ccm.deleted_at')->whereNull('ccd.deleted_at')
             ->where(fn ($q) => $q->whereNull('ccd.customer_type')->orWhere('ccd.customer_type', '!=', 'Group'))
+            ->join('invoice_outstanding as t', 't.id', '=', 'ccd.invoice_id')->where('t.status', 1)
             ->pluck('ccd.amount');
         if ((int) $g->isadvanceAmount === 1) {
             $legacy = DB::table('sales_payment_collection')->where('master_id', $g->id)->where('collection_type', 'Advance Allocation')
