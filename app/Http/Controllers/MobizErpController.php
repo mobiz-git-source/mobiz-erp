@@ -1803,6 +1803,14 @@ private function linkPriceGroupToCustomerProcess(Request $request)
         if (!empty($refunds)) {
             throw new \Exception('Cannot cancel this receipt: it has been refunded by customer refund ' . implode(', ', $refunds) . '. Cancel the refund first.');
         }
+        // (2026-12-06) an app receipt that kept an excess as advance: refused once the advance has been used
+        // by another receipt (cancelling would leave that allocation pointing at a cancelled row).
+        if ($receiptType === 'app') {
+            $usedBy = $this->appReceiptAdvanceUsedBy($receipt);
+            if ($usedBy !== null) {
+                throw new \Exception('Cannot cancel this receipt: its advance has been used' . ($usedBy ? ' by ' . implode(', ', $usedBy) : '') . '. Cancel that receipt first.');
+            }
+        }
         if ($this->receiptChequeCleared($receipt->id, $receipt->store_id, $receiptType)) {
             throw new \Exception('Cannot cancel this receipt as the cheque has already been cleared in bank reconciliation.');
         }
@@ -1817,6 +1825,31 @@ private function linkPriceGroupToCustomerProcess(Request $request)
         if (!empty($settlements)) {
             throw new \Exception('Cannot cancel this receipt: it is settled in card reconciliation ' . implode(', ', $settlements) . '. Reverse that settlement first.');
         }
+    }
+
+    /**
+     * (2026-12-06) The advance row of an app receipt (invoice_outstanding reference 'advance', see
+     * PaymentCollectionApi::create_collection) used by later receipts: null when unused, else the receipt
+     * numbers that used it (an empty list when the use is only seen in its paid).
+     */
+    private function appReceiptAdvanceUsedBy($receipt)
+    {
+        $rows = InvoiceOutstanding::where('master_id', $receipt->id)->where('invoice_no', $receipt->voucher_no)
+            ->where('store_id', $receipt->store_id)->where('invoice_type', 'Receipt')->where('reference', 'advance')
+            ->where('status', 1)->get(['id', 'paid']);
+        if ($rows->isEmpty()) return null;
+        $ids = $rows->pluck('id');
+        $app = DB::table('sales_payment_collection as pc')->join('payment_collection_master as pcm', 'pcm.id', '=', 'pc.master_id')
+            ->whereIn('pc.invoice_outstanding_id', $ids)->whereNull('pc.deleted_at')->where('pc.master_id', '!=', $receipt->id)
+            ->where('pcm.status', 2)->whereNull('pcm.deleted_at')->distinct()->pluck('pcm.voucher_no')->all();
+        $web = DB::table('cheque_collection_detail as ccd')->join('cheque_collection_master as ccm', 'ccm.id', '=', 'ccd.cheque_collection_master_id')
+            ->join('cheque_collection_group_customer as g', 'g.id', '=', 'ccm.cheque_receipt_id')
+            ->whereIn('ccd.invoice_id', $ids)->where('ccm.status', 2)->whereNull('ccm.deleted_at')
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('cheque_collection_detail', 'deleted_at'), fn ($q) => $q->whereNull('ccd.deleted_at'))
+            ->distinct()->pluck('g.invoice_no')->all();
+        $used = array_values(array_filter(array_merge($app, $web)));
+        if ($used) return $used;
+        return $rows->contains(fn ($r) => abs((float) $r->paid) >= 0.0005) ? [] : null;
     }
 
     private function receiptBankReconciliationQuery($receiptId, $storeId, $receiptType)

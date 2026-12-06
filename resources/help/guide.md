@@ -195,6 +195,13 @@ Keywords: receipt, collection, receive payment, customer payment, collect money,
 A cheque receipt goes to the PDC list until it is cleared. Advances and credit notes are set against invoices in [Allocate advances & credits](/advance-receipt-allocation).
 **Foreign-currency (USD) invoice paid in full at a different rate:** enter the AED actually received and tick **Paid in full - close exchange difference** on that invoice. The receipt posts the exchange loss (received less) or gain (received more) itself, under the same receipt number, up to 5% of the invoice. Without the tick, a payment within 5% of the balance is refused (so a few AED are not left open); a real part payment (more than 5% short) is allowed. The exchange gain / loss account must be marked once (ask your accountant / Mobiz support).
 
+## Customer pays more than the invoices in the mobile app (advance)
+Keywords: advance, excess payment, overpayment, pays more, extra amount, customer credit, app collection, payment collection app
+1. In the app's Payment Collection, when **You are Paying** is more than the amount allocated to invoices, switch on **Keep … as advance** and save. Round off is not used with an advance.
+2. The receipt settles the selected invoices and keeps the rest on the customer as an advance (a credit line with the same receipt number, narration Advance). It shows in the customer's outstanding and statement.
+3. On a later collection the advance comes in the list like a return: allocate it against the new invoices.
+4. A receipt whose advance has already been used cannot be cancelled until the receipt that used it is cancelled.
+
 ## Cancelled receipt: which invoices it had settled
 Keywords: cancelled receipt, receipt cancel, reversed receipt, cheque returned, allocation, which invoices, receipt view
 When a receipt is cancelled (for example a cheque returned to the customer and a new receipt made), the cancel releases the invoices it had settled. To see what it had settled, open it from [Receipts](/group-cheque-collection) (**View** is shown for cancelled receipts too). The page says it is cancelled, with the reversal number, date, who cancelled it and the reason, and lists the invoices and amounts it had settled before the cancel. Those invoices are open again, or settled by the new receipt.

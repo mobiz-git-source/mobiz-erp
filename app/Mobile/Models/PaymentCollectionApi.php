@@ -191,6 +191,21 @@ protected $fillable = [
             throw new \Exception('Receipt has no amount allocated to any invoice (net amount is 0). Select the invoices being paid and enter the amounts before saving.');
         }
 
+        // (2026-12-06) EXCESS AS ADVANCE: the app may send excess_as_advance=1 when the customer pays more than
+        // the invoices selected (or pays with no invoice selected). The allocations may then total LESS than the
+        // amount received, never more; what is left stays open on the customer as an advance (a credit row in
+        // invoice_outstanding, see below) to be used against later invoices. Same idea as the web receipt's
+        // "Excess Amount" option. No round off with an advance (the excess is the customer's money).
+        $excessAsAdvance = filter_var($request->input('excess_as_advance', 0), FILTER_VALIDATE_BOOLEAN);
+        if ($excessAsAdvance) {
+            if ((float) ($request->round_off ?? 0) != 0) {
+                throw new \Exception('Round off cannot be used when the excess is kept as advance. Set round off to 0.');
+            }
+            if ($expectedTotal < 0) {
+                throw new \Exception('An advance needs a positive amount received.');
+            }
+        }
+
         // ✅ CONFIRMED FIX (2026-08-26): decimal precision is NOT fixed at
         // 3dp -- it varies per store (some use 2dp, some 3dp). Using the
         // same store-specific lookup already established elsewhere in
@@ -212,7 +227,12 @@ protected $fillable = [
         // RV3856's 0.01) exactly, with nothing treated as "close enough".
         $sumScaled = (int) round($sumOfIndividualAllocations * $scale);
         $expectedScaled = (int) round($expectedTotal * $scale);
-        if ($sumScaled !== $expectedScaled) {
+        if ($excessAsAdvance && $sumScaled > $expectedScaled) {
+            throw new \Exception('The allocations (' . round($sumOfIndividualAllocations, $currencyDecimals) . ') are more than the amount received ('
+                . round($expectedTotal, $currencyDecimals) . '). Please recheck the amounts before saving.');
+        }
+        $advanceAmount = $excessAsAdvance ? round(($expectedScaled - $sumScaled) / $scale, $currencyDecimals) : 0.0;
+        if (!$excessAsAdvance && $sumScaled !== $expectedScaled) {
             throw new \Exception(
                 'Receipt total does not match the sum of its allocations: '
                 . 'allocation_amount (' . $request->allocation_amount . ') - round_off ('
@@ -297,6 +317,16 @@ protected $fillable = [
             // same convention already confirmed correct on the web-side receipt flow
             // (payment_collection_new_store / cheque_collection_store).
 
+      // (2026-12-06) with an advance the receipt writes two rows under the same voucher: the part applied now
+      // (amount = paid, closed) and the advance (amount = -advance, paid = 0, reference 'advance'), which stays
+      // open in the customer's outstanding until later receipts allocate it. Its paid is then recomputed from
+      // those allocations by recalculateInvoicePaidFromAllocations() like any other row. Cancelling the receipt
+      // cancels both (every Receipt row of the master); it is refused once the advance has been used.
+      $appliedNow = $advanceAmount > 0 ? round((float) $amountInvoice - $advanceAmount, $currencyDecimals) : (float) $amountInvoice;
+      $receiptRows = [];
+      if ($advanceAmount <= 0 || abs($appliedNow) >= 0.0005) $receiptRows[] = [$appliedNow, $appliedNow, '', ''];
+      if ($advanceAmount > 0) $receiptRows[] = [$advanceAmount, 0, 'Advance', 'advance'];
+      foreach ($receiptRows as [$rowAmount, $rowPaid, $rowNarration, $rowReference]) {
       $master_create=new InvoiceOutstandingApi;
       $master_create->customer_id=$request->customer_id;
       $master_create->master_id=$master->id;
@@ -305,8 +335,8 @@ protected $fillable = [
       $master_create->invoice_type='Receipt';
       // $master_create->amount=-1*$request->allocation_amount;
       // $master_create->paid=-1*$request->allocation_amount;
-      $master_create->amount=-1*$amountInvoice;
-      $master_create->paid=-1*$amountInvoice;
+      $master_create->amount=-1*$rowAmount;
+      $master_create->paid=-1*$rowPaid;
       // Use the real van_id (same value already saved on $master above,
       // line 58) instead of hardcoding 0. This receipt was collected by
       // a specific van/route, same as a sale would be - van_id=0 here
@@ -316,10 +346,11 @@ protected $fillable = [
       $master_create->van_id=$request->van_id;
       $master_create->store_id=$request->store_id;
       $master_create->user_id=$request->user_id;
-      $master_create->narration='';
-      $master_create->reference='';
+      $master_create->narration=$rowNarration;
+      $master_create->reference=$rowReference;
       $master_create->transaction_status=0;
       $master_create->save();
+      }
 
 
             $master =  PaymentCollectionMasterApi::find($master->id);
@@ -462,7 +493,7 @@ protected $fillable = [
              $masterdata=PaymentCollectionMasterApi::find($master->id);
              $receipt_integration=ReceiptIntegration::create_master($masterdata);
             
-       foreach($request->input('goods_out_id') as $key=>$val)
+       foreach((array) $request->input('goods_out_id', []) as $key=>$val)
        {
           if($request->input('amount')[$key]!=0){
             $type= $request->collection_type;
