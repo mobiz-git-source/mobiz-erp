@@ -40,7 +40,7 @@ class ReceiptCreditCheck extends Command
         $dec = [];
         $out = [];
         foreach ($rows as $r) {
-            $d = $dec[$r->store_id] ??= (int) (DB::table('currancy')->where('store_id', $r->store_id)->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
+            $d = $dec[$r->store_id] ??= (int) (DB::table('currency')->where('store_id', $r->store_id)->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2);
             $should = CustomerOutstandingPaid::invoiceRow($r->id, $d);
             if (abs(round((float) $r->paid, $d) - $should) < 0.5 / (10 ** $d)) continue;
             $out[] = [$r->id, $r->store_id, mb_strimwidth((string) $r->customer, 0, 28, '…'), $r->invoice_no, $r->invoice_date,
