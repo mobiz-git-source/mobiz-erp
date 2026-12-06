@@ -197,7 +197,7 @@ A cheque receipt goes to the PDC list until it is cleared. Advances and credit n
 
 ## Customer pays more than the invoices in the mobile app (advance)
 Keywords: advance, excess payment, overpayment, pays more, extra amount, customer credit, app collection, payment collection app
-1. In the app's Payment Collection, when **You are Paying** is more than the amount allocated to invoices, switch on **Keep … as advance** and save. Round off is not used with an advance.
+1. In the app's Payment Collection, when **You are Paying** is more than the customer's **Total Outstanding**, allocate every invoice in full, switch on **Keep … as advance** and save. Only what is left after all invoices are paid can be kept as advance; while any invoice is still open, the money goes to the invoices. Round off is not used with an advance.
 2. The receipt settles the selected invoices and keeps the rest on the customer as an advance (a credit line with the same receipt number, narration Advance). It shows in the customer's outstanding and statement.
 3. On a later collection the advance comes in the list like a return: allocate it against the new invoices.
 4. A receipt whose advance has already been used cannot be cancelled until the receipt that used it is cancelled.

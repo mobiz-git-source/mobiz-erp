@@ -192,7 +192,7 @@ protected $fillable = [
         }
 
         // (2026-12-06) EXCESS AS ADVANCE: the app may send excess_as_advance=1 when the customer pays more than
-        // the invoices selected (or pays with no invoice selected). The allocations may then total LESS than the
+        // the total outstanding (or has nothing outstanding). The allocations may then total LESS than the
         // amount received, never more; what is left stays open on the customer as an advance (a credit row in
         // invoice_outstanding, see below) to be used against later invoices. Same idea as the web receipt's
         // "Excess Amount" option. No round off with an advance (the excess is the customer's money).
@@ -232,6 +232,23 @@ protected $fillable = [
                 . round($expectedTotal, $currencyDecimals) . '). Please recheck the amounts before saving.');
         }
         $advanceAmount = $excessAsAdvance ? round(($expectedScaled - $sumScaled) / $scale, $currencyDecimals) : 0.0;
+        // (2026-12-06) an advance only when nothing is left owing: every open invoice of the customer (balance > 0)
+        // must be paid in full by this receipt, i.e. the customer pays more than the total outstanding. Otherwise
+        // the excess belongs on those invoices, not in an advance.
+        if ($advanceAmount > 0) {
+            $requestedByRow = [];
+            foreach ((array) $request->input('invoice_id', []) as $k => $ioId) {
+                $requestedByRow[(int) $ioId] = ($requestedByRow[(int) $ioId] ?? 0) + (float) ($requestedAmounts[$k] ?? 0);
+            }
+            $stillOpen = InvoiceOutstandingApi::CustomerData($request->customer_id)->where('store_id', $request->store_id)
+                ->where('status', 1)->whereRaw('(amount - paid) > 0')->get(['id', 'invoice_no', 'amount', 'paid'])
+                ->filter(fn ($io) => (int) round(((float) $io->amount - (float) $io->paid) * $scale) > (int) round(($requestedByRow[(int) $io->id] ?? 0) * $scale));
+            if ($stillOpen->isNotEmpty()) {
+                throw new \Exception('An advance can be kept only when the customer pays more than the total outstanding. Allocate the full balance of '
+                    . $stillOpen->pluck('invoice_no')->take(5)->implode(', ') . ($stillOpen->count() > 5 ? ' and ' . ($stillOpen->count() - 5) . ' more' : '')
+                    . ' first; only the amount left after that can be kept as advance.');
+            }
+        }
         if (!$excessAsAdvance && $sumScaled !== $expectedScaled) {
             throw new \Exception(
                 'Receipt total does not match the sum of its allocations: '
