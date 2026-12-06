@@ -1803,13 +1803,10 @@ private function linkPriceGroupToCustomerProcess(Request $request)
         if (!empty($refunds)) {
             throw new \Exception('Cannot cancel this receipt: it has been refunded by customer refund ' . implode(', ', $refunds) . '. Cancel the refund first.');
         }
-        // (2026-12-06) an app receipt that kept an excess as advance: refused once the advance has been used
-        // by another receipt (cancelling would leave that allocation pointing at a cancelled row).
-        if ($receiptType === 'app') {
-            $usedBy = $this->appReceiptAdvanceUsedBy($receipt);
-            if ($usedBy !== null) {
-                throw new \Exception('Cannot cancel this receipt: its advance has been used' . ($usedBy ? ' by ' . implode(', ', $usedBy) : '') . '. Cancel that receipt first.');
-            }
+        // (2026-12-06) its advance / excess already used by another receipt or a credit allocation
+        $usedBy = $this->receiptCreditUsedBy($receipt, $receiptType);
+        if ($usedBy) {
+            throw new \Exception('Cannot cancel this receipt: its advance / excess has been used by ' . implode(', ', $usedBy) . '. Cancel or undo that first.');
         }
         if ($this->receiptChequeCleared($receipt->id, $receipt->store_id, $receiptType)) {
             throw new \Exception('Cannot cancel this receipt as the cheque has already been cleared in bank reconciliation.');
@@ -1828,28 +1825,31 @@ private function linkPriceGroupToCustomerProcess(Request $request)
     }
 
     /**
-     * (2026-12-06) The advance row of an app receipt (invoice_outstanding reference 'advance', see
-     * PaymentCollectionApi::create_collection) used by later receipts: null when unused, else the receipt
-     * numbers that used it (an empty list when the use is only seen in its paid).
+     * (2026-12-06) Receipts (and credit allocations) that used this receipt's own open credit: an advance, or an
+     * excess kept as advance, taken by a later receipt in the app or payment-collection-new, or allocated on the
+     * Advance Allocation screen. Cancelling this receipt would leave those pointing at a cancelled row, so it is
+     * refused while any exist. (Draws made from a web advance on the Advance Allocation screen sit under the
+     * advance's own master and are reversed with it, so they are not listed here.)
      */
-    private function appReceiptAdvanceUsedBy($receipt)
+    private function receiptCreditUsedBy($receipt, $receiptType): array
     {
-        $rows = InvoiceOutstanding::where('master_id', $receipt->id)->where('invoice_no', $receipt->voucher_no)
-            ->where('store_id', $receipt->store_id)->where('invoice_type', 'Receipt')->where('reference', 'advance')
-            ->where('status', 1)->get(['id', 'paid']);
-        if ($rows->isEmpty()) return null;
-        $ids = $rows->pluck('id');
+        $receiptNo = $receiptType === 'app' ? $receipt->voucher_no : $receipt->invoice_no;
+        $ids = InvoiceOutstanding::where('master_id', $receipt->id)->where('invoice_no', $receiptNo)
+            ->where('store_id', $receipt->store_id)->where('invoice_type', 'Receipt')->where('status', 1)->pluck('id');
+        if ($ids->isEmpty()) return [];
         $app = DB::table('sales_payment_collection as pc')->join('payment_collection_master as pcm', 'pcm.id', '=', 'pc.master_id')
-            ->whereIn('pc.invoice_outstanding_id', $ids)->whereNull('pc.deleted_at')->where('pc.master_id', '!=', $receipt->id)
-            ->where('pcm.status', 2)->whereNull('pcm.deleted_at')->distinct()->pluck('pcm.voucher_no')->all();
+            ->whereIn('pc.invoice_outstanding_id', $ids)->whereNull('pc.deleted_at')
+            ->where('pcm.status', 2)->whereNull('pcm.deleted_at')
+            ->when($receiptType === 'app', fn ($q) => $q->where('pcm.id', '!=', $receipt->id))
+            ->distinct()->pluck('pcm.voucher_no')->all();
         $web = DB::table('cheque_collection_detail as ccd')->join('cheque_collection_master as ccm', 'ccm.id', '=', 'ccd.cheque_collection_master_id')
             ->join('cheque_collection_group_customer as g', 'g.id', '=', 'ccm.cheque_receipt_id')
-            ->whereIn('ccd.invoice_id', $ids)->where('ccm.status', 2)->whereNull('ccm.deleted_at')
-            ->when(\Illuminate\Support\Facades\Schema::hasColumn('cheque_collection_detail', 'deleted_at'), fn ($q) => $q->whereNull('ccd.deleted_at'))
+            ->whereIn('ccd.invoice_id', $ids)->where('ccm.status', 2)->whereNull('ccm.deleted_at')->whereNull('ccd.deleted_at')
+            ->when($receiptType !== 'app', fn ($q) => $q->where('g.id', '!=', $receipt->id))
             ->distinct()->pluck('g.invoice_no')->all();
-        $used = array_values(array_filter(array_merge($app, $web)));
-        if ($used) return $used;
-        return $rows->contains(fn ($r) => abs((float) $r->paid) >= 0.0005) ? [] : null;
+        $ca = $this->ca_ready() ? DB::table('customer_credit_allocation')->whereIn('source_id', $ids)->where('status', 1)
+            ->distinct()->pluck('voucher_no')->all() : [];
+        return array_values(array_unique(array_filter(array_merge($app, $web, $ca))));
     }
 
     private function receiptBankReconciliationQuery($receiptId, $storeId, $receiptType)
@@ -3279,6 +3279,22 @@ $tolerance = pow(10, -$currencyDecimals);
                         . '). Please correct the amounts before saving.')
                     ->withInput();
             }
+            // (2026-12-06) an excess is only what is left after every open invoice is paid in full (same rule as the
+            // app's "keep as advance"): while anything is still owing, the money belongs on those invoices.
+            if ($totalAllocatedScaled < $expectedTotalScaled) {
+                $stillOpen = InvoiceOutstanding::where('customer_id', $request->customer_id)
+                    ->where('store_id', Auth::user()->store_id)->where('status', 1)
+                    ->whereRaw('(amount - paid) > 0')->get(['id', 'invoice_no', 'amount', 'paid'])
+                    ->filter(fn ($io) => (int) round(((float) $io->amount - (float) $io->paid) * $scale)
+                        > (int) round((float) ($request->collected_amount[$io->id] ?? 0) * $scale));
+                if ($stillOpen->isNotEmpty()) {
+                    return redirect()->back()
+                        ->with('error', 'Excess amount can be kept only when the customer pays more than the total outstanding. Collect the full balance of '
+                            . $stillOpen->pluck('invoice_no')->take(5)->implode(', ') . ($stillOpen->count() > 5 ? ' and ' . ($stillOpen->count() - 5) . ' more' : '')
+                            . ' first; only what is left after that is kept as excess.')
+                        ->withInput();
+                }
+            }
         } else {
             // Excess checkbox NOT selected -- this is a normal receipt, so
             // the collected amounts must exactly equal the receipt's own
@@ -3856,21 +3872,38 @@ $tolerance = pow(10, -$currencyDecimals);
             $roundOff = (float) ($request->round_off ?? 0);
             $outstandingAmount = -1 * ((float) $request->amount - $roundOff);
 
+            // (2026-12-06) Excess Amount: the excess gets its own advance line (reference 'advance', paid 0) beside
+            // the applied part (closed), same as the app's "keep as advance". As one row (amount = whole receipt,
+            // paid = applied) the applied part was lost the first time the excess was used, because the row's paid
+            // is then recomputed from its uses. Uses of the advance line: payment-collection-new, the app, or a
+            // credit allocation on the Advance Allocation screen.
+            $applied = 0.0;
+            foreach ((array) $request->input('collected_amount', []) as $amt) { if ((float) $amt != 0) $applied += (float) $amt; }
+            $applied = round($applied, $currencyDecimals);
+            $excessLeft = round(-1 * $outstandingAmount - $applied, $currencyDecimals);
+            $rows = ($request->excess_amount && !$request->advance_amount && $excessLeft > 0)
+                ? array_values(array_filter([
+                    abs($applied) >= 0.0005 ? [-1 * $applied, -1 * $applied, $request->narration ?? null, ''] : null,
+                    [-1 * $excessLeft, 0, trim('Advance ' . ($request->narration ?? '')), 'advance'],
+                  ]))
+                : [[$outstandingAmount, -1 * (float) ($request->allocated_amount ?? 0), $request->narration ?? null, '']];
+            foreach ($rows as [$rowAmount, $rowPaid, $rowNarration, $rowReference]) {
             $master_create = new InvoiceOutstanding;
             $master_create->customer_id = $request->customer_id;
             $master_create->master_id = $newCollection->id;
             $master_create->invoice_no = $invoice_no;
             $master_create->invoice_date = $request->in_date;
             $master_create->invoice_type = 'Receipt';
-            $master_create->amount = $outstandingAmount;
-            $master_create->paid = -1 * (float) ($request->allocated_amount ?? 0);
+            $master_create->amount = $rowAmount;
+            $master_create->paid = $rowPaid;
             $master_create->van_id = 0;
             $master_create->store_id = Auth::user()->store_id;
             $master_create->user_id = Auth::user()->id;
-            $master_create->narration = $request->narration ?? null;
-            $master_create->reference = '';
+            $master_create->narration = $rowNarration;
+            $master_create->reference = $rowReference;
             $master_create->transaction_status = 0;
             $master_create->save();
+            }
         }
 
         // ✅ FIX: Rebate detail inserted ONCE after all invoices are processed,
@@ -4494,7 +4527,9 @@ private function repostAppReceiptProcess($id)
                     throw new \Exception("{$x->invoice_no} is not an open item of this customer.");
                 }
             }
-            if (!in_array($src->invoice_type, self::CA_SOURCE_TYPES, true) || (float) $src->amount >= 0) {
+            // (2026-12-06) also an advance line (a receipt's excess kept as advance, app or web: Receipt, reference 'advance')
+            $isAdvanceLine = $src->invoice_type === 'Receipt' && (string) $src->reference === 'advance';
+            if ((!in_array($src->invoice_type, self::CA_SOURCE_TYPES, true) && !$isAdvanceLine) || (float) $src->amount >= 0) {
                 throw new \Exception("{$src->invoice_no} cannot be used as a credit.");
             }
             if (!in_array($tgt->invoice_type, self::CA_TARGET_TYPES, true) || (float) $tgt->amount <= 0) {
@@ -4649,10 +4684,11 @@ public function advance_collection_new_filter(Request $request)
                     // store-9 1000.00 advance (GR0082) compute a NEGATIVE
                     // available balance and disappear from the list
                     // entirely.
-                    $usedAmount = PaymentCollection::where('master_id', $adv->id)
-                        ->where('collection_type', 'Advance Allocation')
-                        ->where('store_id', $adv->store_id)
-                        ->sum('amount') ?? 0;
+                    // (2026-12-06) used = everything taken out of this advance: draws made here (old and new
+                    // way), uses from the app or payment-collection-new, credit allocations and refunds (the
+                    // shared formula). Only the old 'Advance Allocation' lines were counted, so an advance
+                    // used elsewhere still looked fully available here.
+                    $usedAmount = abs(CustomerOutstandingPaid::invoiceRow($receiptInv->id, $this->currencyDecimals()));
                     $originalAmount = abs($receiptInv->amount);
                     $available = $originalAmount - $usedAmount;
 
@@ -4709,7 +4745,9 @@ public function advance_collection_new_filter(Request $request)
             $credits = InvoiceOutstanding::where('customer_id', $request->customer_id)
                 ->where('store_id', Auth::user()->store_id)
                 ->where('status', 1)
-                ->whereIn('invoice_type', self::CA_SOURCE_TYPES)
+                // (2026-12-06) + advance lines (a receipt's excess kept as advance, from the app or the web)
+                ->where(fn ($q) => $q->whereIn('invoice_type', self::CA_SOURCE_TYPES)
+                    ->orWhere(fn ($w) => $w->where('invoice_type', 'Receipt')->where('reference', 'advance')))
                 ->where('amount', '<', 0)
                 ->whereRaw("ROUND(ABS(amount - paid), {$dec}) > 0")
                 ->orderBy('invoice_date')->orderBy('id')
@@ -4869,7 +4907,8 @@ private function advanceCollectionNewStoreProcess(Request $request)
             // are allocated out, paid moves from 0 toward amount; once fully
             // allocated, paid == amount and nothing remains available. Same
             // logic for both Individual and Group advances.
-            $advanceAvailable = abs((float) $advanceOutstanding->amount) - abs((float) $advanceOutstanding->paid);
+            // (2026-12-06) live: what is used of it everywhere (the stored paid missed uses from the app)
+            $advanceAvailable = abs((float) $advanceOutstanding->amount) - abs(CustomerOutstandingPaid::invoiceRow($advanceOutstanding->id, $this->currencyDecimals()));
             if ($amount - $advanceAvailable > 0.01) {
                 // Requested allocation exceeds what's actually left on this
                 // advance -- reject rather than silently over-allocating.
@@ -4949,11 +4988,11 @@ private function advanceCollectionNewStoreProcess(Request $request)
 
             // Customer Refund (2026-10-07): plus any refund taken out of this
             // advance from Payments -- same sign as the advance row.
-            $advanceOutstanding->paid = round(
-                $this->recalculateAdvancePaidFromAllocations($advance->id, $advance->store_id)
-                + CustomerOutstandingPaid::customerRefundOnto($advanceOutstanding->id),
-                3
-            );
+            // (2026-12-06) shared formula: the draws above plus uses of this advance from the app or
+            // payment-collection-new (it is an open line there too), credit allocations and refunds.
+            // recalculateAdvancePaidFromAllocations() counted only the draws made here, so an advance used
+            // from the app could be drawn again in full.
+            $advanceOutstanding->paid = CustomerOutstandingPaid::invoiceRow($advanceOutstanding->id, $this->currencyDecimals());
             $advanceOutstanding->save();
         }
 

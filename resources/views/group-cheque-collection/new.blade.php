@@ -645,6 +645,8 @@
                 Excess Amount
               </label>
             </div>
+            {{-- (2026-12-06) excess only after every invoice is paid in full --}}
+            <div id="excessHint" style="display:none;margin:-6px 0 12px;font-size:.8rem;color:#b45309;">Excess is kept only when the customer pays more than the total outstanding: collect every invoice in full first.</div>
 
             <!-- Narration -->
             <div class="mb-3">
@@ -1184,6 +1186,16 @@ $(document).ready(function () {
     if (customerType === 'Group') {
       $('#submitBtn').prop('disabled', false);
     } else if (customerType === 'Individual') {
+      // (2026-12-06) Excess only when every open invoice is collected in full (the server checks it too)
+      let invoiceLeftOpen = false;
+      if (isExcess) {
+        $('.collected-amount').each(function () {
+          const bal = parseFloat($(this).closest('tr').find('.balance').val()) || 0;
+          if (bal > 0 && (parseFloat($(this).val()) || 0) < bal - 0.0005) invoiceLeftOpen = true;
+        });
+      }
+      $('#excessHint').toggle(isExcess && invoiceLeftOpen);
+      if (isExcess && invoiceLeftOpen) { $('#submitBtn').prop('disabled', true); return; }
       if (balanceAmount === 0 || isExcess || isAdvance) {
         $('#submitBtn').prop('disabled', false);
       } else {

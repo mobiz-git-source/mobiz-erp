@@ -389,7 +389,7 @@
                                                 </td>
                                                 <td>
                                                     <strong>{{ $cr->invoice_no }}</strong>
-                                                    <span class="ap-pill {{ $cr->invoice_type === 'CreditNote' ? 'ok' : 'info' }}" style="margin-left:4px">{{ $cr->invoice_type === 'CreditNote' ? 'Credit note' : 'Sales return' }}</span>
+                                                    <span class="ap-pill {{ $cr->invoice_type === 'CreditNote' ? 'ok' : 'info' }}" style="margin-left:4px">{{ $cr->invoice_type === 'CreditNote' ? 'Credit note' : ($cr->invoice_type === 'Receipt' ? 'Advance (excess)' : 'Sales return') }}</span>
                                                     @if($cr->narration)<div class="text-muted" style="font-size:.72rem;white-space:normal">{{ \Illuminate\Support\Str::limit($cr->narration, 60) }}</div>@endif
                                                 </td>
                                                 <td>{{ sys_date($cr->invoice_date) }}</td>

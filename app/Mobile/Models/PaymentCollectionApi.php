@@ -79,62 +79,12 @@ protected $fillable = [
      */
     public static function recalculateInvoicePaidFromAllocations($invoiceOutstandingId)
     {
-        if (self::$chequeDetailHasDeletedAt === null) {
-            self::$chequeDetailHasDeletedAt = \Illuminate\Support\Facades\Schema::hasColumn('cheque_collection_detail', 'deleted_at');
-        }
-
-        // PERFORMANCE (2026-10-30): the five sums below used to be five separate
-        // queries, and create_collection() calls this twice per allocated invoice
-        // (once for the over-allocation guard, once after saving the line) -- 10
-        // round-trips to the remote DB per invoice, ~2.4s for a 12-invoice receipt
-        // (collection.post logged 240 queries / 5.5s). They are now ONE statement
-        // made of five scalar subqueries; every filter is identical to the five
-        // original queries:
-        //   web_sum    cheque_collection_detail x cheque_collection_master, confirmed (status 2)
-        //   app_sum    sales_payment_collection x payment_collection_master (status 2), excluding
-        //              Advance Allocation / PartyOffset lines (summed separately below) and
-        //              Employee receipts (invoice_outstanding_id is an emp_outstanding.id there)
-        //   adv_sum    'Advance Allocation' lines
-        //   po_sum     'PartyOffset' lines
-        //   refund_sum live Customer Refund allocations (accounts_payment_allocation)
-        $webDeletedClause = self::$chequeDetailHasDeletedAt ? ' AND ccd.deleted_at IS NULL' : '';
-
-        $row = \DB::selectOne(
-            "SELECT
-                (SELECT COALESCE(SUM(ccd.amount), 0)
-                   FROM cheque_collection_detail ccd
-                   JOIN cheque_collection_master ccm ON ccm.id = ccd.cheque_collection_master_id
-                  WHERE ccd.invoice_id = ? AND ccm.status = 2 AND ccm.deleted_at IS NULL" . $webDeletedClause . ") AS web_sum,
-                (SELECT COALESCE(SUM(pc.amount), 0)
-                   FROM sales_payment_collection pc
-                   JOIN payment_collection_master pcm ON pcm.id = pc.master_id
-                  WHERE pc.invoice_outstanding_id = ? AND pc.deleted_at IS NULL
-                    AND (pc.collection_type IS NULL OR pc.collection_type NOT IN ('Advance Allocation', 'PartyOffset'))
-                    AND pcm.status = 2 AND pcm.deleted_at IS NULL
-                    AND (pcm.account_type IS NULL OR pcm.account_type != 'Employee')) AS app_sum,
-                (SELECT COALESCE(SUM(amount), 0)
-                   FROM sales_payment_collection
-                  WHERE invoice_outstanding_id = ? AND collection_type = 'Advance Allocation' AND deleted_at IS NULL) AS adv_sum,
-                (SELECT COALESCE(SUM(amount), 0)
-                   FROM sales_payment_collection
-                  WHERE invoice_outstanding_id = ? AND collection_type = 'PartyOffset' AND deleted_at IS NULL) AS po_sum,
-                (SELECT COALESCE(SUM(apa.paid_amount), 0)
-                   FROM accounts_payment_allocation apa
-                   JOIN accounts_payment ap ON ap.id = apa.accounts_payment_id
-                  WHERE apa.transaction_id = ? AND apa.deleted_at IS NULL
-                    AND (apa.funding_source_type IS NULL OR apa.funding_source_type = 'accounts_payment')
-                    AND ap.account_type = 'Customer' AND ap.status = 2 AND ap.deleted_at IS NULL) AS refund_sum",
-            [$invoiceOutstandingId, $invoiceOutstandingId, $invoiceOutstandingId, $invoiceOutstandingId, $invoiceOutstandingId]
-        );
-
-        // Round to 6dp only to clean up PHP float noise (see the 2026-08-28 note in
-        // the docblock history: no currency here needs more than 3dp, and every summed
-        // value was already rounded to its own store's precision when it was saved).
-        return round(
-            (float) $row->web_sum + (float) $row->app_sum + (float) $row->adv_sum
-            + (float) $row->po_sum + (float) $row->refund_sum,
-            6
-        );
+        // (2026-12-06) now the shared formula (App\Services\CustomerOutstandingPaid::invoiceRow), the same one the web
+        // receipts use. This copy had only five of its sums: it left out credit allocations (credit note / return
+        // settled on the Advance Allocation screen) and closed exchange differences, so an app receipt on such an
+        // invoice re-opened what they had settled, and it did not know a receipt's own credit row (an advance or
+        // excess kept open), so using one from the app lost the part that receipt had applied.
+        return \App\Services\CustomerOutstandingPaid::invoiceRow($invoiceOutstandingId, 6);
     }
 
     public static function create_collection($request, $group_no = null)
