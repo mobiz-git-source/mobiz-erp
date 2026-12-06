@@ -647,6 +647,11 @@ class DiagnoseCustomerAllocations extends Command
             // might coincidentally exist elsewhere -- no more guessing from
             // absence.
             ->whereColumn('io.invoice_no', 'pcm.voucher_no')
+            // (2026-12-06) receipts that kept an excess as advance have two Receipt rows (applied + advance),
+            // each different from the master total by design: not drift, left out here.
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('invoice_outstanding as adv')
+                ->whereColumn('adv.master_id', 'pcm.id')->whereColumn('adv.invoice_no', 'pcm.voucher_no')
+                ->where('adv.invoice_type', 'Receipt')->where('adv.reference', 'advance'))
             ->when($customerId, fn($q) => $q->where('io.customer_id', $customerId))
             ->selectRaw('io.id as io_id, io.invoice_no, io.customer_id, io.amount as io_amount,
                          pcm.id as pcm_id, pcm.voucher_no, pcm.total_amount, pcm.round_off,
@@ -753,6 +758,11 @@ class DiagnoseCustomerAllocations extends Command
             // web-path cheque_receipt_id. Replaced with a positive
             // invoice_no = voucher_no match.
             ->whereColumn('io.invoice_no', 'pcm.voucher_no')
+            // (2026-12-06) receipts that kept an excess as advance have two Receipt rows (applied + advance),
+            // each different from the master total by design: not drift, left out here.
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('invoice_outstanding as adv')
+                ->whereColumn('adv.master_id', 'pcm.id')->whereColumn('adv.invoice_no', 'pcm.voucher_no')
+                ->where('adv.invoice_type', 'Receipt')->where('adv.reference', 'advance'))
             ->when($customerId, fn($q) => $q->where('io.customer_id', $customerId))
             ->select('io.id', 'io.invoice_no', 'io.customer_id', 'io.amount', 'io.paid',
                      'io.master_id', 'pcm.voucher_no', 'pcm.total_amount', 'pcm.round_off')
