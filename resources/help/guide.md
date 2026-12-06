@@ -192,14 +192,16 @@ Keywords: receipt, collection, receive payment, customer payment, collect money,
 1. Open [Receipts](/group-cheque-collection) and click **New receipt** ([New receipt](/payment-collection-new)).
 2. Choose the customer (or a customer group), the mode (cash, bank, card, cheque) and the amount.
 3. Tick the invoices it pays, or leave it as an advance, then save.
-A cheque receipt goes to the PDC list until it is cleared. Advances and credit notes are set against invoices in [Allocate advances & credits](/advance-receipt-allocation).
+   - **Advance Amount**: the whole receipt is an advance (no invoices are paid by it now).
+   - **Excess Amount**: the customer pays more than the total outstanding. Collect every invoice in full; what is left is kept as an advance line (narration Advance). It is refused while any invoice is still open.
+A cheque receipt goes to the PDC list until it is cleared. Advances, excess kept as advance (from here or from the mobile app) and credit notes are set against invoices in [Allocate advances & credits](/advance-receipt-allocation), or picked as a credit line on the next receipt here or in the app. Whatever uses them, the remaining balance is the same everywhere. A receipt whose advance has been used cannot be cancelled until that use is cancelled or undone.
 **Foreign-currency (USD) invoice paid in full at a different rate:** enter the AED actually received and tick **Paid in full - close exchange difference** on that invoice. The receipt posts the exchange loss (received less) or gain (received more) itself, under the same receipt number, up to 5% of the invoice. Without the tick, a payment within 5% of the balance is refused (so a few AED are not left open); a real part payment (more than 5% short) is allowed. The exchange gain / loss account must be marked once (ask your accountant / Mobiz support).
 
 ## Customer pays more than the invoices in the mobile app (advance)
 Keywords: advance, excess payment, overpayment, pays more, extra amount, customer credit, app collection, payment collection app
 1. In the app's Payment Collection, when **You are Paying** is more than the customer's **Total Outstanding**, allocate every invoice in full, switch on **Keep … as advance** and save. Only what is left after all invoices are paid can be kept as advance; while any invoice is still open, the money goes to the invoices. Round off is not used with an advance.
 2. The receipt settles the selected invoices and keeps the rest on the customer as an advance (a credit line with the same receipt number, narration Advance). It shows in the customer's outstanding and statement.
-3. On a later collection the advance comes in the list like a return: allocate it against the new invoices.
+3. On a later collection the advance comes in the list like a return: allocate it against the new invoices. It can also be used on the web: as a credit line on a new receipt, or under Credits in [Allocate advances & credits](/advance-receipt-allocation).
 4. A receipt whose advance has already been used cannot be cancelled until the receipt that used it is cancelled.
 
 ## Cancelled receipt: which invoices it had settled

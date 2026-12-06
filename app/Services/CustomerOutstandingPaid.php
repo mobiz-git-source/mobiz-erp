@@ -143,9 +143,60 @@ class CustomerOutstandingPaid
             ->sum('apa.paid_amount');
     }
 
-    /** Invoice-type row: collections onto it + customer refunds onto it. */
+    /**
+     * Any customer row. Invoice-type rows: collections onto it + customer refunds onto it.
+     * (2026-12-06) A receipt's own credit row (invoice_type 'Receipt') also counts what the receipt itself applied,
+     * see receiptOwnApplied(); before, it counted only uses by other documents, so a receipt that kept an excess
+     * open lost its own applied part the moment that excess was used (it then showed more open credit than left).
+     */
     public static function invoiceRow($invoiceOutstandingId, int $decimals = 3): float
     {
-        return round(self::collectionSideOnto($invoiceOutstandingId) + self::customerRefundOnto($invoiceOutstandingId), $decimals);
+        $onto = self::collectionSideOnto($invoiceOutstandingId) + self::customerRefundOnto($invoiceOutstandingId);
+        $row = DB::table('invoice_outstanding')->where('id', $invoiceOutstandingId)
+            ->first(['id', 'invoice_type', 'master_id', 'invoice_no', 'store_id', 'reference', 'ccd_id']);
+        if ($row && $row->invoice_type === 'Receipt') {
+            $own = self::receiptOwnApplied($row);
+            if ($own !== null) return round($own + $onto, $decimals);
+        }
+        return round($onto, $decimals);
+    }
+
+    /**
+     * (2026-12-06) What a receipt applied out of its own credit row (signed like the row, so <= 0), or null when
+     * the row is not one this knows (then only uses by other documents count, as before):
+     *  - an advance line (reference 'advance': app or web receipt that kept an excess): 0, only later uses count;
+     *  - app receipt (payment_collection_master, voucher_no = invoice_no): its own allocation lines;
+     *  - web Individual receipt (cheque_collection_group_customer, consolidated row without ccd_id): its own
+     *    cheque_collection_detail lines; for a 100% advance (isadvanceAmount) every draw counts by size (same as
+     *    the Advance Allocation screen), plus the old 'Advance Allocation' lines.
+     */
+    public static function receiptOwnApplied($row): ?float
+    {
+        if ((string) ($row->reference ?? '') === 'advance') return 0.0;
+        $pcm = DB::table('payment_collection_master')->where('id', $row->master_id)->where('voucher_no', $row->invoice_no)
+            ->where('store_id', $row->store_id)->first(['id', 'status', 'account_type']);
+        if ($pcm) {
+            if ((string) $pcm->account_type === 'Employee') return null;
+            $sum = (float) DB::table('sales_payment_collection')->where('master_id', $pcm->id)->whereNull('deleted_at')
+                ->where(fn ($q) => $q->whereNull('collection_type')->orWhereNotIn('collection_type', ['Advance Allocation', 'PartyOffset']))
+                ->sum('amount');
+            return -1 * $sum;
+        }
+        if (!empty($row->ccd_id)) return null;
+        $g = DB::table('cheque_collection_group_customer')->where('id', $row->master_id)->where('invoice_no', $row->invoice_no)
+            ->where('store_id', $row->store_id)->first(['id', 'payment_type', 'isadvanceAmount']);
+        if (!$g || (string) $g->payment_type !== 'Individual') return null;
+        $lines = DB::table('cheque_collection_detail as ccd')
+            ->join('cheque_collection_master as ccm', 'ccm.id', '=', 'ccd.cheque_collection_master_id')
+            ->where('ccm.cheque_receipt_id', $g->id)->where('ccm.store_id', $row->store_id)
+            ->where('ccm.status', 2)->whereNull('ccm.deleted_at')->whereNull('ccd.deleted_at')
+            ->where(fn ($q) => $q->whereNull('ccd.customer_type')->orWhere('ccd.customer_type', '!=', 'Group'))
+            ->pluck('ccd.amount');
+        if ((int) $g->isadvanceAmount === 1) {
+            $legacy = DB::table('sales_payment_collection')->where('master_id', $g->id)->where('collection_type', 'Advance Allocation')
+                ->where('store_id', $row->store_id)->whereNull('deleted_at')->pluck('amount');
+            return -1 * ($lines->sum(fn ($a) => abs((float) $a)) + $legacy->sum(fn ($a) => abs((float) $a)));
+        }
+        return -1 * (float) $lines->sum();
     }
 }
