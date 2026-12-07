@@ -14,7 +14,6 @@ use App\Admin\Http\Middleware\SuperAdmin;
 use App\Admin\Http\Controllers\CompanyTypeController;
 use App\Admin\Http\Controllers\StoreController;
 use App\Admin\Http\Controllers\CountryController;
-use App\Admin\Http\Controllers\ProvinceController;
 use App\Admin\Http\Controllers\ConfigTypeController;
 use App\Admin\Http\Controllers\ConfigCodeController;
 use App\Admin\Http\Controllers\AdminConfigurationController;
@@ -37,7 +36,12 @@ Route::middleware(SuperAdmin::class)->group(function () {
     Route::get('dashboard', fn () => redirect()->route('admin.store.index'))->name('dashboard');
     Route::resource('company-type', CompanyTypeController::class);
     Route::resource('country', CountryController::class);
-    Route::resource('province', ProvinceController::class);
+    // (2026-12-07) emirates / provinces are under their country (Countries page); the old Province pages open it
+    Route::get('province', fn () => redirect()->route('admin.country.index'))->name('province.index');
+    Route::get('province/{any}', fn () => redirect()->route('admin.country.index'))->where('any', '.*');
+    Route::post('country/{country}/provinces', [CountryController::class, 'addProvince'])->whereNumber('country')->name('country.provinces.add');
+    Route::post('province/{id}/rename', [CountryController::class, 'renameProvince'])->whereNumber('id')->name('province.rename');
+    Route::post('province/{id}/delete', [CountryController::class, 'deleteProvince'])->whereNumber('id')->name('province.delete');
     Route::resource('store', StoreController::class);
     Route::get('store-vew/{id}', [StoreController::class,'store_view'])->name('store.view');
     Route::get('store/settings/{id}', [StoreController::class,'edit_settings'])->name('edit.settings');   // (2026-12-01) -> Setup page, Company settings

@@ -385,7 +385,6 @@ use App\Models\IdType;  // (merged 2026-11-16: IdTypeController)
 use App\Models\DocType;  // (merged 2026-11-16: DocTypeController)
 use App\Models\ChargeCode;  // (merged 2026-11-16: ChargeCodeController)
 use App\Models\ChargeCodeType;  // (merged 2026-11-16: ChargeCodeController)
-use App\Http\Requests\ProvinceRequest;  // (merged 2026-11-16: ProvinceController)
 use App\Models\CashRegisterMaster;  // (merged 2026-11-16: CashRegisterController)
 use App\Models\ProductionMachine;  // (merged 2026-11-16: ProductionMachineController)
 use App\Models\SupplierGroup;  // (merged 2026-11-16: SupplierGroupController)
@@ -34476,7 +34475,7 @@ $accountHeadReceivable = $parentGl
 
     public function sales_customerGetProvinces($country_id)
     {
-        $provinces = Province::Store()->where('country_id', $country_id)->orderBy('name', 'asc')->get();
+        $provinces = Province::Store()->where('country_id', $country_id)->where('status', 1)->orderBy('name', 'asc')->get();   // (2026-12-07) switched-off emirates are not offered
 
         return response()->json($provinces);
     }
@@ -34629,7 +34628,7 @@ $accountHeadReceivable = $parentGl
 
         $country  = Country::store()->get();
         $route    = RouteModel::Store()->get();
-        $province = Province::Store()->where('country_id', $customer->country_id)->orderBy('name', 'asc')->get();
+        $province = Province::Store()->where('country_id', $customer->country_id)->where(fn ($q) => $q->where('status', 1)->orWhere('id', (int) $customer->province_id))->orderBy('name', 'asc')->get();   // (2026-12-07) active + the record's own
 
         $storeId       = Auth::user()->store_id;
         $storeSettings = \App\Models\StoreSettings::where('store_id', $storeId)->first();
@@ -117934,219 +117933,7 @@ public function chargeCode_destroy(Request $request, $id)
     // ProvinceController (merged 2026-11-16) -- methods prefixed province_
     // ======================================================================
 
-public function province_index()
-    {
-        try {
-            $province = Province::with('country')->store()->get();
-        return view('province.index',['province'=>$province]);
-    } catch (\Exception $e) {
-        return $e->getMessage();
-      }
-    }
-
-public function province_create() 
-    {
-        try {
-            $country = Country::store()->get();
-        return view('province.create',['country'=>$country]);
-    } catch (\Exception $e) {
-        return $e->getMessage();
-      }
-    }
-
-public function province_store(ProvinceRequest $request)
-{
-    // ✅ IDEMPOTENCY GUARD — blocks duplicate create on double-click or retry.
-    $idempotencyToken = $request->input('idempotency_token');
-
-    if (empty($idempotencyToken)) {
-        return back()->withInput()
-            ->with('error', 'Missing idempotency token. Please refresh the page and try again.');
-    }
-
-    $existing = DB::table('idempotency_tokens')->where('token', $idempotencyToken)->first();
-
-    if ($existing) {
-        $message = $existing->result_invoice_no
-            ? "Province already created (Ref: {$existing->result_invoice_no}). Duplicate request ignored."
-            : 'This creation request was already processed. Duplicate request ignored.';
-
-        return back()->with('info', $message);
-    }
-
-    $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
-        'token'      => $idempotencyToken,
-        'form_type'  => 'province_store',
-        'store_id'   => Auth::user()->store_id,
-        'user_id'    => Auth::id(),
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-
-    if (!$inserted) {
-        return back()->withInput()
-            ->with('error', 'This submission is already being processed.');
-    }
-
-    try {
-        DB::transaction(function () use ($request, $idempotencyToken) {
-            $province = Province::create_province($request);
-
-            // ✅ Record the result on the token
-            DB::table('idempotency_tokens')
-                ->where('token', $idempotencyToken)
-                ->update([
-                    'result_invoice_no' => $province->id ?? null,
-                    'updated_at'        => now(),
-                ]);
-        });
-
-        // (2026-11-18) say it was saved: with no message users pressed Back and sent the same form again
-        return back()->with('success', 'Province saved.');
-
-    } catch (\Exception $e) {
-        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-
-        return $e->getMessage();
-    }
-}
-
-public function province_edit(Province $province) 
-{
-        abort_unless((int) $province->store_id === (int) Auth::user()->store_id, 404);   // (2026-11-16) other stores' records
-    try {
-        $countries = Country::store()->get(); // Changed variable name
-        return view('province.edit', [
-            'countries' => $countries, // Changed key name
-            'province' => $province,
-        ]);
-    } catch (\Exception $e) {
-        return redirect()->back()->with('error', 'Something went wrong: ' . $e->getMessage());
-    }
-}
-
-public function province_update(ProvinceRequest $request, Province $province)
-{
-    // Add authorization check
-    if ($province->store_id !== Auth::user()->store_id) {
-        return redirect()->back()->with('error', 'Unauthorized action');
-    }
-
-    // ✅ IDEMPOTENCY GUARD — blocks duplicate update on double-click or retry.
-    $idempotencyToken = $request->input('idempotency_token');
-
-    if (empty($idempotencyToken)) {
-        return back()->withInput()
-            ->with('error', 'Missing idempotency token. Please refresh the page and try again.');
-    }
-
-    $existing = DB::table('idempotency_tokens')->where('token', $idempotencyToken)->first();
-
-    if ($existing) {
-        $message = $existing->result_invoice_no
-            ? "Province already updated (Ref: {$existing->result_invoice_no}). Duplicate request ignored."
-            : 'This update request was already processed. Duplicate request ignored.';
-
-        return redirect()->route('province.index')->with('info', $message);
-    }
-
-    $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
-        'token'      => $idempotencyToken,
-        'form_type'  => 'province_update',
-        'store_id'   => Auth::user()->store_id,
-        'user_id'    => Auth::id(),
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-
-    if (!$inserted) {
-        return back()->withInput()
-            ->with('error', 'This submission is already being processed.');
-    }
-
-    try {
-        DB::transaction(function () use ($request, $province, $idempotencyToken) {
-            Province::update_province($request, $province);
-
-            // ✅ Record the result on the token
-            DB::table('idempotency_tokens')
-                ->where('token', $idempotencyToken)
-                ->update([
-                    'result_invoice_no' => $province->id,
-                    'updated_at'        => now(),
-                ]);
-        });
-
-        return redirect()->route('province.index')->with('success', 'Province updated successfully');
-
-    } catch (\Exception $e) {
-        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-
-        return redirect()->back()->with('error', 'Failed to update province: ' . $e->getMessage());
-    }
-}
-
-public function province_destroy(Request $request, Province $province)
-{
-        abort_unless((int) $province->store_id === (int) Auth::user()->store_id, 404);   // (2026-11-16) other stores' records
-    // ✅ IDEMPOTENCY GUARD — blocks duplicate delete on double-click or retry.
-    $idempotencyToken = $request->input('idempotency_token');
-
-    if (empty($idempotencyToken)) {
-        return redirect()->route('province.index')
-            ->with('error', 'Missing idempotency token. Please refresh the page and try again.');
-    }
-
-    $existing = DB::table('idempotency_tokens')->where('token', $idempotencyToken)->first();
-
-    if ($existing) {
-        $message = $existing->result_invoice_no
-            ? "Province already deleted (Ref: {$existing->result_invoice_no}). Duplicate request ignored."
-            : 'This delete request was already processed. Duplicate request ignored.';
-
-        return redirect()->route('province.index')->with('info', $message);
-    }
-
-    $inserted = DB::table('idempotency_tokens')->insertOrIgnore([
-        'token'      => $idempotencyToken,
-        'form_type'  => 'province_destroy',
-        'store_id'   => Auth::user()->store_id,
-        'user_id'    => Auth::id(),
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-
-    if (!$inserted) {
-        return redirect()->route('province.index')
-            ->with('error', 'This submission is already being processed.');
-    }
-
-    try {
-        DB::transaction(function () use ($province, $idempotencyToken) {
-            $deletedId = $province->id;
-            $province->delete();
-
-            // ✅ Record the result on the token
-            DB::table('idempotency_tokens')
-                ->where('token', $idempotencyToken)
-                ->update([
-                    'result_invoice_no' => $deletedId,
-                    'updated_at'        => now(),
-                ]);
-        });
-
-        return redirect()->route('province.index')->with('success', 'Province Type deleted successfully');
-
-    } catch (\Exception $e) {
-        DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-
-        return $e->getMessage();
-    }
-}
-
-    // ======================================================================
-    // PaymentMethodController (merged 2026-11-16) -- methods prefixed payMethod_
-    // ======================================================================
+// (2026-12-07) province_* removed: emirates / provinces are managed under their country (GeoController)
 
 public function payMethod_index()
     {
@@ -121346,24 +121133,7 @@ public function tenant_destroy(Request $request, $id)
     // CountryController (merged 2026-11-16) -- methods prefixed country_
     // ======================================================================
 
-public function country_index()
-{
-    try {
-        $country = Country::store()
-            ->withCount(['qualityControls', 'customers'])
-            ->get();
-
-        // Add a computed property to each country
-        foreach ($country as $c) {
-            $c->is_used = ($c->quality_controls_count > 0) || ($c->customers_count > 0);
-        }
-
-        return view('country.index', ['country' => $country]);
-    } catch (\Exception $e) {
-        return $e->getMessage();
-    }
-}
-
+// (2026-12-07) country_index: GeoController::index (countries with their emirates)
 public function country_create() 
     {
         try {
@@ -141737,7 +141507,7 @@ $restrictCreditors = SystemSetupService::getOptional($storeId, 'restrict_credito
 
 public function supplierMaster_getProvinces($country_id)
 {
-    $provinces = Province::Store()->where('country_id', $country_id)->orderBy('name', 'asc')->get();
+    $provinces = Province::Store()->where('country_id', $country_id)->where('status', 1)->orderBy('name', 'asc')->get();   // (2026-12-07) switched-off emirates are not offered
 
     return response()->json($provinces);
 }
@@ -141868,7 +141638,7 @@ $accountHeadPayble = AccountHead::Store()
     
     $country = Country::store()->get();
     $route = RouteModel::Store()->get();
-    $province = Province::Store()->where('country_id', $customer->country_id)->orderBy('name', 'asc')->get();
+    $province = Province::Store()->where('country_id', $customer->country_id)->where(fn ($q) => $q->where('status', 1)->orWhere('id', (int) $customer->province_id))->orderBy('name', 'asc')->get();   // (2026-12-07) active + the record's own
     
     $storeId = Auth::user()->store_id;
     $storeSettings = \App\Models\StoreSettings::where('store_id', $storeId)->first();

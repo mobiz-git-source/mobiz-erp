@@ -2429,7 +2429,7 @@ Route::post('/ct-returns/{id}/pay', [MobizErpController::class, 'ctReturn_pay'])
 Route::post('/ct-returns/{id}/payments/{paymentId}/reverse', [MobizErpController::class, 'ctReturn_reversePayment'])->name('ct-returns.payment.reverse');
 Route::post('/ct-returns/{id}/delete', [MobizErpController::class, 'ctReturn_destroy'])->name('ct-returns.destroy');
 
-Route::get('country', [MobizErpController::class, 'country_index'])->name('country.index');
+Route::get('country', [\App\Http\Controllers\GeoController::class, 'index'])->name('country.index');   // (2026-12-07) countries with their emirates
 
 Route::get('country/create', [MobizErpController::class, 'country_create'])->name('country.create');
 
@@ -2446,12 +2446,13 @@ Route::put('country-requirements/{country}', [MobizErpController::class, 'countr
 
 Route::get('/quotations/print/{id}', [MobizErpController::class, 'quotation_print_quotation'])->name('quotations.print');
 
-Route::get('province', [MobizErpController::class, 'province_index'])->name('province.index');
-Route::get('province/create', [MobizErpController::class, 'province_create'])->name('province.create');
-Route::post('province', [MobizErpController::class, 'province_store'])->name('province.store');
-Route::get('edit-province-{province}/', [MobizErpController::class, 'province_edit'])->name('province.edit');
-Route::put('province/{province}', [MobizErpController::class, 'province_update'])->name('province.update');
-Route::delete('province/{province}', [MobizErpController::class, 'province_destroy'])->name('province.destroy');
+// (2026-12-07) emirates / provinces live under their country (Countries page); the old Province pages open it
+Route::get('province', [\App\Http\Controllers\GeoController::class, 'legacyProvince'])->name('province.index');
+Route::get('province/create', [\App\Http\Controllers\GeoController::class, 'legacyProvince'])->name('province.create');
+Route::get('edit-province-{province}/', [\App\Http\Controllers\GeoController::class, 'legacyProvince'])->name('province.edit');
+Route::post('country/{country}/provinces', [\App\Http\Controllers\GeoController::class, 'addProvince'])->whereNumber('country')->name('country.provinces.add');
+Route::post('province/{id}/rename', [\App\Http\Controllers\GeoController::class, 'renameProvince'])->whereNumber('id')->name('province.rename');
+Route::post('province/{id}/delete', [\App\Http\Controllers\GeoController::class, 'deleteProvince'])->whereNumber('id')->name('province.delete');
 
 Route::middleware(['auth'])->group(function () {
     // merged into MobizErpController as dashboard_settings_* (2026-10-29)

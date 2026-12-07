@@ -1,77 +1,32 @@
 @extends('admin::layouts.layout')
 @section('content')
-
+{{-- (2026-12-07) Mobiz's own countries and their emirates / provinces (used for the companies' address on the
+     Companies page). Each company keeps its own lists in the ERP (Countries & emirates). --}}
+<style>
+  .gxa-hero { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:linear-gradient(120deg,#3730a3,#6366f1); color:#fff; border-radius:16px; padding:18px 22px; margin-bottom:14px; }
+  .gxa-hero h1 { margin:0; font-size:1.35rem; font-weight:800; color:#fff; } .gxa-hero p { margin:2px 0 0; opacity:.85; font-size:.85rem; }
+  .gxa-card { background:#fff; border:1px solid #e6e8f0; border-radius:14px; overflow:hidden; }
+  .gxa-msg { padding:10px 14px; border-radius:10px; margin-bottom:10px; font-size:.86rem; } .gxa-msg.ok { background:#ecfdf5; color:#065f46; } .gxa-msg.err { background:#fef2f2; color:#991b1b; }
+</style>
 <div class="main-panel">
-    <div class="content-wrapper">
-  <div class="col-lg-12 grid-margin stretch-card">
-              <div class="card">
-                <div class="card-body">
-                    
-                     <div class="row">
-                    <div class="col-6 col-md-6 col-sm-6 col-xs-12" >
-                             <h4 class="card-title">Country</h4>
-                    </div>
-                    <div class="col-6 col-md-6 col-sm-6 col-xs-12  heading" style="text-align:end;">
-                    <a href="{{ route('admin.country.create') }}" class="newicon"><i class="mdi mdi-new-box"></i></a>
-                    </div>
-                       
-                   
-                </div>
-                    
-@if($message = Session::get('success'))
-<div class="alert alert-sucess">
-  <p>{{$message}}</p>
+  <div class="content-wrapper">
+    <div class="gxa-hero"><div><h1>Countries &amp; emirates</h1><p>Mobiz's list for the companies' address. Companies keep their own countries and emirates in the ERP.</p></div></div>
+    @if ($m = session('success'))<div class="gxa-msg ok">{{ $m }}</div>@endif
+    @if ($m = session('error'))<div class="gxa-msg err">{{ $m }}</div>@endif
+    @if ($errors->any())<div class="gxa-msg err">{{ $errors->first() }}</div>@endif
+    <div class="gxa-card">
+      @include('partials.geo-countries', [
+        'erp' => false,
+        'r' => [
+          'add' => fn ($id) => route('admin.country.provinces.add', $id),
+          'rename' => fn ($id) => route('admin.province.rename', $id),
+          'delete' => fn ($id) => route('admin.province.delete', $id),
+          'newCountry' => route('admin.country.create'),
+          'editCountry' => fn ($id) => route('admin.country.edit', $id),
+          'deleteCountry' => fn ($id) => route('admin.country.destroy', $id),
+        ],
+      ])
+    </div>
+  </div>
 </div>
-@endif
- 
-                 
-                  <p class="card-description">
-                
-                  </p>
-                  <div class="table-responsive">
-                    <table class="table table-hover" id="value-table">
-                      <thead>
-                        <tr>
-                          <th>No</th>
-                          <th>Name</th>
-                          <th>Status</th>
-                          <th>Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                      @if(count($country))
-                        @foreach($country as $key=>$country)
-                        <tr id="{{$country->id}}">
-                            <td>{{1+$key}}</td>
-                            <td class="name">{{$country->name}}</td>
-                            <td>
-                            @if($country->status==0) <label class="btn btn-danger">Deative</label>@else<lable class="btn btn-success">Active</label> @endif</td>
-                            <td><form action="{{ route('admin.country.destroy',$country->id) }}" method="post">
-                            <a class="btn btn-minier btn-warning btn-edit" href="{{ route('admin.country.edit',$country->id) }}"><i class="fa fa-edit"></i> Edit</a>
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn btn-danger">delete</button>
-                              </form>
-                            </td>
-                      </tr>
-                        @endforeach
-                        @else
-                        <tr><td colspan="2">Sorry, No Records found!</td></tr>
-                        @endif
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            </div>
-            </div>
-            </div>
-            
-@endsection
-@section('script')
-<script>
-    $(document).ready( function () {
-    $('#value-table').DataTable();
-} );
-</script>
 @endsection
