@@ -96,7 +96,10 @@ public function scanQrBarcode(Request $request)
         } 
         // Case 2: QR code is a plain barcode
         else {
-            $product = ProductDetail::where('barcode', $scanData)->first();
+            // (2026-12-07) the company's own barcode first (the same barcode can exist in another company)
+            $product = ProductDetail::where('barcode', $scanData)
+                ->when($request->filled('store_id'), fn ($q) => $q->orderByRaw('store_id = ? DESC', [(int) $request->store_id]))
+                ->first();
         }
 
         if (!$product) {
@@ -110,6 +113,29 @@ public function scanQrBarcode(Request $request)
         $productName = Product::where('id', $product->product_id)->value('name');
         $unitName = Unit::where('id', $product->unit)->value('name');
 
+        // (2026-12-07) optional unit_id = the unit the screen works in (e.g. the pick list line's unit, PCS). One
+        // carton barcode serves CTN and PCS lines: when the product has that unit, the reply is in it (unit,
+        // unit_name, per_scan = how many of it one scanned barcode is), and the barcode's own unit is in
+        // scanned_unit / scanned_unit_name. Without unit_id the reply is as before.
+        $scannedUnit = $product->unit;
+        $scannedUnitName = $unitName;
+        $perScan = 1.0;
+        if ($request->filled('unit_id') && (int) $request->unit_id !== (int) $product->unit) {
+            $factorOf = function ($unitId) use ($product) {
+                $pd = ProductDetail::where('product_id', $product->product_id)->where('unit', $unitId)
+                    ->when($product->store_id ?? null, fn ($q, $s) => $q->where('store_id', $s))->first();
+                if (!$pd) return null;
+                return $pd->base_unit === 'YES' ? 1.0 : (float) ($pd->qty ?: 1);
+            };
+            $want = $factorOf((int) $request->unit_id);
+            $have = $factorOf((int) $product->unit);
+            if ($want && $have) {
+                $perScan = round($have / $want, 6);
+                $unitName = Unit::where('id', (int) $request->unit_id)->value('name');
+                $product->unit = (int) $request->unit_id;
+            }
+        }
+
         return response()->json([
             'status'       => true,
             'product_id'   => $product->product_id,
@@ -118,7 +144,10 @@ public function scanQrBarcode(Request $request)
             'unit_name'    => $unitName,
             'batch'        => $splitedBatch ?? $product->batch ?? null,
             'expire'       => $splitedExpire ?? $product->expiry ?? null,
-            'quantity'     => number_format(1, 2)
+            'quantity'     => number_format(1, 2),
+            'scanned_unit'      => $scannedUnit,
+            'scanned_unit_name' => $scannedUnitName,
+            'per_scan'          => $perScan,
         ]);
 
     } catch (\Exception $e) {
