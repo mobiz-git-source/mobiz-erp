@@ -157,7 +157,7 @@
   var DN_NEW = @json(url('delivery-note')) + '/';
   var DN_CANCEL = @json(url('deliveries/dn')) + '/';
   var DEC = {{ (int) $dec }};
-  var st = { tab: @json($tab), page: 1, per: 50, q: '', user_id: '', driver_id: '', when: '', sort: 'due', dir: 'asc' };
+  var st = { tab: @json($tab), page: 1, per: 50, q: '', user_id: '', driver_id: '', when: '', sort: 'id', dir: 'desc' };
   var sel = {}, seq = 0, timer = null, fresh = 0;
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -274,7 +274,7 @@
   });
   document.addEventListener('click', function (e) {
     var t = e.target.closest('.dv-step');
-    if (t) { if (st.tab !== t.dataset.tab) sel = {}; st.tab = t.dataset.tab; st.page = 1; st.sort = t.dataset.tab === 'deliver' || t.dataset.tab === 'invoice' ? 'date' : 'due'; st.dir = 'asc'; load(); return; }
+    if (t) { if (st.tab !== t.dataset.tab) sel = {}; st.tab = t.dataset.tab; st.page = 1; st.sort = 'id'; st.dir = 'desc'; load(); return; }   // (2026-12-07) newest first
     var pg = e.target.closest('#dvPager button'); if (pg && !pg.disabled) { st.page = +pg.dataset.p; load(); return; }
     var th = e.target.closest('.dv-tbl th.sortable'); if (th) { if (st.sort === th.dataset.k) st.dir = st.dir === 'asc' ? 'desc' : 'asc'; else { st.sort = th.dataset.k; st.dir = 'asc'; } load(); return; }
     if (e.target.closest('.dv-clear')) { e.preventDefault(); sel = {}; document.querySelectorAll('.dv-ck').forEach(function (c) { c.checked = false; c.closest('tr').classList.remove('picked'); }); selInfo(); return; }
