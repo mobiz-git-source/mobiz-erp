@@ -70,6 +70,14 @@ class GoodsOutReturn extends Model
 
      }
      
+    // (2026-12-07) same names as SOReturn's, for the van sale report (web and van returns side by side)
+    public function soreturndetail(){
+        return $this->hasMany(GoodsOutReturnDetail::class, 'goods_out_id');
+    }
+    public function cust()
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
+    }
       public function collection(){
        
        return $this->hasMany('App\Models\PaymentCollection','goods_out_id');

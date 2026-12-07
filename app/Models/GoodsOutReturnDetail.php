@@ -51,6 +51,11 @@ class GoodsOutReturnDetail extends Model
         
      return $this->hasMany(Product::class,'id','item_id');
   }
+    // (2026-12-07) as SOReturnDetail::unitData (van sale report)
+    public function unitData()
+    {
+        return $this->belongsTo(Unit::class, 'unit');
+    }
    public function returntype(){
         
      return $this->hasMany(ReturnType::class,'id','product_type');
