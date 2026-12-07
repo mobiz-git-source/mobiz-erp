@@ -97,6 +97,8 @@ class UserAccessController extends Controller
             $on = [];
             foreach ($data['access']['icons'] as $screen => $list) foreach ($list as $i) $on[$i->id] ??= $screen;
             $data['on'] = $on;
+            // (2026-12-07) the screens this user's app opens (app role), to warn about one left without programs
+            $data['roleScreens'] = AppAccess::roleScreens($sel->app_rol_id ? (int) $sel->app_rol_id : null);
             $data['others'] = $users->filter(fn ($u) => $u->id !== $sel->id && isset($appCount[$u->id]))->values();
         }
         return view('user.access', $data);
