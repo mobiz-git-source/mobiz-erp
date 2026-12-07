@@ -191,6 +191,20 @@
   try { var saved = JSON.parse(sessionStorage.getItem('dvState') || 'null'); if (saved && !/[?&]tab=/.test(location.search)) st = Object.assign(st, saved, { page: 1 }); } catch (e) {}
   $('#dvQ').value = st.q; $('#dvUser').value = st.user_id; $('#dvDriver').value = st.driver_id; $('#dvWhen').value = st.when; $('#dvPer').value = String(st.per);
 
+  // (2026-12-07) the filters in force on this tab (kept from earlier in the session, so they are easy to miss)
+  function filtered() {
+    var f = [];
+    if (st.q) f.push('search "' + esc(st.q) + '"');
+    if (st.user_id) f.push('sales executive');
+    if (st.driver_id && (st.tab === 'out' || st.tab === 'invoice')) f.push('driver');
+    if (st.when && st.tab !== 'invoice') f.push(st.when === 'late' ? 'late only' : 'today only');
+    return f.join(', ');
+  }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.dv-clearf')) return;
+    e.preventDefault(); st.q = ''; st.user_id = ''; st.driver_id = ''; st.when = ''; st.page = 1;
+    $('#dvQ').value = ''; $('#dvUser').value = ''; $('#dvDriver').value = ''; $('#dvWhen').value = ''; load();
+  });
   function paint() {
     document.querySelectorAll('.dv-step').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === st.tab); });
     document.querySelectorAll('.dv-act').forEach(function (a) { a.style.display = a.dataset.for.split(' ').indexOf(st.tab) >= 0 ? '' : 'none'; });
@@ -227,7 +241,9 @@
     document.querySelectorAll('[data-s]').forEach(function (b) { b.textContent = s[b.dataset.s]; b.className = (b.dataset.s === 'out' && k.late) ? 'bad' : ((b.dataset.s === 'deliver' && k.unpicked) ? 'warn' : ''); });
     var rows = j.rows || [], n = COLS[st.tab].head.length;
     $('#dvBody').innerHTML = rows.length ? rows.map(function (r) { return '<tr' + (sel[r.id] ? ' class="picked"' : '') + '>' + COLS[st.tab].row(r) + '</tr>'; }).join('')
-      : '<tr class="dv-empty"><td colspan="' + n + '">' + (st.q || st.user_id || st.driver_id || st.when ? 'Nothing matches the filters.' : 'Nothing waiting here.') + '</td></tr>';
+      : '<tr class="dv-empty"><td colspan="' + n + '">' + (filtered() && (c[st.tab] || 0) > 0
+          ? 'None of the ' + c[st.tab] + ' match the filters (' + filtered() + '). <a href="#" class="dv-clearf">Clear filters</a>'
+          : 'Nothing waiting here.') + '</td></tr>';
     var all = $('#dvAll'); if (all) all.checked = rows.length > 0 && rows.every(function (r) { return sel[r.id]; });
     var from = j.total ? (j.page - 1) * j.per + 1 : 0, to = Math.min(j.total, j.page * j.per);
     $('#dvShowing').textContent = j.total ? 'Showing ' + from + '–' + to + ' of ' + j.total : '';
