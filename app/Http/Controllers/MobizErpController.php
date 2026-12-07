@@ -98788,6 +98788,46 @@ private function tradeSum_filters(Request $r, string $kind): array
     ];
 }
 
+/**
+ * (2026-12-07) The province table holds the same emirate more than once (e.g. "Dubai" as several rows, one per
+ * company or entered twice). One emirate = one name: [id => canonical id (lowest id of that name)].
+ */
+private function tradeSum_provinceMap(): array
+{
+    static $map = null;
+    if ($map === null) {
+        $map = [];
+        $first = [];
+        $q = DB::table('province');
+        if (Schema::hasColumn('province', 'deleted_at')) $q->orderByRaw('deleted_at IS NOT NULL');   // a live row stands for the name
+        $q->orderBy('id');
+        foreach ($q->get(['id', 'name']) as $p) {
+            $n = mb_strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $p->name));   // "Abu Dhabi" = "Abudhabi"
+            $first[$n] ??= (int) $p->id;
+            $map[(int) $p->id] = $first[$n];
+        }
+    }
+    return $map;
+}
+
+/** (2026-12-07) the Emirate / province filter: one option per name (the lowest id stands for all of them) */
+private function tradeSum_provinceOptions(int $sid)
+{
+    // the emirates of this company's customers, once per name
+    $map = $this->tradeSum_provinceMap();
+    $used = DB::table('customers')->where('store_id', $sid)->whereNotNull('province_id')->distinct()->pluck('province_id')
+        ->map(fn ($id) => $map[(int) $id] ?? (int) $id)->unique()->values()->all();
+    return DB::table('province')->whereIn('id', $used ?: [0])->orderBy('name')->get(['id', 'name']);
+}
+
+/** (2026-12-07) every province id with the same name as $id */
+private function tradeSum_provinceIds(int $id): array
+{
+    $map = $this->tradeSum_provinceMap();
+    $canon = $map[$id] ?? $id;
+    return array_keys(array_filter($map, fn ($c) => $c === $canon)) ?: [$id];
+}
+
 /** (2026-12-07) the company works with routes (store settings route_applicable, default Yes as elsewhere) */
 private function tradeSum_routeOn(): bool
 {
@@ -98827,7 +98867,7 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
         });
     }
     if (!empty($f['route_id'])) $q->where('customers.route_id', $f['route_id']);
-    if (!empty($f['province_id'])) $q->where('customers.province_id', $f['province_id']);
+    if (!empty($f['province_id'])) $q->whereIn('customers.province_id', $this->tradeSum_provinceIds((int) $f['province_id']));
     if (!empty($f['no_province'])) $q->whereNotNull("$h.customer_id")->where(fn ($w) => $w->whereNull('customers.province_id')->orWhere('customers.province_id', 0));
     if (!empty($f['no_route_id'])) $q->whereNotNull("$h.customer_id")->where(fn ($w) => $w->whereNull('customers.route_id')->orWhere('customers.route_id', 0));
     if (!empty($f['no_route'])) {
@@ -98886,8 +98926,7 @@ private function tradeSum_page(Request $request, string $kind)
         'groups' => $kind === 'sales' ? CustomerGroup::Store()->get(['id', 'name']) : collect(),
         // (2026-12-07) routes (By route / Route filter) when the company works with routes
         'routeOn' => $kind === 'sales' && $this->tradeSum_routeOn(),
-        'provinces' => $kind === 'sales' ? DB::table('province')->when(Schema::hasColumn('province', 'store_id'), fn ($q) => $q->where(fn ($w) => $w->where('store_id', $sid)->orWhereNull('store_id')->orWhere('store_id', 0)))
-            ->when(Schema::hasColumn('province', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))->orderBy('name')->get(['id', 'name']) : collect(),
+        'provinces' => $kind === 'sales' ? $this->tradeSum_provinceOptions($sid) : collect(),
         'routes' => $kind === 'sales' && $this->tradeSum_routeOn()
             ? DB::table('routes')->where('store_id', $sid)->when(Schema::hasColumn('routes', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))->orderBy('name')->get(['id', 'code', 'name'])
             : collect(),
@@ -99012,6 +99051,19 @@ private function tradeSum_data(Request $request, string $kind)
                     'c' => array_fill(0, $nb, [0, 0, 0, 0]), 't' => [0, 0, 0, 0]];
             }
             foreach ($vals as $vi => $v) { $byKey[$k]['c'][$bi][$vi] = $r($byKey[$k]['c'][$bi][$vi] - $v); $byKey[$k]['t'][$vi] -= $v; }
+        }
+        if ($f['view'] === 'province') {
+            // (2026-12-07) one row per emirate name: rows of duplicate province ids are added together
+            $pmap = $this->tradeSum_provinceMap();
+            $merged = [];
+            foreach ($byKey as $row) {
+                $cid = $row['id'] > 0 ? ($pmap[$row['id']] ?? $row['id']) : $row['id'];
+                $mk = $cid . '_0';
+                if (!isset($merged[$mk])) { $row['id'] = $cid; $row['k'] = $mk; $merged[$mk] = $row; continue; }
+                foreach ($row['c'] as $bi => $vals) foreach ($vals as $vi => $v) $merged[$mk]['c'][$bi][$vi] = $r($merged[$mk]['c'][$bi][$vi] + $v);
+                foreach ($row['t'] as $vi => $v) $merged[$mk]['t'][$vi] += $v;
+            }
+            $byKey = $merged;
         }
         if ($f['view'] === 'salesman') {
             // (2026-12-04) the period totals from the lines themselves: a route shared by two salesmen on the same day
