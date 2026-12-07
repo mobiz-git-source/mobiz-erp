@@ -140,8 +140,10 @@ class DeliveriesController extends Controller
         });
         if ($uid) $list = $list->where('user_id', $uid);
         if ($drv && in_array($tab, ['out', 'invoice'], true)) $list = $list->where('driver_id', $drv);
-        if ($when === 'today') $list = $list->where('today', true);
-        if ($when === 'late') $list = $list->where('late', true);
+        // (2026-12-07) the When filter is hidden on To invoice (no "late" there), so it must not apply there: a
+        // 'today' / 'late' choice kept from another tab emptied the To invoice list while its count showed 4
+        if ($tab !== 'invoice' && $when === 'today') $list = $list->where('today', true);
+        if ($tab !== 'invoice' && $when === 'late') $list = $list->where('late', true);
         if ($q !== '') {
             $list = $list->filter(fn ($r) => str_contains(mb_strtolower(implode(' ', array_filter([$r['so'] ?? '', $r['pl'] ?? '', $r['dn'] ?? '', $r['customer'] ?? '', $r['code'] ?? '', $r['user'] ?? '', $r['driver'] ?? '']))), $q));
         }
