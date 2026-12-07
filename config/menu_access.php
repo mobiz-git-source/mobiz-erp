@@ -10,6 +10,8 @@ return [
     ],
     // addresses used by several screens => the menus any one of which allows them
     'shared' => [
+        // (2026-12-07) emirates-wise-sales now opens the sales summary By emirate / province
+        'sales-summary' => ['sales-summary', 'emirates-wise-sales'],
         // (2026-12-05) the Deliveries board replaces Create PickList, Delivery Note, Delivery Schedule / Reschedule,
         // Invoice Confirmation and DN Cancel: any one of them opens it
         'deliveries' => ['deliveries', 'delivery-note', 'sales-schedule-pending', 'sales-re-schedule-pending', 'confirmation-invoice', 'delivery-note-cancel', 'sales-order-pending', 'picklists'],
