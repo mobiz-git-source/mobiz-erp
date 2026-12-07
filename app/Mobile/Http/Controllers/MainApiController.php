@@ -75,23 +75,25 @@ class MainApiController extends Controller
                 ->sum('grand_total'), 2);
 
 // ✅ Today Collection
+// (2026-12-07) confirmed receipts only (status 2), by receipt date: cancelled receipts were counted
 $todayCollection = round(
-    GroupChequeCollection::where('store_id', $store_id)
-        ->whereDate('created_at', Carbon::now()->toDateString())
+    GroupChequeCollection::where('store_id', $store_id)->where('status', 2)
+        ->where('in_date', Carbon::now()->toDateString())
         ->sum('amount')
-    + PaymentCollectionMasterApi::query()->store($store_id)
-        ->whereDate('created_at', Carbon::now()->toDateString())
+    + PaymentCollectionMasterApi::query()->store($store_id)->where('status', 2)
+        ->where('in_date', Carbon::now()->toDateString())
         ->sum('total_amount'),
     2
 );
 
            // ✅ This Month Collection
+// (2026-12-07) confirmed only, by receipt date (created_at BETWEEN dates also missed the month's last day)
 $thisMonthCollection = round(
-    GroupChequeCollection::where('store_id', $store_id)
-        ->whereBetween('created_at', [$month_start_date, $month_end_date])
+    GroupChequeCollection::where('store_id', $store_id)->where('status', 2)
+        ->whereBetween('in_date', [$month_start_date, $month_end_date])
         ->sum('amount')
-    + PaymentCollectionMasterApi::query()->store($store_id)
-        ->whereBetween('created_at', [$month_start_date, $month_end_date])
+    + PaymentCollectionMasterApi::query()->store($store_id)->where('status', 2)
+        ->whereBetween('in_date', [$month_start_date, $month_end_date])
         ->sum('total_amount'),
     2
 );
@@ -176,7 +178,8 @@ $todayUserCredit = round(
                 'month_sales_total' => $thisMonthSales,
                 'today_collection_total' => $todayCollection,
                 'month_collection_total' => $thisMonthCollection,
-                'pdc' => 0,
+                // (2026-12-07) was always 0: pending customer cheques (receipts not yet cleared, bounced or returned)
+                'pdc' => $this->managerPendingPdc((int) $store_id),
                 'credit_amount' => 0,
                 'today_sales_order_graph' => $todaySalesOrderGraph,
                 'month_sales_order_graph' => $thisMonthSalesOrderGraph,
@@ -197,6 +200,29 @@ $todayUserCredit = round(
                 'success' => false,
                 'message' => 'Error: ' . $e->getMessage()
             ], 500);
+        }
+    }
+
+    /** (2026-12-07) value of customer cheques still pending (for the old dashboard's PDC tile) */
+    private function managerPendingPdc(int $storeId): float
+    {
+        try {
+            $q = DB::table('pdc_realisation')->where('store_id', $storeId)
+                ->whereIn('transaction_type', ['sales_payment_collection', 'cheque_collection_group_customer', 'opening pdc'])
+                ->where(fn ($w) => $w->whereNull('payment_type')->orWhere('payment_type', 'Receipt'))
+                ->where(fn ($w) => $w->whereNull('status')->orWhere('status', '<>', 0))
+                ->whereNotNull('cheque_no')->where('cheque_no', '<>', '');
+            if (\Illuminate\Support\Facades\Schema::hasColumn('pdc_realisation', 'current_state')) {
+                $q->where('current_state', 'pending');
+            } else {
+                $q->whereNull('cleared_on');
+            }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('pdc_realisation', 'deleted_at')) {
+                $q->whereNull('deleted_at');
+            }
+            return round((float) $q->sum('amount'), 2);
+        } catch (\Throwable $e) {
+            return 0.0;
         }
     }
 

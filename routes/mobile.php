@@ -79,6 +79,9 @@ Route::get('get_product_type', [MainApiController::class,'get_product_type']);
 Route::get('get_product_detail', [MainApiController::class,'get_product_detail']);
 
 Route::get('manager_dashboard', [MainApiController::class,'manager_dashboard']);
+// (2026-12-07) the new management dashboard (same figures as the web dashboard) and its PDC screen. Login token needed.
+Route::get('management/dashboard', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'dashboard']);
+Route::get('management/pdc', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'pdc']);
 
 Route::get('vanrequest.index', [VanRequestApiController::class,'index']);
 Route::get('vanrequest.index.search', [VanRequestApiController::class,'index_search']);

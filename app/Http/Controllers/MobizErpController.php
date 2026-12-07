@@ -54458,7 +54458,7 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
                 'detail' => 'Deposit / present today', 'count' => (int) $due->n, 'amount' => (float) $due->v,
                 'url' => $this->dashboard_r('pdc.index')];
         }
-        if ($this->dashboard_hasCol('bank_reconciliation', 'current_state')) {
+        if ($this->dashboard_hasCol('pdc_realisation', 'current_state')) {   // (2026-12-07) the cheque table is pdc_realisation: 'bank_reconciliation' never matched, so bounced cheques counted as pending and the Bounced alert never showed
             $b = BankReconciliation::where('store_id', $sid)->whereIn('transaction_type', self::DASHBOARD_CHEQUE_TYPES)
                 ->where('current_state', 'bounced')->selectRaw('COUNT(*) n, COALESCE(SUM(amount),0) v')->first();
             if ($b && $b->n > 0) {
@@ -55220,7 +55220,7 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
         $q = BankReconciliation::where('store_id', $this->dashboard_sid())
             ->whereIn('transaction_type', self::DASHBOARD_CHEQUE_TYPES)
             ->whereNotNull('cheque_no')->where('cheque_no', '!=', '');
-        if ($this->dashboard_hasCol('bank_reconciliation', 'current_state')) {
+        if ($this->dashboard_hasCol('pdc_realisation', 'current_state')) {   // (2026-12-07) the cheque table is pdc_realisation: 'bank_reconciliation' never matched, so bounced cheques counted as pending and the Bounced alert never showed
             $q->where('current_state', 'pending');
         } else {
             $q->whereNull('cleared_on');
@@ -55284,6 +55284,198 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
             'amount' => (float) $cheque->amount,
             'reference' => $cheque->reference_no,
             'days' => (int) $days,
+        ];
+    }
+
+    // =====================================================================
+    // APP: management dashboard (2026-12-07)
+    // The app's management dashboard is built from the web dashboard's own widgets, so both show the same figures.
+    // Called by App\Mobile\Http\Controllers\ManagementDashboardApiController with the app user signed in.
+    // =====================================================================
+
+    public const DASHBOARD_APP_PARTS = ['kpis', 'collections', 'attention', 'trend', 'salesmen', 'aging', 'customers', 'cheques'];
+
+    /** parts=kpis,collections,... (default: all) for period=today|week|month|last_month|quarter|year|custom (from, to). */
+    public function dashboard_app(Request $request): array
+    {
+        $want = array_filter(array_map('trim', explode(',', (string) $request->query('parts', ''))));
+        $parts = array_values(array_intersect(self::DASHBOARD_APP_PARTS, $want)) ?: self::DASHBOARD_APP_PARTS;
+
+        // management view: every widget the company has and uses, whatever this user hid on the web dashboard
+        $store = StoreSettings::where('store_id', Auth::user()->store_id)->first();
+        $allowed = $this->dashboard_settings_availableKeys($store);
+        $vis = [];
+        foreach (self::DASHBOARD_WIDGETS as $k => $w) {
+            $vis[$k] = in_array($k, $allowed, true) && $this->dashboard_widgetHasData($k);
+        }
+        $this->dashboardVisCache = $vis;
+
+        $p = $this->dashboard_period($request);
+        $out = [];
+        $at = Carbon::now()->format('H:i');
+        $stale = false;
+        foreach ($parts as $part) {
+            if ($part === 'collections') {
+                $out['collections'] = Cache::remember('dash:app:coll:' . $this->dashboard_sid() . ':' . $p['from'] . ':' . $p['to'] . ':' . $p['key'],
+                    self::DASHBOARD_CACHE_SECONDS, fn () => $this->dashboard_appCollections($p));
+                continue;
+            }
+            if (!array_filter(self::DASHBOARD_ENDPOINTS[$part] ?? [], fn ($k) => !empty($vis[$k]))) {
+                $out[$part] = null;          // the company doesn't use this (no orders, no cheques ...)
+                continue;
+            }
+            $res = $this->dashboard_widget($request, $part);
+            $j = $res->getData(true);
+            if ($res->getStatusCode() !== 200 || !array_key_exists('data', $j)) {
+                $out[$part] = null;
+                continue;
+            }
+            $out[$part] = $j['data'];
+            if (!empty($j['stale'])) {
+                $stale = true;
+                $at = min($at, (string) $j['generated_at']);
+            }
+        }
+        // where a tap goes in the app: invoice_approvals | pdc (+ due) | dues | null (nothing to open)
+        if (!empty($out['attention']['items'])) {
+            foreach ($out['attention']['items'] as &$it) {
+                $t = strtolower((string) $it['title']);
+                $it['action'] = str_contains($t, 'invoices waiting') ? ['screen' => 'invoice_approvals']
+                    : (str_contains($t, 'cheques past') ? ['screen' => 'pdc', 'due' => 'overdue']
+                    : (str_contains($t, 'cheques due today') ? ['screen' => 'pdc', 'due' => 'today']
+                    : (str_contains($t, 'bounced') ? ['screen' => 'pdc', 'due' => 'all']
+                    : (str_contains($t, 'overdue receivables') || str_contains($t, 'credit limit') && !str_contains($t, 'requests') ? ['screen' => 'dues'] : null))));
+            }
+            unset($it);
+        }
+        if (!empty($out['kpis']['tiles'])) {
+            foreach ($out['kpis']['tiles'] as &$t) {
+                $t['action'] = ($t['key'] ?? '') === 'receivables' ? ['screen' => 'dues'] : null;
+            }
+            unset($t);
+        }
+        return ['period' => $p, 'currency_decimals' => $this->dashboard_decimals(), 'generated_at' => $at, 'stale' => $stale,
+            'parts' => $out];
+    }
+
+    /** Money received in the period (web + app receipts, confirmed), its split by kind, and by salesman. */
+    private function dashboard_appCollections(array $p): array
+    {
+        $sid = $this->dashboard_sid();
+        $sum = function (string $from, string $to) use ($sid) {
+            $w = DB::table('cheque_collection_group_customer')->where('store_id', $sid)->where('status', 2)->whereBetween('in_date', [$from, $to]);
+            $this->dashboard_live($w, 'cheque_collection_group_customer');
+            $a = DB::table('payment_collection_master')->where('store_id', $sid)->where('status', 2)->whereBetween('in_date', [$from, $to]);
+            $this->dashboard_live($a, 'payment_collection_master');
+            return [$w, $a];
+        };
+
+        [$w, $a] = $sum($p['from'], $p['to']);
+        $kind = fn ($col) => "CASE WHEN LOWER($col) LIKE '%cheque%' OR LOWER($col) LIKE '%pdc%' THEN 'cheque'
+                                   WHEN LOWER($col) LIKE '%cash%' THEN 'cash' ELSE 'bank' END";
+        $byKind = ['cash' => 0.0, 'cheque' => 0.0, 'bank' => 0.0];
+        $count = 0;
+        foreach ([[(clone $w), 'amount'], [(clone $a), 'total_amount']] as [$q, $col]) {
+            foreach ($q->groupByRaw($kind('collection_type'))->selectRaw($kind('collection_type') . " k, COALESCE(SUM($col),0) v, COUNT(*) n")->get() as $r) {
+                $byKind[$r->k] += (float) $r->v;
+                $count += (int) $r->n;
+            }
+        }
+        $byUser = [];
+        foreach ([[(clone $w), 'amount'], [(clone $a), 'total_amount']] as [$q, $col]) {
+            foreach ($q->groupBy('user_id')->selectRaw("user_id u, COALESCE(SUM($col),0) v")->get() as $r) {
+                $byUser[(int) $r->u] = ($byUser[(int) $r->u] ?? 0) + (float) $r->v;
+            }
+        }
+        arsort($byUser);
+        $names = DB::table('users')->whereIn('id', array_keys($byUser) ?: [0])->pluck('name', 'id');
+
+        [$pw, $pa] = $sum($p['prev_from'], $p['prev_to']);
+        $prev = (float) $pw->sum('amount') + (float) $pa->sum('total_amount');
+
+        return [
+            'total' => array_sum($byKind), 'prev' => $prev, 'count' => $count,
+            'by_kind' => [['key' => 'cash', 'label' => 'Cash', 'value' => $byKind['cash']],
+                          ['key' => 'cheque', 'label' => 'Cheque / PDC', 'value' => $byKind['cheque']],
+                          ['key' => 'bank', 'label' => 'Bank / card', 'value' => $byKind['bank']]],
+            'by_user' => array_values(array_map(fn ($id, $v) => ['id' => $id, 'name' => $names[$id] ?? ($id ? 'User ' . $id : 'Office'), 'value' => $v],
+                array_keys($byUser), $byUser)),
+        ];
+    }
+
+    /**
+     * The app's PDC screen: pending cheques, receipts (in) by default.
+     * due = overdue | today | week (next 7 days) | later | all; direction = in | out | all; q = cheque no / party / ref.
+     */
+    public function pdc_app(Request $request): array
+    {
+        $sid = $this->dashboard_sid();
+        $today = Carbon::today()->toDateString();
+        $week = Carbon::today()->addDays(7)->toDateString();
+        $dir = in_array($request->query('direction'), ['in', 'out', 'all'], true) ? $request->query('direction') : 'in';
+        $due = in_array($request->query('due'), ['overdue', 'today', 'week', 'later', 'all'], true) ? $request->query('due') : 'all';
+
+        $base = $this->dashboard_chequeBase();
+        $this->pdc_excludeCancelled($base);
+        $inTypes = ['sales_payment_collection', 'cheque_collection_group_customer', 'supplier_refund'];
+        $dirFilter = function ($q, $d) use ($inTypes) {
+            if ($d === 'in') {
+                $q->where(fn ($w) => $w->whereIn('transaction_type', $inTypes)->orWhere(fn ($x) => $x->whereNotIn('transaction_type', $inTypes)
+                    ->where('payment_type', 'Receipt')));
+            } elseif ($d === 'out') {
+                $q->whereNotIn('transaction_type', $inTypes)->where(fn ($w) => $w->whereNull('payment_type')->orWhere('payment_type', '<>', 'Receipt'));
+            }
+            return $q;
+        };
+
+        // the tabs' counts and amounts, for the chosen direction
+        $sum = fn ($f) => $f($dirFilter(clone $base, $dir))->selectRaw('COUNT(*) n, COALESCE(SUM(amount),0) v')->first();
+        $tabs = [];
+        foreach ([
+            'overdue' => ['Overdue', fn ($q) => $q->where('cheque_date', '<', $today)],
+            'today' => ['Today', fn ($q) => $q->where('cheque_date', $today)],
+            'week' => ['Next 7 days', fn ($q) => $q->where('cheque_date', '>', $today)->where('cheque_date', '<=', $week)],
+            'later' => ['Later', fn ($q) => $q->where('cheque_date', '>', $week)],
+            'all' => ['All', fn ($q) => $q],
+        ] as $k => [$label, $f]) {
+            $r = $sum($f);
+            $tabs[] = ['key' => $k, 'label' => $label, 'count' => (int) $r->n, 'amount' => (float) $r->v];
+        }
+        $bounced = $dirFilter(BankReconciliation::where('store_id', $sid)->whereIn('transaction_type', self::DASHBOARD_CHEQUE_TYPES)
+            ->where('current_state', 'bounced'), $dir)->selectRaw('COUNT(*) n, COALESCE(SUM(amount),0) v')->first();
+
+        $q = $dirFilter(clone $base, $dir)->with(['customer' => fn ($x) => $x->where('store_id', $sid), 'group' => fn ($x) => $x->where('store_id', $sid)]);
+        match ($due) {
+            'overdue' => $q->where('cheque_date', '<', $today),
+            'today' => $q->where('cheque_date', $today),
+            'week' => $q->where('cheque_date', '>', $today)->where('cheque_date', '<=', $week),
+            'later' => $q->where('cheque_date', '>', $week),
+            default => null,
+        };
+        $term = trim((string) $request->query('q', ''));
+        if ($term !== '') {
+            $like = '%' . addcslashes($term, '%_\\') . '%';
+            $q->where(fn ($w) => $w->where('cheque_no', 'like', $like)->orWhere('reference_no', 'like', $like)
+                ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', $like))
+                ->orWhereHas('group', fn ($g) => $g->where('name', 'like', $like)));
+        }
+        $per = min(100, max(10, (int) $request->query('per', 30)));
+        $page = max(1, (int) $request->query('page', 1));
+        $total = (clone $q)->count();
+        // overdue: oldest first is what to chase; otherwise soonest first
+        $rows = $q->orderBy('cheque_date')->orderBy('id')->offset(($page - 1) * $per)->limit($per)->get()
+            ->map(function ($c) {
+                $r = $this->dashboard_formatCheque($c);
+                $r['cheque_date'] = $c->cheque_date ? substr((string) $c->cheque_date, 0, 10) : null;
+                $r['bank'] = $c->bank_name ?? ($c->bank ?? null);
+                return $r;
+            })->all();
+
+        return [
+            'direction' => $dir, 'due' => $due, 'tabs' => $tabs,
+            'bounced' => ['count' => (int) ($bounced->n ?? 0), 'amount' => (float) ($bounced->v ?? 0)],
+            'rows' => $rows, 'total' => $total, 'page' => $page, 'per' => $per,
+            'currency_decimals' => $this->dashboard_decimals(),
         ];
     }
 
