@@ -302,7 +302,7 @@
             Swal.fire({
               icon: 'warning',
               title: 'Duplicate Invoice Number',
-              text: 'This invoice number already exists. Please use a different one.'
+              text: 'This invoice number already exists' + (response.by ? ' (' + response.by + ')' : '') + '. Please use a different one.'
             });
             $('#invoice_no').val('').focus();
           }
