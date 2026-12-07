@@ -99023,6 +99023,56 @@ private function tradeSum_data(Request $request, string $kind)
             foreach ($rm as $bi => $vals) foreach ($vals as $vi => $v) $bm[$bi][$vi] -= $v;   // (2026-12-07) net of returns
         }
 
+        // (2026-12-07) round off: part of what the customer pays (invoice grand total = lines + round off), so the
+        // Amount matches the invoices' grand total (as the van sale report). Customer / sales executive / route /
+        // emirate rows take their invoices' round off; by product / category / lines it is one "Round off" row.
+        // Not with a product / category filter (round off belongs to the whole invoice). Returns: deducted.
+        $roRow = null;
+        if (!$this->tradeSum_lineFiltered($f) && Schema::hasColumn($c['head'], 'round_off')) {
+            $hdrView = in_array($f['view'], ['party', 'salesman', 'route', 'province'], true);
+            $pairs = [[$c, 1]];
+            if ($f['returns'] && Schema::hasColumn('so_return', 'round_off')) $pairs[] = [$this->tradeSum_returnCfg(), -1];
+            $roPer = array_fill(0, $nb, 0.0);
+            foreach ($pairs as [$cc, $sign]) {
+                $hh = $cc['head'];
+                $cs = $this->periodSplit_caseSql($buckets, "DATE($hh.in_date)");
+                foreach ($this->tradeSum_base($cc, $f, false, false, false)->groupByRaw($cs)->selectRaw("$cs AS b, COALESCE(SUM($hh.round_off),0) AS ro")->get() as $x) {
+                    $roPer[(int) $x->b] += $sign * (float) $x->ro;
+                }
+                if (!$hdrView) continue;
+                $ppc = "$hh." . $cc['partyCol'];
+                $q = $this->tradeSum_base($cc, $f, $f['view'] !== 'party', false, false);
+                if ($f['view'] === 'party') {
+                    $key = $cc['kind'] === 'sales' ? "COALESCE($ppc, -COALESCE($hh.employee_id, 0))" : $ppc;
+                } elseif ($f['view'] === 'salesman') {
+                    $q->leftJoin('route_assign as ra', function ($j) use ($hh) {
+                        $j->on('ra.route_id', '=', 'customers.route_id')->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('ra', "$hh.in_date"));
+                    });
+                    $key = "COALESCE(ra.user_id, CASE WHEN $hh.customer_id IS NULL THEN -1 ELSE 0 END)";
+                } elseif ($f['view'] === 'route') {
+                    $key = "CASE WHEN $hh.customer_id IS NULL THEN -1 ELSE COALESCE(customers.route_id, 0) END";
+                } else {
+                    $key = "CASE WHEN $hh.customer_id IS NULL THEN -1 ELSE COALESCE(customers.province_id, 0) END";
+                }
+                foreach ($q->groupByRaw($key)->groupByRaw($cs)->selectRaw("$key AS k1, $cs AS b, COALESCE(SUM($hh.round_off),0) AS ro")->get() as $x) {
+                    $v = $sign * (float) $x->ro;
+                    if (abs($v) < 0.0005) continue;
+                    $k = $x->k1 . '_0';
+                    if (!isset($byKey[$k])) {
+                        $byKey[$k] = ['k' => $k, 'id' => (int) $x->k1, 'unit_id' => 0, 'label' => '', 'sub' => '', 'unit' => '',
+                            'c' => array_fill(0, $nb, [0, 0, 0, 0]), 't' => [0, 0, 0, 0]];
+                    }
+                    $byKey[$k]['c'][(int) $x->b][0] = $r($byKey[$k]['c'][(int) $x->b][0] + $v);
+                    $byKey[$k]['t'][0] += $v;
+                }
+            }
+            foreach ($roPer as $bi => $v) $bm[$bi][0] += $v;
+            if (!$hdrView && array_sum(array_map('abs', $roPer)) >= 0.0005) {
+                $roRow = ['k' => 'ro', 'label' => 'Round off', 'sub' => 'on the invoices' . ($f['returns'] ? ' less returns' : '') . ' (not per product)', 'unit' => '',
+                    'c' => array_map(fn ($v) => [$r($v), 0, 0, 0], $roPer), 't' => [$r(array_sum($roPer)), 0, 0, 0]];
+            }
+        }
+
         // documents and customers / suppliers per period (+ the whole period: ROLLUP). Without a line filter from the
         // documents alone; with one, through the lines.
         $cnt = $this->tradeSum_base($c, $f, false, false, $this->tradeSum_lineFiltered($f))
@@ -99090,6 +99140,10 @@ private function tradeSum_data(Request $request, string $kind)
                 }
                 $truncated = $rl->count() > $room;
                 usort($rows, fn ($a, $b) => strcmp($a['iso'], $b['iso']));
+            }
+            if ($roRow) {   // (2026-12-07) round off as the last line
+                $rows[] = ['date' => '', 'iso' => '9999-12-31', 'doc' => '', 'doc_id' => 0, 'party' => '', 'code' => '', 'label' => 'Round off', 'unit' => '',
+                    't' => $roRow['t']];
             }
         } else {
             uasort($byKey, fn ($a, $b) => $b['t'][0] <=> $a['t'][0]);
@@ -99171,6 +99225,7 @@ private function tradeSum_data(Request $request, string $kind)
             }
             foreach ($rows as &$x) unset($x['id'], $x['unit_id']);
             unset($x);
+            if ($roRow) $rows[] = $roRow;   // (2026-12-07)
         }
 
         return response()->json(['success' => true, 'split' => $f['split'], 'view' => $f['view'], 'buckets' => $buckets, 'totals' => $totals,
