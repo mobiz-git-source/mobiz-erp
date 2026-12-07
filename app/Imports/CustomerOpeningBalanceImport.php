@@ -89,13 +89,13 @@ class CustomerOpeningBalanceImport implements ToModel, WithHeadingRow, WithValid
             }
 
             // Check if invoice already exists
-            $existingInvoice = InvoiceTallyIntegration::where('invoice_no', trim($invoiceNo))
-                ->where('store_id', Auth::user()->store_id)
-                ->first();
-                
-            if ($existingInvoice) {
+            // (2026-12-07) shared check: the register AND the customers' outstanding rows, any customer of the
+            // company, ignoring case and spaces (was: the register only, exact text) -- see OpeningBalanceGuard
+            $takenBy = \App\Support\OpeningBalanceGuard::takenBy((int) Auth::user()->store_id, (string) $invoiceNo);
+
+            if ($takenBy) {
                 $this->errorCount++;
-                $this->errors[] = "Row: Invoice number already exists: '{$invoiceNo}'";
+                $this->errors[] = "Row: Invoice number already exists: '{$invoiceNo}' ({$takenBy})";
                 return null;
             }
 
@@ -153,6 +153,10 @@ class CustomerOpeningBalanceImport implements ToModel, WithHeadingRow, WithValid
 
         } catch (\Exception $e) {
             $this->errorCount++;
+            if (\App\Support\OpeningBalanceGuard::isDuplicateKey($e)) {   // SQL 41's unique index
+                $this->errors[] = "Row: Invoice number already exists: '" . ($invoiceNo ?? '') . "'";
+                return null;
+            }
             $this->errors[] = "Row: " . $e->getMessage() . " - Data: " . json_encode($row);
             Log::error('Import error: ' . $e->getMessage() . ' - Row: ' . json_encode($row));
             return null;

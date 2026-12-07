@@ -15028,6 +15028,13 @@ private function openingBalance_storeProcess(Request $request)
                 ->withErrors(['error' => 'Please enter a DR amount or CR amount greater than 0.']);
         }
 
+        // (2026-12-07) the unique rule above looks at the register only; this also finds the number on the
+        // customers' outstanding rows (any customer of the company)
+        if ($by = \App\Support\OpeningBalanceGuard::takenBy((int) $storeId, (string) $request->invoice_no)) {
+            return back()->withInput()
+                ->withErrors(['invoice_no' => \App\Support\OpeningBalanceGuard::message((string) $request->invoice_no, $by)]);
+        }
+
         // ✅ IDEMPOTENCY GUARD — blocks duplicate invoice creation on double-click or retry.
         $idempotencyToken = $request->input('idempotency_token');
 
@@ -15106,12 +15113,10 @@ private function openingBalance_storeProcess(Request $request)
         $storeId = Auth::user()->store_id;
         $invoiceNo = trim((string) $request->input('invoice_no'));
 
-        $exists = InvoiceTallyIntegration::where('store_id', $storeId)
-            ->whereRaw('LOWER(invoice_no) = ?', [strtolower($invoiceNo)])
-            ->whereNull('deleted_at')
-            ->exists();
+        // (2026-12-07) shared check: register AND outstanding rows, any customer of the company
+        $by = \App\Support\OpeningBalanceGuard::takenBy((int) $storeId, $invoiceNo);
 
-        return response()->json(['exists' => $exists]);
+        return response()->json(['exists' => $by !== null, 'by' => $by]);
     }
 
 // ✅ FIX (2026-10-19): unexpected errors return to the page with a message (runGuardedSave).
@@ -15359,13 +15364,11 @@ if (is_numeric($invoiceDate)) {
                 $errors[] = 'Customer not found';
             }
 
-            $duplicate = InvoiceTallyIntegration::whereRaw('LOWER(TRIM(invoice_no)) = ?', [strtolower(trim($invoiceNo))])
-                ->where('store_id', Auth::user()->store_id)
-                ->whereNull('deleted_at')
-                ->exists();
+            // (2026-12-07) shared check: register AND outstanding rows, any customer of the company
+            $duplicate = \App\Support\OpeningBalanceGuard::takenBy((int) Auth::user()->store_id, (string) $invoiceNo);
 
             if ($duplicate) {
-                $errors[] = 'Duplicate invoice number';
+                $errors[] = 'Already exists (' . $duplicate . ')';
             }
 
             if ($drAmount <= 0 && $crAmount <= 0) {
@@ -15434,8 +15437,8 @@ private function openingBalance_confirmOpeningBalanceProcess()
                     // ✅ FIX (2026-10-19): re-checked at import time. Preview's check
                     // can be stale -- pressing Confirm twice or refreshing used to
                     // import every row again.
-                    if ($this->openingBalance_invoiceNoExists($storeId, $row['invoice_no'], true)) {
-                        throw new \Exception('invoice number already exists (already imported?)');
+                    if ($by = \App\Support\OpeningBalanceGuard::takenBy($storeId, (string) $row['invoice_no'], true)) {
+                        throw new \Exception("invoice number already exists ({$by}) - already imported?");
                     }
                     if (empty($row['invoice_date'])) {
                         throw new \Exception('invalid invoice date');
@@ -15510,7 +15513,15 @@ private function openingBalance_confirmOpeningBalanceProcess()
         $invoice->balance_amount = abs($dr - $cr);      // always stored positive
         $invoice->store_id       = $storeId;
         $invoice->invoice_type   = '';
-        $invoice->saveOrFail();
+        try {
+            $invoice->saveOrFail();
+        } catch (\Throwable $e) {
+            // (2026-12-07) SQL 41's unique index: another upload got this number in first
+            if (\App\Support\OpeningBalanceGuard::isDuplicateKey($e)) {
+                throw new \Exception('invoice number already exists');
+            }
+            throw $e;
+        }
 
         $routeAssign = RouteAssign::where('route_id', $customer->route_id)->first();
 
@@ -15539,13 +15550,9 @@ private function openingBalance_confirmOpeningBalanceProcess()
     /** Opening-balance invoice number already used in this store (case / space insensitive)? */
     private function openingBalance_invoiceNoExists(int $storeId, string $invoiceNo, bool $lock = false): bool
     {
-        $q = InvoiceTallyIntegration::whereRaw('LOWER(TRIM(invoice_no)) = ?', [strtolower(trim($invoiceNo))])
-            ->where('store_id', $storeId)
-            ->whereNull('deleted_at');
-        if ($lock) {
-            $q->lockForUpdate();
-        }
-        return $q->exists();
+        // (2026-12-07) shared check (App\Support\OpeningBalanceGuard): the register AND the outstanding rows,
+        // any customer of the company -- the register alone let 114 Tally opening balances in twice (store 18)
+        return \App\Support\OpeningBalanceGuard::takenBy($storeId, $invoiceNo, $lock) !== null;
     }
 
   private static function openingBalance_normalizeInvoiceDate($value): ?string
@@ -15610,8 +15617,8 @@ private function openingBalance_confirmOpeningBalanceProcess()
                     if ($invoiceNo === '') {
                         throw new \Exception('invoice number is empty');
                     }
-                    if ($this->openingBalance_invoiceNoExists($storeId, $invoiceNo, true)) {
-                        throw new \Exception('invoice number already exists');
+                    if ($by = \App\Support\OpeningBalanceGuard::takenBy($storeId, $invoiceNo, true)) {
+                        throw new \Exception("invoice number already exists ({$by})");
                     }
                     $date = $this->tally_normaliseDate($exelRecord->invoice_date);
                     if (!$date) {
