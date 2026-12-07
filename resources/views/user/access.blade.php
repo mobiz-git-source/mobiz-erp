@@ -68,6 +68,8 @@
   .aa-row select { height:28px; border:1px solid #e3e7ef; border-radius:7px; font-size:.74rem; padding:0 6px; background:#fff; }
   .aa-row select:disabled { opacity:.35; }
   .aa-row.moved label small { color:#b45309; font-weight:700; }
+  .aa-warn { margin:10px 14px 0; padding:9px 12px; border-radius:10px; background:#fff7ed; border:1px solid #fed7aa; color:#9a3412; font-size:.8rem; }
+  .aa-warn ul { margin:4px 0 0; padding-left:18px; } .aa-warn:empty { display:none; }
   /* by menu */
   .um-row { display:grid; grid-template-columns:22px 1fr auto; gap:10px; align-items:center; padding:8px 14px; border-bottom:1px solid #f4f5f8; cursor:pointer; margin:0; }
   .um-row:hover { background:#fafbff; }
@@ -263,6 +265,7 @@
                     <select class="aa-in" id="aaCopyFrom"><option value="">Copy from…</option>@foreach($others as $o)<option value="{{ $o->id }}">{{ $o->name }}</option>@endforeach</select>
                   @endif
                 </div>
+                <div class="aa-warn" id="aaWarn" data-screens='@json(array_values(array_diff($roleScreens ?? [], ['Management'])))' data-role="{{ $sel->app_role ?: 'none' }}"></div>
                 <p class="aa-src">Listed: the {{ count($company) }} program(s) switched on for <b>{{ $companyName ?: 'this company' }}</b> (company #{{ auth()->user()->store_id }}) in the erpadmin icon settings. A program set to No there is not listed and no user gets it.</p>
                 <div class="aa-grid">
                   @foreach(\App\Services\AppAccess::SCREENS as $scr)
@@ -384,14 +387,30 @@
       row.querySelector('label small').textContent = (moved ? 'shown on ' + sel.value + ' · ' : '') + cb.dataset.code;
       document.getElementById('aaN').textContent = form.querySelectorAll('.aa-row input[type=checkbox]:checked').length;
     };
+    // (2026-12-07) warn when a screen this user's app opens gets no programs (user 80: the Customer programs were
+    // all set to show on another screen, so the app's Customer screen was empty), or programs sit on a screen
+    // their app does not open yet
+    var warnBox = document.getElementById('aaWarn'), opens = JSON.parse(warnBox.dataset.screens || '[]');
+    var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+    var aaWarn = function () {
+      var per = {}, msgs = [];
+      form.querySelectorAll('.aa-row input[type=checkbox]:checked').forEach(function (c) { var s = c.closest('.aa-row').querySelector('select').value; per[s] = (per[s] || 0) + 1; });
+      opens.forEach(function (s) { if (!per[s]) msgs.push('<b>' + esc(s) + ' screen</b>: no programs. This user\'s app opens it, so it will be empty. Tick programs for it, or set their "on" to ' + esc(s) + '.'); });
+      Object.keys(per).forEach(function (s) { if (s !== 'Management' && opens.indexOf(s) < 0) msgs.push('<b>' + per[s] + ' program(s) on ' + esc(s) + '</b>: this user\'s app does not open that screen yet (app role ' + esc(warnBox.dataset.role) + '), so they will not show until the app update.'); });
+      warnBox.innerHTML = msgs.length ? 'Check before saving:<ul><li>' + msgs.join('</li><li>') + '</li></ul>' : '';
+      return msgs.length;
+    };
     form.addEventListener('change', function (e) {
       if (e.target.matches('.aa-row input[type=checkbox]')) aaSync(e.target);
       if (e.target.matches('.aa-row select')) aaSync(e.target.closest('.aa-row').querySelector('input[type=checkbox]'));
+      aaWarn();
     });
+    form.addEventListener('submit', function (e) { if (aaWarn() && !confirm('Some screens of this user\'s app will be empty or miss programs (see the note at the top). Save anyway?')) e.preventDefault(); });
+    aaWarn();
     form.addEventListener('click', function (e) {
       var b = e.target.closest('[data-scrall]'); if (!b) return;
       var boxes = form.querySelectorAll('.aa-row input[data-scr="' + b.dataset.scrall + '"]'), all = Array.prototype.every.call(boxes, function (c) { return c.checked; });
-      boxes.forEach(function (c) { c.checked = !all; aaSync(c); }); b.textContent = all ? 'tick all' : 'untick all';
+      boxes.forEach(function (c) { c.checked = !all; aaSync(c); }); b.textContent = all ? 'tick all' : 'untick all'; aaWarn();
     });
     var cp = document.getElementById('aaCopyFrom');
     if (cp) cp.addEventListener('change', function () { if (!this.value) return; if (confirm('Give this user the same programs as ' + this.options[this.selectedIndex].text + '?')) { document.getElementById('aaCopyId').value = this.value; document.getElementById('aaCopy').submit(); } else this.value = ''; });
