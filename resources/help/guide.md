@@ -181,6 +181,12 @@ Keywords: app access, mobile app icons, app permissions, app menu, give app acce
 4. Click **Save app programs**. The user gets it the next time the app starts or after logging in again. **Copy from** gives them the same list as another user; **Clear list** removes it.
 5. Access follows the ticked programs, not the role. Programs set to No for the company (Mobiz admin icon settings) are not listed and nobody gets them. Invoices someone is asked to approve always reach them.
 
+## Management dashboard in the mobile app
+Keywords: management app, manager dashboard, app dashboard, pdc app, cheques app, today sale app, collection app
+1. Give the user the **Management dashboard** program in [User Access](/user-access-list) (App programs tab).
+2. The app shows the same figures as the web [Dashboard](/dashboard) for the period picked at the top (Today, Week, Month, Year or dates): net sales, collection, receivables, cheques in hand, sales orders, what needs attention, salesmen, receivables by age and top customers.
+3. Tap **PDC** for pending cheques by due date (overdue, today, next 7 days, later), received or issued, with search. Clearing or bouncing a cheque is still done on the web [PDC page](/pdc).
+
 ## POS sale
 Keywords: pos, point of sale, counter, cash sale, shop sale, open counter, close counter
 1. Open the counter: [New counter](/pos/counter/new).

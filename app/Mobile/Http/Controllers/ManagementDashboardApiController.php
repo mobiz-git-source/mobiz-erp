@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Mobile\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Http\Controllers\MobizErpController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * (2026-12-07) The app's new management dashboard and its PDC screen.
+ *
+ * The figures come from the web dashboard's own widgets (MobizErpController::dashboard_app), so the app and the web
+ * show the same numbers for the same period. Always needs the app's login token; only users given the "Management
+ * dashboard" program in App access (or with no app-access list yet, as before).
+ *
+ *   GET management/dashboard?period=today|week|month|last_month|quarter|year|custom&from=&to=&parts=kpis,collections,...
+ *   GET management/pdc?due=overdue|today|week|later|all&direction=in|out|all&q=&page=&per=
+ *
+ * Replies: { "success": bool, "data": ..., "messages": [ ... ] } like the rest of the app API.
+ */
+class ManagementDashboardApiController extends Controller
+{
+    public function dashboard(Request $request)
+    {
+        return $this->run($request, 'Could not load the dashboard', fn ($erp) => $erp->dashboard_app($request));
+    }
+
+    public function pdc(Request $request)
+    {
+        return $this->run($request, 'Could not load cheques', fn ($erp) => $erp->pdc_app($request));
+    }
+
+    private function run(Request $request, string $what, \Closure $build)
+    {
+        try {
+            $user = Auth::guard('api')->user();
+        } catch (\Throwable $e) {
+            $user = null;
+        }
+        if (!$user) {
+            return $this->no('Please log in again.', 401);
+        }
+        if (\App\Services\AppAccess::has($user, \App\Services\AppAccess::MANAGEMENT_DASHBOARD) === false) {
+            return $this->no('You do not have the management dashboard. Ask your admin (App access).', 403);
+        }
+        try {
+            // the web dashboard code reads the signed-in user (company, role): sign the app user in for this request only
+            Auth::guard('web')->setUser($user);
+            Auth::shouldUse('web');
+            return response()->json(['success' => true, 'data' => $build(app(MobizErpController::class)), 'messages' => []]);
+        } catch (\Throwable $e) {
+            Log::error('App management dashboard: ' . $what . ': ' . $e->getMessage(), ['line' => $e->getLine(), 'file' => $e->getFile()]);
+            return $this->no($what . '. Please try again.', 500);
+        }
+    }
+
+    private function no(string $message, int $status)
+    {
+        return response()->json(['success' => false, 'data' => new \stdClass(), 'messages' => [$message]], $status);
+    }
+}
