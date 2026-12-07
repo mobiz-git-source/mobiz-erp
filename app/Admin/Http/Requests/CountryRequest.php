@@ -26,8 +26,10 @@ class CountryRequest extends FormRequest
     {
         return [
             //
-            'name' => ['required', 'string', 'max:255'],
-            'name' => ['required', 'string',  'max:255', 'unique:'.Country::class],
+            // (2026-12-07) unique within Mobiz's own list only (the companies have their own countries)
+            'name' => ['required', 'string', 'max:255', \Illuminate\Validation\Rule::unique('country', 'name')
+                ->where(fn ($q) => $q->where(fn ($w) => $w->whereNull('store_id')->orWhere('store_id', 0))->whereNull('deleted_at'))
+                ->ignore(optional($this->route('country'))->id)],
         ];
     }
     public function messages()

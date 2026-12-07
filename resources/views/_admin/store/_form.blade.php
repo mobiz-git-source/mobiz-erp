@@ -79,7 +79,9 @@
         <div><label class="l">TRN</label><input type="text" name="trn" value="{{ $v('trn') }}"></div>
         <div><label class="l">Country</label><input type="text" name="country" value="{{ $v('country') }}" placeholder="United Arab Emirates"></div>
         <div><label class="l req">Province</label>
-          <select name="emirate">@foreach($province as $p)<option value="{{ $p->id }}" @selected((string) $v('emirate') === (string) $p->id)>{{ $p->name }}</option>@endforeach</select></div>
+          {{-- (2026-12-07) Mobiz's own emirates (Countries page); a company saved earlier with another list's row keeps it shown --}}
+          @php $curEm = (string) $v('emirate'); $curEmName = ($curEm !== '' && !$province->contains('id', (int) $curEm)) ? \Illuminate\Support\Facades\DB::table('province')->where('id', (int) $curEm)->value('name') : null; @endphp
+          <select name="emirate">@if($curEmName)<option value="{{ $curEm }}" selected>{{ $curEmName }} (old list)</option>@endif @foreach($province as $p)<option value="{{ $p->id }}" @selected($curEm === (string) $p->id)>{{ $p->name }}</option>@endforeach</select></div>
         <div class="w4"><label class="l">Address</label><textarea name="address" rows="3">{{ $v('address') }}</textarea><div class="hint">Printed on invoices and reports, as typed (line breaks kept)</div></div>
       </div>
     </div>

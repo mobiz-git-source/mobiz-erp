@@ -39,11 +39,8 @@
     <li class="nav-item {{ $is('company-type', 'company-type/*') ? 'mx-on' : '' }}">
       <a class="nav-link" href="{{ route('admin.company-type.index') }}"><i class="mdi mdi-source-branch menu-icon"></i><span class="menu-title">Company types</span></a>
     </li>
-    <li class="nav-item {{ $is('country', 'country/*') ? 'mx-on' : '' }}">
-      <a class="nav-link" href="{{ route('admin.country.index') }}"><i class="mdi mdi-earth menu-icon"></i><span class="menu-title">Countries</span></a>
-    </li>
-    <li class="nav-item {{ $is('province', 'province/*') ? 'mx-on' : '' }}">
-      <a class="nav-link" href="{{ route('admin.province.index') }}"><i class="mdi mdi-map-marker menu-icon"></i><span class="menu-title">Provinces</span></a>
+    <li class="nav-item {{ $is('country', 'country/*', 'province', 'province/*') ? 'mx-on' : '' }}">
+      <a class="nav-link" href="{{ route('admin.country.index') }}"><i class="mdi mdi-earth menu-icon"></i><span class="menu-title">Countries &amp; emirates</span></a>
     </li>
   </ul>
 </nav>

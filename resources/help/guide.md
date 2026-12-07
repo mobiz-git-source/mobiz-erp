@@ -311,6 +311,13 @@ In the group login: Group › [Consolidated reports](/group/reports/pl). Each re
 Eliminations column: the inter-company accounts used by fund transfers; sales between the companies (out of revenue and, by the same amount, out of cost of sales); what they owe each other for goods and services (out of receivables and payables; if the two sides differ, the difference shows in equity as "to check"). The trial balance takes out only the fund-transfer accounts. If the balance sheet says it is out of balance, look in the trial balance for **Not classified** accounts or at Inter-company balances.
 Menus: Mobiz ticks Group › Consolidated … in admin › Menu for the group company; then give users access in User Access.
 
+## Countries and emirates / provinces
+Keywords: country, emirate, province, add emirate, add province, region, state, countries list, emirates list
+1. Open [Countries & emirates](/country). Each country shows its emirates / provinces; click a country to open them.
+2. **Add** a new emirate / province at the bottom of its country; change a name and **Save**; untick **active** to stop offering it on new customers and suppliers (existing ones keep it). One that is not used can be deleted.
+3. **New country** and the pencil edit the country itself (ISO code, phone digits, default, document requirements).
+Each company has its own lists: the same name twice is refused (spaces and case ignored).
+
 ## Sales and purchase summary
 Keywords: sales summary, purchase summary, route wise sales, emirates wise sales, region wise sales, province wise sales, product wise sales, customer wise sales, supplier wise purchase, category sales, sales by month, sales comparison
 1. Open [Sales summary](/sales-summary) or [Purchase summary](/purchase-summary) (the button at the top switches between them).
