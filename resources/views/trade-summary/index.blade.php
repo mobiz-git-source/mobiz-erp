@@ -248,7 +248,7 @@
       rows.forEach((r) => {
         r.t.forEach((v, i) => tot[i] += v);
         const du = r.ret ? RET_URL : DOC_URL;
-        h += '<tr' + (r.ret ? ' style="color:#b91c1c"' : '') + '><td class="l">' + esc(r.date) + '</td><td class="l">' + (du ? '<a href="' + du.replace('__ID__', r.doc_id) + '" target="_blank">' + esc(r.doc) + '</a>' : esc(r.doc)) + (r.ret ? ' <small>return</small>' : '') + '</td><td class="l">' + esc(r.party) + '</td><td class="l nm">' + esc(r.label) + (r.code ? '<small>' + esc(r.code) + '</small>' : '') + '</td><td class="l">' + esc(r.unit) + '</td>'
+        h += '<tr' + (r.ret ? ' style="color:#b91c1c"' : '') + '><td class="l">' + esc(r.date) + '</td><td class="l">' + (du && r.doc_id ? '<a href="' + du.replace('__ID__', r.doc_id) + '" target="_blank">' + esc(r.doc) + '</a>' : esc(r.doc)) + (r.ret ? ' <small>return</small>' : '') + '</td><td class="l">' + esc(r.party) + '</td><td class="l nm">' + esc(r.label) + (r.code ? '<small>' + esc(r.code) + '</small>' : '') + '</td><td class="l">' + esc(r.unit) + '</td>'
           + r.t.map((v, i) => '<td' + (i === 0 ? ' class="tt"' : '') + '>' + fm(v, i) + '</td>').join('') + '</tr>';
       });
       h += '</tbody><tfoot><tr><td class="l" colspan="5">Total</td>' + tot.map((v, i) => '<td>' + (i === 3 ? qf.format(v) : nf.format(v)) + '</td>').join('') + '</tr></tfoot>';
