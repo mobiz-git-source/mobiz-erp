@@ -360,7 +360,7 @@ Keywords: stock transfer, move stock, transfer warehouse, branch transfer, inter
 ## Opening balances (when starting on the system)
 Keywords: opening balance, opening stock, start system, migrate, opening pdc, opening supplier
 - Customers' opening invoices / balances: opening customer screens; suppliers: [New supplier opening balance](/opening-balance-supplier/create).
-- Each opening invoice number can be entered once per company. Re-uploading the same Tally or Excel file is safe: numbers already in (for any customer) are skipped and listed with the customer who has them, so nothing shows as outstanding twice. To correct an opening balance, delete it on the [opening balance list](/other-invoice) and enter it again.
+- An opening invoice number with the same amount can be entered once per company. Re-uploading the same Tally or Excel file is safe: lines already in (same number and amount, for any customer) are skipped and listed with the customer who has them, so nothing shows as outstanding twice. The same number with a different amount (a part balance, a credit note) is allowed. To correct an opening balance, delete it on the [opening balance list](/other-invoice) and enter it again.
 - Opening PDCs: [customer](/opening-pdc-customer/create) and [supplier](/opening-pdc-supplier/create).
 - Opening stock: [Warehouse opening stock](/warehouse-opening-stock/create). Employees: [New employee opening balance](/employee-opening-balance/create).
 
