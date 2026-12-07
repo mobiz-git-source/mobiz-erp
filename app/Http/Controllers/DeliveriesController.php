@@ -145,11 +145,16 @@ class DeliveriesController extends Controller
         if ($q !== '') {
             $list = $list->filter(fn ($r) => str_contains(mb_strtolower(implode(' ', array_filter([$r['so'] ?? '', $r['pl'] ?? '', $r['dn'] ?? '', $r['customer'] ?? '', $r['code'] ?? '', $r['user'] ?? '', $r['driver'] ?? '']))), $q));
         }
-        $sort = (string) $request->input('sort', 'due');
-        $dir = $request->input('dir') === 'desc' ? -1 : 1;
-        $list = $list->sort(function ($a, $b) use ($sort, $dir) {
+        // (2026-12-07) default: newest first (by id, descending) on every tab; a clicked column sorts by it,
+        // newest first among equal values
+        $sort = (string) $request->input('sort', 'id');
+        $dir = $request->input('dir', $sort === 'id' ? 'desc' : 'asc') === 'desc' ? -1 : 1;
+        $idOf = fn ($r) => isset($r['pl_id'], $r['so_id']) && !isset($r['dn']) ? [(int) $r['pl_id'], (int) $r['so_id']] : [(int) $r['id'], 0];
+        $list = $list->sort(function ($a, $b) use ($sort, $dir, $idOf) {
+            $byId = $idOf($b) <=> $idOf($a);   // newest first
+            if ($sort === 'id') return $dir === -1 ? $byId : -$byId;
             $k = fn ($r) => $sort === 'date' ? ($r['date'] ?? '') : ($sort === 'customer' ? mb_strtolower($r['customer']) : ($r['due'] ?? '9999-12-31') . ($r['date'] ?? ''));
-            return $dir * (strcmp($k($a), $k($b)));
+            return ($dir * strcmp($k($a), $k($b))) ?: $byId;
         })->values();
 
         $per = min(200, max(10, (int) $request->input('per', 50)));
