@@ -56,36 +56,31 @@ class DeliveriesController extends Controller
             $has = fn ($c) => Schema::hasColumn('goods_out_order', $c);
             $sched = $has('scheduled_date') ? 'scheduled_date' : 'schedule_date';
 
-            // pick: open orders not on a pick list (as Orders to pick)
-            $pick = DB::table('goods_out_order as o')->where('o.store_id', $sid)->whereNull('o.deleted_at')
-                ->where('o.convert_to_picklist', 0)->where('o.status', '!=', 0)->where('o.close_status', 0)
-                ->orderByDesc('o.id')->get(['o.id', 'o.invoice_no', 'o.in_date', 'o.grand_total', 'o.user_id', 'o.customer_id', 'o.' . $sched . ' as sched']);
-            $agg = [];
-            foreach (array_chunk($pick->pluck('id')->all(), 2000) as $ch) {
-                foreach (DB::table('goods_out_order_detail')->whereIn('goods_out_id', $ch)->whereNull('deleted_at')->groupBy('goods_out_id')
-                    ->selectRaw('goods_out_id, COUNT(*) n, COALESCE(SUM(quantity),0) q')->get() as $r) $agg[$r->goods_out_id] = $r;
-            }
-            $pick = $pick->filter(fn ($o) => isset($agg[$o->id]))->values();   // an order with no lines has nothing to pick
+            // (2026-12-07, 2nd pass) one query per queue. The first pass read the open orders' ids and then asked for
+            // their lines / pick lists 1000-2000 ids at a time: company 16 has thousands of orders never closed, so
+            // that was 20+ queries of about a second each (avg 5-6 s a refresh). Joined from the open orders, MySQL
+            // reads each table once.
+            $open = fn ($q) => $q->where('o.store_id', $sid)->whereNull('o.deleted_at')->where('o.status', '!=', 0)->where('o.close_status', 0);
 
-            // deliver: live pick lists without a live delivery note, one row per pick list + order.
-            // (2026-12-07) reached from the OPEN orders (index pick_list_detail.so_id): it started from every live pick
-            // list of the company without a delivery note - years of old ones whose orders are closed - and took
-            // 1-5 s (up to 9.7 s) on every board refresh.
-            $openSo = DB::table('goods_out_order')->where('store_id', $sid)->whereNull('deleted_at')
-                ->where('status', '!=', 0)->where('close_status', 0)->pluck('id')->all();
-            $deliver = collect();
-            foreach (array_chunk($openSo, 1000) as $ch) {
-                $deliver = $deliver->concat(DB::table('pick_list_detail as d')->join('pick_list as pl', 'pl.id', '=', 'd.goods_out_id')
-                    ->join('goods_out_order as o', 'o.id', '=', 'd.so_id')
-                    ->whereIn('d.so_id', $ch)->whereNull('d.deleted_at')->where('d.status', 1)
-                    ->where('pl.store_id', $sid)->whereNull('pl.deleted_at')->where('pl.status', 1)
-                    ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('delivery_note as dn')->whereColumn('dn.picklist_id', 'pl.id')
-                        ->where('dn.status', 1)->whereNull('dn.deleted_at'))
-                    ->groupBy('pl.id', 'pl.invoice_no', 'pl.in_date', 'pl.picking_status', 'pl.user_id', 'o.id', 'o.invoice_no', 'o.customer_id', 'o.user_id', 'o.' . $sched)
-                    ->selectRaw('pl.id pl_id, pl.invoice_no pl_no, pl.in_date pl_date, pl.picking_status, pl.user_id pl_user, o.id so_id, o.invoice_no so_no, o.customer_id,
-                        o.user_id, o.' . $sched . ' sched, COUNT(*) n, COALESCE(SUM(d.quantity),0) q')->get());
-            }
-            $deliver = $deliver->sortByDesc('pl_id')->values();
+            // pick: open orders not on a pick list (as Orders to pick); an order with no lines has nothing to pick
+            $pick = $open(DB::table('goods_out_order as o'))->where('o.convert_to_picklist', 0)
+                ->join('goods_out_order_detail as l', fn ($j) => $j->on('l.goods_out_id', '=', 'o.id')->whereNull('l.deleted_at'))
+                ->groupBy('o.id', 'o.invoice_no', 'o.in_date', 'o.grand_total', 'o.user_id', 'o.customer_id', 'o.' . $sched)
+                ->selectRaw('o.id, o.invoice_no, o.in_date, o.grand_total, o.user_id, o.customer_id, o.' . $sched . ' sched, COUNT(*) n, COALESCE(SUM(l.quantity),0) q')
+                ->orderByDesc('o.id')->get();
+
+            // deliver: live pick lists without a live delivery note, one row per pick list + open order
+            $deliver = $open(DB::table('goods_out_order as o'))
+                ->join('pick_list_detail as d', 'd.so_id', '=', 'o.id')
+                ->join('pick_list as pl', 'pl.id', '=', 'd.goods_out_id')
+                ->whereNull('d.deleted_at')->where('d.status', 1)
+                ->where('pl.store_id', $sid)->whereNull('pl.deleted_at')->where('pl.status', 1)
+                ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('delivery_note as dn')->whereColumn('dn.picklist_id', 'pl.id')
+                    ->where('dn.status', 1)->whereNull('dn.deleted_at'))
+                ->groupBy('pl.id', 'pl.invoice_no', 'pl.in_date', 'pl.picking_status', 'pl.user_id', 'o.id', 'o.invoice_no', 'o.customer_id', 'o.user_id', 'o.' . $sched)
+                ->selectRaw('pl.id pl_id, pl.invoice_no pl_no, pl.in_date pl_date, pl.picking_status, pl.user_id pl_user, o.id so_id, o.invoice_no so_no, o.customer_id,
+                    o.user_id, o.' . $sched . ' sched, COUNT(*) n, COALESCE(SUM(d.quantity),0) q')
+                ->orderByDesc('pl.id')->get();
 
             // delivery notes not invoiced yet (schedule / out / invoice)
             $dnCols = ['dn.id', 'dn.invoice_no as dn_no', 'dn.in_date', 'dn.so_id', 'dn.picklist_id', 'dn.driver_id', 'dn.schedule_date', 'dn.deliverd', 'dn.invoice_id',
@@ -106,7 +101,7 @@ class DeliveriesController extends Controller
             foreach ($pick as $o) {
                 $c = $cust[$o->customer_id] ?? null;
                 $out['pick'][] = ['id' => $o->id, 'so_id' => $o->id, 'so' => $o->invoice_no, 'date' => $d($o->in_date), 'customer' => $c->name ?? '—', 'code' => $c->code ?? null,
-                    'user_id' => (int) $o->user_id, 'user' => $users[$o->user_id] ?? null, 'due' => $d($o->sched), 'lines' => (int) $agg[$o->id]->n, 'qty' => (float) $agg[$o->id]->q,
+                    'user_id' => (int) $o->user_id, 'user' => $users[$o->user_id] ?? null, 'due' => $d($o->sched), 'lines' => (int) $o->n, 'qty' => (float) $o->q,
                     'value' => (float) $o->grand_total];
             }
             foreach ($deliver as $r) {
