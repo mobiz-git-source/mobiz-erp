@@ -19,6 +19,7 @@ class Customer extends Model
 'vat_certificate',
 'security_cheque_form',];
     use HasFactory,SoftDeletes;
+    use \App\Models\Concerns\StoreWiseGeo;   // (2026-12-07) country / province always the company's own
    public static function create_customer($request, $image)
 {
     $data = $request->all();

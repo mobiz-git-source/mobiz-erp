@@ -130,7 +130,7 @@ $master->save();
         $store=Store::where('code',$master->store_code)->first();
         if($store)
         {
-        $province=Province::where('name',$master->EmirateName)->first();
+        $province=Province::where('store_id',$store->id)->where('name',$master->EmirateName)->first();   // (2026-12-07) the company's own emirate
         if($province)
         {
             $province_id=$province->id;
