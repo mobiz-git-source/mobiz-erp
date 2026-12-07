@@ -51,10 +51,11 @@ class StoreController extends Controller
     {
         try {
             
-            $province=Province::get();
+            $province=Province::orderBy('name')->get();
+            $countries=\App\Admin\Models\Country::orderBy('name')->get();   // (2026-12-07) Mobiz's list, country -> its emirates
             $CompanyType=CompanyType::Active()->get();
         $groupCandidates = \App\Admin\Http\Controllers\GroupCompanyController::candidates();   // (2026-11-25)
-        return view('admin::store.create',['company'=>$CompanyType,'code'=>$this->invoice_no(),'province'=>$province,'groupCandidates'=>$groupCandidates]);
+        return view('admin::store.create',['company'=>$CompanyType,'code'=>$this->invoice_no(),'province'=>$province,'countries'=>$countries,'groupCandidates'=>$groupCandidates]);
     } catch (\Exception $e) {
         return $e->getMessage();
       }
@@ -127,7 +128,8 @@ class StoreController extends Controller
     {
 
         try {
-            $province=Province::get();
+            $province=Province::orderBy('name')->get();
+            $countries=\App\Admin\Models\Country::orderBy('name')->get();   // (2026-12-07) Mobiz's list, country -> its emirates
             $CompanyType=CompanyType::Active()->get();
             $groupCandidates = \App\Admin\Http\Controllers\GroupCompanyController::candidates((int) $store->id);   // (2026-11-25)
             $groupMembers = \Illuminate\Support\Facades\Schema::hasTable('company_group_members')
@@ -135,7 +137,7 @@ class StoreController extends Controller
             $memberOf = \Illuminate\Support\Facades\Schema::hasTable('company_group_members')
                 ? DB::table('company_group_members as m')->join('store as s', 's.id', '=', 'm.group_store_id')->where('m.member_store_id', $store->id)->value('s.name') : null;
             return view('admin::store.edit', [
-                'store' => $store,'company'=>$CompanyType,'province'=>$province,
+                'store' => $store,'company'=>$CompanyType,'province'=>$province,'countries'=>$countries,
                 'groupCandidates' => $groupCandidates, 'groupMembers' => $groupMembers, 'memberOf' => $memberOf,
             ]);
         } catch (\Exception $e) {

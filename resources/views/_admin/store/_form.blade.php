@@ -77,11 +77,45 @@
         <div><label class="l req">Fax</label><input type="text" name="fax" value="{{ $v('fax') }}" {{ $new ? 'required' : '' }}></div>
         <div><label class="l">WhatsApp no</label><input type="text" name="whatsapp_number" value="{{ $v('whatsapp_number') }}"></div>
         <div><label class="l">TRN</label><input type="text" name="trn" value="{{ $v('trn') }}"></div>
-        <div><label class="l">Country</label><input type="text" name="country" value="{{ $v('country') }}" placeholder="United Arab Emirates"></div>
+        {{-- (2026-12-07) country and emirate from Mobiz's list (erpadmin > Countries & emirates); the emirate list follows the country --}}
+        @php
+          $countries = $countries ?? collect();
+          $curCo = trim((string) $v('country'));
+          $norm = fn ($x) => mb_strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $x));
+          $curCoRow = $countries->first(fn ($c) => $norm($c->name) === $norm($curCo));
+          $curEm = (string) $v('emirate');
+          $curEmName = ($curEm !== '' && !$province->contains('id', (int) $curEm)) ? \Illuminate\Support\Facades\DB::table('province')->where('id', (int) $curEm)->value('name') : null;
+        @endphp
+        <div><label class="l">Country</label>
+          <select name="country" id="cfCountry">
+            <option value="">—</option>
+            @if($curCo !== '' && !$curCoRow)<option value="{{ $curCo }}" selected>{{ $curCo }} (as saved)</option>@endif
+            @foreach($countries as $co)<option value="{{ $co->name }}" data-id="{{ $co->id }}" @selected($curCoRow && $curCoRow->id === $co->id)>{{ $co->name }}</option>@endforeach
+          </select>
+          @if($countries->isEmpty())<div class="hint">Add countries in <a href="{{ route('admin.country.index') }}">Countries &amp; emirates</a></div>@endif
+        </div>
         <div><label class="l req">Province</label>
-          {{-- (2026-12-07) Mobiz's own emirates (Countries page); a company saved earlier with another list's row keeps it shown --}}
-          @php $curEm = (string) $v('emirate'); $curEmName = ($curEm !== '' && !$province->contains('id', (int) $curEm)) ? \Illuminate\Support\Facades\DB::table('province')->where('id', (int) $curEm)->value('name') : null; @endphp
-          <select name="emirate">@if($curEmName)<option value="{{ $curEm }}" selected>{{ $curEmName }} (old list)</option>@endif @foreach($province as $p)<option value="{{ $p->id }}" @selected($curEm === (string) $p->id)>{{ $p->name }}</option>@endforeach</select></div>
+          <select name="emirate" id="cfEmirate">
+            @if($curEmName)<option value="{{ $curEm }}" data-c="" selected>{{ $curEmName }} (old list)</option>@endif
+            @foreach($province as $p)<option value="{{ $p->id }}" data-c="{{ $p->country_id }}" @selected($curEm === (string) $p->id)>{{ $p->name }}</option>@endforeach
+          </select></div>
+        <script>
+          (function () {
+            var co = document.getElementById('cfCountry'), em = document.getElementById('cfEmirate');
+            if (!co || !em) return;
+            var sync = function () {
+              var cid = (co.options[co.selectedIndex] || {}).dataset ? co.options[co.selectedIndex].dataset.id : '';
+              var firstOk = null;
+              Array.prototype.forEach.call(em.options, function (o) {
+                var ok = !cid || !o.dataset.c || o.dataset.c === cid;
+                o.hidden = !ok; o.disabled = !ok;
+                if (ok && !firstOk) firstOk = o;
+              });
+              if (em.selectedOptions[0] && em.selectedOptions[0].disabled && firstOk) firstOk.selected = true;
+            };
+            co.addEventListener('change', sync); sync();
+          })();
+        </script>
         <div class="w4"><label class="l">Address</label><textarea name="address" rows="3">{{ $v('address') }}</textarea><div class="hint">Printed on invoices and reports, as typed (line breaks kept)</div></div>
       </div>
     </div>
