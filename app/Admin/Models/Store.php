@@ -27,6 +27,9 @@ class Store extends Model
      $data['login_page_logo'] = $loginlogo;
     $data['qr'] = $qr;
      $data['address'] = $request->address;
+    // (2026-12-07) country and emirate (they are not in the validated fields, so they were never saved on create)
+    $data['country'] = $request->country;
+    $data['emirate'] = $request->emirate;
     
     // (2026-11-25) this used to stop here ("return self::create(...)"), so the company's admin login, its document
     // numbers and the next company code were never made and a new company could not log in.
@@ -259,6 +262,7 @@ class Store extends Model
 
       $data['status'] = $request->status;
        $data['emirate'] = $request->emirate;
+       $data['country'] = $request->country;   // (2026-12-07) was never saved (not in the validated fields)
         $data['email'] = $request->email;
       $data['fax'] = $request->fax;
         $data['contact_number'] = $request->contact_number;
