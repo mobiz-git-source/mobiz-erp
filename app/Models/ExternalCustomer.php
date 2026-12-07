@@ -23,7 +23,8 @@ class ExternalCustomer extends Model
              $store=Store::where('code',$master->store_code)->first();
        if($store)
        {
-       $province=Province::where('name',$master->emirates)->first();
+       // (2026-12-07) the company's own emirate (provinces are per company)
+       $province=Province::where('store_id',$store->id)->where('name',$master->emirates)->first();
        if($province)
        {
            $province_id=$province->id;

@@ -11,6 +11,7 @@ class Customer extends Model
     protected $table = 'customers';
     protected $fillable = ['id', 'name','code','address','Building','Flat_no','contact_number','whatsapp_number','email','trn','payment_terms','credit_limit','credit_days','location','route_id','province_id','store_id','status','erp_customer_code','cust_image'];
     use HasFactory,SoftDeletes;
+    use \App\Models\Concerns\StoreWiseGeo;   // (2026-12-07) country / province always the company's own
     public static function create_customer($request,$image)
     {
         $request['cust_image']=$image;

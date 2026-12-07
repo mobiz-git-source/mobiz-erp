@@ -34131,7 +34131,8 @@ public function sales_batchStock(Request $request)
             ->map($normalize)
             ->flip();
 
-        $countryLookup = Country::pluck('id', 'name')
+        // (2026-12-07) the company's own countries (countries are per company)
+        $countryLookup = Country::where('store_id', $storeId)->pluck('id', 'name')
             ->mapWithKeys(fn($id, $name) => [strtolower(trim($name)) => $id]);
 
         $errors      = [];
@@ -98886,7 +98887,7 @@ private function tradeSum_page(Request $request, string $kind)
         'groups' => $kind === 'sales' ? CustomerGroup::Store()->get(['id', 'name']) : collect(),
         // (2026-12-07) routes (By route / Route filter) when the company works with routes
         'routeOn' => $kind === 'sales' && $this->tradeSum_routeOn(),
-        'provinces' => $kind === 'sales' ? DB::table('province')->when(Schema::hasColumn('province', 'store_id'), fn ($q) => $q->where(fn ($w) => $w->where('store_id', $sid)->orWhereNull('store_id')->orWhere('store_id', 0)))
+        'provinces' => $kind === 'sales' ? DB::table('province')->where('store_id', $sid)
             ->when(Schema::hasColumn('province', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))->orderBy('name')->get(['id', 'name']) : collect(),
         'routes' => $kind === 'sales' && $this->tradeSum_routeOn()
             ? DB::table('routes')->where('store_id', $sid)->when(Schema::hasColumn('routes', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))->orderBy('name')->get(['id', 'code', 'name'])
@@ -160755,7 +160756,7 @@ private function trademark_validate(Request $request): array
         'mark_type'         => 'nullable|in:' . implode(',', Trademark::MARK_TYPES),
         'applicant_name'    => 'nullable|string|max:255',
         'class_id'          => ['required', \Illuminate\Validation\Rule::exists('class_masters', 'id')->where('store_id', Auth::user()->store_id)],
-        'country_id'        => 'required|exists:country,id',
+        'country_id'        => ['required', \Illuminate\Validation\Rule::exists('country', 'id')->where('store_id', Auth::user()->store_id)],   // (2026-12-07) own countries
         'status'            => 'required|in:' . implode(',', Trademark::getStatuses()),
         'application_no'    => 'nullable|required_if:status,' . implode(',', $filed) . '|string|max:100',
         'application_date'  => 'nullable|required_if:status,' . implode(',', $filed) . '|date',

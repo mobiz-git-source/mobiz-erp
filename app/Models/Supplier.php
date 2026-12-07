@@ -12,6 +12,7 @@ class Supplier extends Model
     protected $table = 'suppliers';
     
     use HasFactory, SoftDeletes;
+    use \App\Models\Concerns\StoreWiseGeo;   // (2026-12-07) country / province always the company's own
 
     protected $fillable = [
         'id', 

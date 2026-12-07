@@ -41,7 +41,7 @@ class QuotationBuilderController extends Controller
             ])->all(),
         ])->values();
         $countries = Country::where('store_id', $sid)->orderBy('name')->get(['id', 'name']);
-        if (!$countries->count()) $countries = Country::orderBy('name')->get(['id', 'name']);
+        // (2026-12-07) countries are per company: no fallback to other companies' lists
         $classes = ClassMaster::where('store_id', $sid)->get(['id', 'name', 'description'])
             ->sortBy(fn ($c) => JobSetupController::classNo($c->name) ? sprintf('%05d', JobSetupController::classNo($c->name)) : 'z' . $c->name)->values();
         $currencies = Currancy::Store()->whereNull('deleted_at')->orderByDesc('is_default')->get(['id', 'code', 'is_default', 'no_of_decimals']);
