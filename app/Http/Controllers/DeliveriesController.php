@@ -67,19 +67,25 @@ class DeliveriesController extends Controller
             }
             $pick = $pick->filter(fn ($o) => isset($agg[$o->id]))->values();   // an order with no lines has nothing to pick
 
-            // deliver: live pick lists without a live delivery note, one row per pick list + order
-            $plIds = DB::table('pick_list')->where('store_id', $sid)->whereNull('deleted_at')->where('status', 1)
-                ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('delivery_note as dn')->whereColumn('dn.picklist_id', 'pick_list.id')
-                    ->where('dn.status', 1)->whereNull('dn.deleted_at'))->pluck('id')->all();
+            // deliver: live pick lists without a live delivery note, one row per pick list + order.
+            // (2026-12-07) reached from the OPEN orders (index pick_list_detail.so_id): it started from every live pick
+            // list of the company without a delivery note - years of old ones whose orders are closed - and took
+            // 1-5 s (up to 9.7 s) on every board refresh.
+            $openSo = DB::table('goods_out_order')->where('store_id', $sid)->whereNull('deleted_at')
+                ->where('status', '!=', 0)->where('close_status', 0)->pluck('id')->all();
             $deliver = collect();
-            foreach (array_chunk($plIds, 2000) as $ch) {
+            foreach (array_chunk($openSo, 1000) as $ch) {
                 $deliver = $deliver->concat(DB::table('pick_list_detail as d')->join('pick_list as pl', 'pl.id', '=', 'd.goods_out_id')
                     ->join('goods_out_order as o', 'o.id', '=', 'd.so_id')
-                    ->whereIn('d.goods_out_id', $ch)->whereNull('d.deleted_at')->where('d.status', 1)->where('o.status', '!=', 0)->where('o.close_status', 0)
+                    ->whereIn('d.so_id', $ch)->whereNull('d.deleted_at')->where('d.status', 1)
+                    ->where('pl.store_id', $sid)->whereNull('pl.deleted_at')->where('pl.status', 1)
+                    ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('delivery_note as dn')->whereColumn('dn.picklist_id', 'pl.id')
+                        ->where('dn.status', 1)->whereNull('dn.deleted_at'))
                     ->groupBy('pl.id', 'pl.invoice_no', 'pl.in_date', 'pl.picking_status', 'pl.user_id', 'o.id', 'o.invoice_no', 'o.customer_id', 'o.user_id', 'o.' . $sched)
                     ->selectRaw('pl.id pl_id, pl.invoice_no pl_no, pl.in_date pl_date, pl.picking_status, pl.user_id pl_user, o.id so_id, o.invoice_no so_no, o.customer_id,
                         o.user_id, o.' . $sched . ' sched, COUNT(*) n, COALESCE(SUM(d.quantity),0) q')->get());
             }
+            $deliver = $deliver->sortByDesc('pl_id')->values();
 
             // delivery notes not invoiced yet (schedule / out / invoice)
             $dnCols = ['dn.id', 'dn.invoice_no as dn_no', 'dn.in_date', 'dn.so_id', 'dn.picklist_id', 'dn.driver_id', 'dn.schedule_date', 'dn.deliverd', 'dn.invoice_id',
