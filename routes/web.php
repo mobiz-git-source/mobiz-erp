@@ -1740,6 +1740,9 @@ Route::get('payroll-increment/{id}/edit', [MobizErpController::class, 'payroll_i
 Route::post('payroll-increment/{id}/update', [MobizErpController::class, 'payroll_incrementUpdate'])->name('payroll.increment.update');
 
 Route::get('/payroll.increment.approve/{id}', [MobizErpController::class, 'payroll_storeApprove'])->name('payroll.increment.approve');
+// (2026-12-07) undo an approval (back to Draft, salary restored) / cancel a Draft
+Route::post('/payroll-increment/{id}/undo-approval', [MobizErpController::class, 'payroll_incrementUndoApproval'])->name('payroll.increment.undo');
+Route::post('/payroll-increment/{id}/cancel', [MobizErpController::class, 'payroll_incrementCancel'])->name('payroll.increment.cancel');
 
 
 Route::get('payroll-leave-annual-approve-{id}', [MobizErpController::class, 'payroll_showAnnualLeaveApproval'])->name('payroll.leave.annual.approve.view');

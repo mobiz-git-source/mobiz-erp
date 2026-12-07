@@ -362,6 +362,7 @@ Keywords: payroll, salary, wps, payslip, run payroll, salary calculation, leave,
 2. Each month: [Create Payroll Calculation](/payroll-calculation-create), check it in [Payroll calculation](/payroll-calculation-index), confirm it and export the WPS file.
 3. Leaving staff: [Final settlement](/final-settlement-create). Loans to employees: [New loan](/loan-create).
 4. Cancel an approved leave (e.g. unpaid leave to be taken as annual leave instead): [Leave applications](/payroll-leave/application), status Approved, **Cancel leave**, give the reason. Only while no payroll covering its dates has been calculated; its dates are then free for a new application. Annual leave goes through its own settlement.
+5. Increment approved with a wrong effective date or amount: open it in [Increments](/payroll-increment-index), **View**, **Undo approval**. The salary goes back to what it was, its arrears are removed and it becomes a Draft: **Edit** the date or amounts and **Approve** again (arrears for months already paid are worked out again), or **Cancel increment**. Not possible once a payroll has been calculated with the new salary (delete that calculation first if it is not confirmed).
 
 ## Fixed assets and depreciation
 Keywords: asset, fixed asset, depreciation, dispose asset, sell asset

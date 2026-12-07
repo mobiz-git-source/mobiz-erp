@@ -61515,6 +61515,117 @@ private function payroll_processLoanDeductionsForPayroll($calculation, $settleme
         }
     }
 
+    /**
+     * (2026-12-07) Undo an approved increment: the salary goes back to what it was before the approval, the arrears
+     * one-time allowance it added is removed, and the increment is a Draft again, so its date or amounts can be
+     * corrected and it can be approved again (IN0187 was approved with 26-11 instead of 26-10). Exact because the
+     * approval soft-deleted the old salary and allowance rows: they are restored as they were.
+     * Refused when anything has used the new salary since: a later approved increment, a payroll calculation
+     * (draft or confirmed) with this employee made after the approval, or a salary changed by hand since.
+     */
+    public function payroll_incrementUndoApproval(Request $request, $id)
+    {
+        DB::beginTransaction();
+        try {
+            $increment = Increment::with('details')->Store()->lockForUpdate()->findOrFail($id);
+            if ($increment->status !== 'Approved') {
+                throw new \Exception('Only an approved increment can be undone.');
+            }
+            if (!$this->payroll_incrementDatedColumnsReady() || (int) $increment->arrears_processed !== 1 || !$increment->approved_at) {
+                throw new \Exception('This increment was approved before effective dates were tracked, so it cannot be undone safely. Please contact Mobiz support.');
+            }
+            $payrollId = $increment->payroll_id;
+            $approvedAt = Carbon::parse($increment->approved_at);
+
+            $laterInc = Increment::Store()->where('payroll_id', $payrollId)->where('status', 'Approved')
+                ->where('id', '!=', $increment->id)->where('approved_at', '>', $increment->approved_at)->first();
+            if ($laterInc) {
+                throw new \Exception("Increment {$laterInc->invoice_no} was approved after this one. Undo that one first.");
+            }
+
+            $runs = PayrollCalculation::Store()->where('type', 'Employee')->whereIn('status', [1, 2])->whereNull('deleted_at')
+                ->where('created_at', '>=', $approvedAt->toDateTimeString())
+                ->whereIn('id', function ($q) use ($payrollId) {
+                    $q->select('payroll_calculation_id')->from('payroll_calc_details')->where('employee_id', $payrollId);
+                })->get(['invoice_no', 'month', 'year', 'status']);
+            if ($runs->isNotEmpty()) {
+                throw new \Exception('Payroll ' . $runs->map(fn ($r) => "{$r->invoice_no} ({$r->month} {$r->year}" . ((int) $r->status === 2 ? ', confirmed' : ', not confirmed') . ')')->implode(', ')
+                    . ' was calculated with the new salary. Delete it first (a confirmed payroll cannot be undone here).');
+            }
+
+            $basicDetail = $increment->details->firstWhere('type', 'Basic');
+            $current = PayrollSalary::where('payroll_id', $payrollId)->first();
+            if (!$basicDetail || !$current || abs((float) $current->basic_amount - (float) $basicDetail->new_amount) > 0.0005) {
+                throw new \Exception('The salary has been changed since this increment was approved, so it cannot be undone automatically.');
+            }
+
+            // the rows the approval replaced: soft-deleted within a minute of it
+            $from = $approvedAt->copy()->subMinutes(2)->toDateTimeString();
+            $to = $approvedAt->copy()->addMinutes(2)->toDateTimeString();
+            $oldSalary = PayrollSalary::onlyTrashed()->where('payroll_id', $payrollId)
+                ->whereBetween('deleted_at', [$from, $to])->orderByDesc('deleted_at')->first();
+            if (!$oldSalary || abs((float) $oldSalary->basic_amount - (float) $basicDetail->old_amount) > 0.0005) {
+                throw new \Exception('The salary before this increment could not be found, so it cannot be undone automatically. Please contact Mobiz support.');
+            }
+            $oldAllowances = PayrollAllowance::onlyTrashed()->where('payroll_id', $payrollId)->whereBetween('deleted_at', [$from, $to])->get();
+
+            // arrears one-time allowance: must not be in any payroll yet (the check above covers runs made since)
+            if ($increment->arrears_row_id) {
+                $arrearsRow = PayrollOneTimeAllowance::find($increment->arrears_row_id);
+                if ($arrearsRow) {
+                    $usedIn = PayrollCalcDetail::where('source_type', 'one_time_allowance')->where('source_id', $arrearsRow->id)
+                        ->whereIn('payroll_calculation_id', function ($q) { $q->select('id')->from('payroll_calculations')->whereNull('deleted_at'); })
+                        ->exists();
+                    if ($usedIn) {
+                        throw new \Exception('Its arrears have already been included in a payroll, so it cannot be undone.');
+                    }
+                    $arrearsRow->delete();
+                }
+            }
+
+            $storeId = Auth::user()->store_id;
+            $userId = Auth::id();
+            // keep a trace of the amounts being taken back
+            PayrollHistory::create(['payroll_id' => $payrollId, 'type' => 'Basic', 'component_id' => $current->basic_component_id,
+                'amount' => $current->basic_amount, 'store_id' => $storeId, 'user_id' => $userId]);
+            foreach (PayrollAllowance::where('payroll_id', $payrollId)->get() as $al) {
+                PayrollHistory::create(['payroll_id' => $payrollId, 'type' => 'Allowance', 'component_id' => $al->allowance_id,
+                    'amount' => $al->amount, 'store_id' => $storeId, 'user_id' => $userId]);
+                $al->delete();
+            }
+            $current->delete();
+            $oldSalary->restore();
+            foreach ($oldAllowances as $al) $al->restore();
+
+            $increment->status = 'Draft';
+            $increment->arrears_processed = 0;
+            $increment->approved_at = null;
+            $increment->arrears_amount = 0;
+            $increment->arrears_note = null;
+            $increment->arrears_row_id = null;
+            $increment->save();
+
+            DB::commit();
+            return redirect()->route('payroll.increment.view', $increment->id)
+                ->with('success', "Approval of {$increment->invoice_no} undone: the salary is back to what it was and the increment is a Draft again. Correct it (Edit) and approve it again.");
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    /** (2026-12-07) Cancel a Draft increment (never approved, or approval undone): it stays listed as Cancelled. */
+    public function payroll_incrementCancel(Request $request, $id)
+    {
+        $increment = Increment::Store()->findOrFail($id);
+        if ($increment->status !== 'Draft') {
+            return redirect()->back()->with('error', 'Only a Draft increment can be cancelled. For an approved one, undo the approval first.');
+        }
+        $increment->status = 'Cancelled';
+        $increment->save();
+        return redirect()->route('increment.index')->with('success', "Increment {$increment->invoice_no} cancelled.");
+    }
+
     public function payroll_incrementEdit($id)
     {
         $increment = Increment::with(['details.allowance', 'payroll'])->Store()->findOrFail($id);

@@ -17,10 +17,21 @@
                     <p><strong>Total Increment Amount:</strong> {{ number_format($increment->total, $currencyDecimals) }}</p>
 
                   
+                    <p><strong>Status:</strong> {{ $increment->status }}{{ $increment->status === 'Approved' && $increment->approved_at ? ' on ' . sys_date($increment->approved_at) : '' }}</p>
+ @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+ @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
  @if( $increment->status =='Draft')
  <a href="{{ route('payroll.increment.approve', $increment->id) }}" class="btn btn-info btn-sm">
         Approve
  </a>
+ <a href="{{ route('payroll.increment.edit', $increment->id) }}" class="btn btn-warning btn-sm">Edit</a>
+ {{-- (2026-12-07) cancel a draft --}}
+ <form method="post" action="{{ route('payroll.increment.cancel', $increment->id) }}" style="display:inline" onsubmit="return confirm('Cancel increment {{ $increment->invoice_no }}? It stays in the list as Cancelled.')">@csrf
+   <button type="submit" class="btn btn-outline-danger btn-sm">Cancel increment</button></form>
+ @elseif($increment->status === 'Approved')
+ {{-- (2026-12-07) wrong date or amount after approval: undo it (salary restored, back to Draft), correct, approve again --}}
+ <form method="post" action="{{ route('payroll.increment.undo', $increment->id) }}" style="display:inline" onsubmit="return confirm('Undo the approval of {{ $increment->invoice_no }}?\n\nThe salary goes back to what it was before, its arrears (if any) are removed, and the increment becomes a Draft you can edit (date, amounts) and approve again, or cancel.\n\nNot possible once a payroll has been calculated with the new salary.')">@csrf
+   <button type="submit" class="btn btn-outline-warning btn-sm"><i class="mdi mdi-undo"></i> Undo approval (to correct the date or amounts)</button></form>
  @endif
    <hr>
                     <h5>Component Breakdown</h5>
