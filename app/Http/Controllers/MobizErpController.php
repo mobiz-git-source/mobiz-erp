@@ -98745,6 +98745,13 @@ private function tradeSum_cfg(string $kind): array
            'status' => ['=', 2], 'title' => 'Sales summary', 'partyLabel' => 'Customer', 'partyPlural' => 'customers', 'doc' => 'Invoice', 'url' => 'sales-summary'];
 }
 
+/** (2026-12-07) confirmed sales returns (so_return, as the van sale report), same shape as the sales config */
+private function tradeSum_returnCfg(): array
+{
+    return ['kind' => 'sales_return', 'head' => 'so_return', 'line' => 'so_return_detail', 'fk' => 'goods_out_id', 'party' => 'customers', 'partyCol' => 'customer_id',
+        'status' => ['=', 2], 'title' => 'Sales returns', 'partyLabel' => 'Customer', 'partyPlural' => 'customers', 'doc' => 'Return', 'url' => 'sales-summary'];
+}
+
 /** Filters from the request (the old sales-summary links still work: filter_type, split_type, customer_id). */
 private function tradeSum_filters(Request $r, string $kind): array
 {
@@ -98772,6 +98779,8 @@ private function tradeSum_filters(Request $r, string $kind): array
         'no_route_id' => $kind === 'sales' && $this->tradeSum_routeOn() && (string) $r->input('route_id') === 'none',
         // (2026-12-07) one emirate / province (customers.province_id; 'none' = customers without one)
         'province_id' => $kind === 'sales' ? $int('province_id') : null,
+        // (2026-12-07) sales: confirmed sales returns are deducted (net sales), as in the van sale report; returns=0: invoices only
+        'returns' => $kind === 'sales' && (string) $r->input('returns', '1') !== '0',
         'no_province' => $kind === 'sales' && (string) $r->input('province_id') === 'none',
         // (2026-12-04) sales only: customers with no salesman on the sale date (the "No sales executive" row)
         'no_route' => $kind === 'sales' && (string) $r->input('user_id') === 'none',
@@ -98809,7 +98818,14 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
         $q->whereIn("$h.customer_id", DB::table('customer_group_customer')->where('customer_group_id', $f['group_id'])->select('customer_id'));
     }
     if ($needParty) $q->leftJoin($c['party'], $c['party'] . '.id', '=', "$h." . $c['partyCol']);
-    if ($f['user_id']) $this->vanSaleReport_whereSalesmanHeldRoute($q, $f['user_id']);
+    if ($f['user_id']) {
+        // (2026-12-07) inline (the shared helper is fixed to goods_out.in_date): also used for sales returns
+        $uidF = (int) $f['user_id'];
+        $q->whereExists(function ($sub) use ($uidF, $h) {
+            $sub->select(DB::raw(1))->from('route_assign')->whereColumn('route_assign.route_id', 'customers.route_id')
+                ->where('route_assign.user_id', $uidF)->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('route_assign', "$h.in_date"));
+        });
+    }
     if (!empty($f['route_id'])) $q->where('customers.route_id', $f['route_id']);
     if (!empty($f['province_id'])) $q->where('customers.province_id', $f['province_id']);
     if (!empty($f['no_province'])) $q->whereNotNull("$h.customer_id")->where(fn ($w) => $w->whereNull('customers.province_id')->orWhere('customers.province_id', 0));
@@ -98824,7 +98840,15 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
         $q->join($c['line'] . ' as d', 'd.' . $c['fk'], '=', "$h.id")->whereNull('d.deleted_at');
         if ($needProduct) $q->leftJoin('products as p', 'p.id', '=', 'd.item_id');
         if ($f['product_id']) $q->where('d.item_id', $f['product_id']);
-        if ($f['product_type']) $q->where('d.product_type', $f['product_type']);
+        if ($f['product_type']) {
+            if (Schema::hasColumn($c['line'], 'product_type')) {
+                $q->where('d.product_type', $f['product_type']);
+            } else {
+                // (2026-12-07) return lines carry no product type: the product's own (products.product_type holds the name)
+                $typeName = ProductType::where('id', $f['product_type'])->value('name');
+                $q->whereIn('d.item_id', DB::table('products')->where('store_id', $sid)->where('product_type', (string) $typeName)->select('id'));
+            }
+        }
         if ($f['category_id']) $q->where('p.category_id', $f['category_id']);
         if ($f['subcategory_id']) $q->where('p.sub_category_id', $f['subcategory_id']);
     }
@@ -98915,6 +98939,14 @@ private function tradeSum_data(Request $request, string $kind)
 
         // (2026-11-25) ONE pass over the lines: a cell per row x period. The period totals are the sums of the cells;
         // names are looked up afterwards by id (no product / customer joins on every line).
+        // (2026-12-07) the same for confirmed sales returns ($cc = return config), deducted below
+        $cellsOf = function (array $cc) use ($f, $kind, $buckets) {
+            $h = $cc['head'];
+            $pc = "$h." . $cc['partyCol'];
+            $case = $this->periodSplit_caseSql($buckets, "DATE($h.in_date)");
+            $measures = "{$this->vanSaleReport_discountedSumExpr('amount', 'd')} AS amount, {$this->vanSaleReport_discountedSumExpr('taxable', 'd')} AS taxable, "
+                . "{$this->vanSaleReport_discountedSumExpr('tax_amt', 'd')} AS vat, COALESCE(SUM(d.quantity),0) AS qty";
+            $c = $cc;
         if ($f['view'] === 'detail') {
             $cells = $this->tradeSum_base($c, $f)->groupByRaw($case)->selectRaw("$case AS b, '' AS k, $measures")->get();
         } else {
@@ -98923,7 +98955,7 @@ private function tradeSum_data(Request $request, string $kind)
                 $q->groupBy('d.item_id', 'd.unit')->selectRaw('d.item_id AS k1, d.unit AS k2');
             } elseif ($f['view'] === 'party') {
                 // (2026-12-04) sales to staff have no customer, only employee_id: one row per employee (negative key)
-                $pk = $kind === 'sales' ? "COALESCE($pc, -COALESCE($h.employee_id, 0))" : $pc;
+                $pk = $cc['kind'] === 'sales' ? "COALESCE($pc, -COALESCE($h.employee_id, 0))" : $pc;
                 $q->groupByRaw($pk)->selectRaw("$pk AS k1, NULL AS k2");
             } elseif ($f['view'] === 'salesman') {
                 // (2026-12-04) each sale goes to whoever held the customer's route on the sale date (as the salesman
@@ -98948,6 +98980,11 @@ private function tradeSum_data(Request $request, string $kind)
             }
             $cells = $q->groupByRaw($case)->selectRaw("$case AS b, $measures")->get();
         }
+            return $cells;
+        };
+        $cells = $cellsOf($c);
+        $retCells = $f['returns'] ? $cellsOf($this->tradeSum_returnCfg()) : collect();
+
         $byKey = [];
         foreach ($cells as $x) {
             $vals = [$r($x->amount), $r($x->taxable), $r($x->vat), (float) $x->qty];
@@ -98962,6 +98999,20 @@ private function tradeSum_data(Request $request, string $kind)
             $byKey[$k]['c'][$bi] = $vals;
             foreach ($vals as $vi => $v) $byKey[$k]['t'][$vi] += $v;
         }
+        // (2026-12-07) returns: deducted from the same row and period (a row with only returns shows negative)
+        $rm = array_fill(0, $nb, [0, 0, 0, 0]);   // returns per period
+        foreach ($retCells as $x) {
+            $vals = [$r($x->amount), $r($x->taxable), $r($x->vat), (float) $x->qty];
+            $bi = (int) $x->b;
+            foreach ($vals as $vi => $v) { $bm[$bi][$vi] -= $v; $rm[$bi][$vi] += $v; }
+            if ($f['view'] === 'detail') continue;
+            $k = $x->k1 . '_' . ($x->k2 ?? 0);
+            if (!isset($byKey[$k])) {
+                $byKey[$k] = ['k' => $k, 'id' => (int) $x->k1, 'unit_id' => (int) ($x->k2 ?? 0), 'label' => '', 'sub' => '', 'unit' => '',
+                    'c' => array_fill(0, $nb, [0, 0, 0, 0]), 't' => [0, 0, 0, 0]];
+            }
+            foreach ($vals as $vi => $v) { $byKey[$k]['c'][$bi][$vi] = $r($byKey[$k]['c'][$bi][$vi] - $v); $byKey[$k]['t'][$vi] -= $v; }
+        }
         if ($f['view'] === 'salesman') {
             // (2026-12-04) the period totals from the lines themselves: a route shared by two salesmen on the same day
             // gives its sales to both rows, but must not count twice in the totals and the graph
@@ -98969,6 +99020,7 @@ private function tradeSum_data(Request $request, string $kind)
             foreach ($this->tradeSum_base($c, $f)->groupByRaw($case)->selectRaw("$case AS b, $measures")->get() as $x) {
                 $bm[(int) $x->b] = [$r($x->amount), $r($x->taxable), $r($x->vat), (float) $x->qty];
             }
+            foreach ($rm as $bi => $vals) foreach ($vals as $vi => $v) $bm[$bi][$vi] -= $v;   // (2026-12-07) net of returns
         }
 
         // documents and customers / suppliers per period (+ the whole period: ROLLUP). Without a line filter from the
@@ -98980,10 +99032,23 @@ private function tradeSum_data(Request $request, string $kind)
         foreach ($cnt as $x) {
             if ($x->b === null) $cntAll = $x; else $cntB[(int) $x->b] = $x;
         }
+        // (2026-12-07) returns: number per period (+ ROLLUP), for the tile and the period table
+        $retB = [];
+        $retAll = 0;
+        if ($f['returns']) {
+            $rc = $this->tradeSum_returnCfg();
+            $rh = $rc['head'];
+            $rcase = $this->periodSplit_caseSql($buckets, "DATE($rh.in_date)");
+            foreach ($this->tradeSum_base($rc, $f, false, false, $this->tradeSum_lineFiltered($f))
+                ->groupByRaw("$rcase WITH ROLLUP")->selectRaw("$rcase AS b, COUNT(DISTINCT $rh.id) AS docs")->get() as $x) {
+                if ($x->b === null) $retAll = (int) $x->docs; else $retB[(int) $x->b] = (int) $x->docs;
+            }
+        }
         foreach ($buckets as $i => &$b) {
             $x = $cntB[$i] ?? null;
-            $b['v'] = ['amount' => $r($bm[$i][0]), 'taxable' => $r($bm[$i][1]), 'vat' => $r($bm[$i][2]), 'qty' => (float) $bm[$i][3], 'docs' => (int) ($x->docs ?? 0), 'parties' => (int) ($x->parties ?? 0)];
-            $b['v']['avg'] = $b['v']['docs'] ? $r($b['v']['amount'] / $b['v']['docs']) : 0;
+            $b['v'] = ['amount' => $r($bm[$i][0]), 'taxable' => $r($bm[$i][1]), 'vat' => $r($bm[$i][2]), 'qty' => (float) $bm[$i][3], 'docs' => (int) ($x->docs ?? 0), 'parties' => (int) ($x->parties ?? 0),
+                'returns' => $r($rm[$i][0]), 'return_docs' => (int) ($retB[$i] ?? 0)];
+            $b['v']['avg'] = $b['v']['docs'] ? $r(($b['v']['amount'] + $b['v']['returns']) / $b['v']['docs']) : 0;
         }
         unset($b);
         $sum = fn ($vi) => array_sum(array_map(fn ($x) => $x[$vi], $bm));
@@ -98992,8 +99057,11 @@ private function tradeSum_data(Request $request, string $kind)
         } else {
             $products = (int) $this->tradeSum_base($c, $f)->selectRaw('COUNT(DISTINCT d.item_id) AS n')->value('n');
         }
+        $rsum = fn ($vi) => array_sum(array_map(fn ($x) => $x[$vi], $rm));
         $totals = ['amount' => $r($sum(0)), 'taxable' => $r($sum(1)), 'vat' => $r($sum(2)), 'qty' => (float) $sum(3),
-            'docs' => (int) ($cntAll->docs ?? 0), 'parties' => (int) ($cntAll->parties ?? 0), 'products' => $products];
+            'docs' => (int) ($cntAll->docs ?? 0), 'parties' => (int) ($cntAll->parties ?? 0), 'products' => $products,
+            // (2026-12-07) returns deducted (amount incl. VAT, and their number); gross = invoices before returns
+            'returns_on' => (bool) $f['returns'], 'returns' => $r($rsum(0)), 'return_docs' => $retAll, 'gross' => $r($sum(0) + $rsum(0))];
 
         if ($f['view'] === 'detail') {
             $list = $this->tradeSum_base($c, $f, true, true)->leftJoin('units as un', 'un.id', '=', 'd.unit')
@@ -99006,6 +99074,23 @@ private function tradeSum_data(Request $request, string $kind)
                     't' => [$r($x->amount), $r($x->taxable), $r($x->vat), (float) $x->qty]];
             }
             $truncated = $list->count() > $limit;
+            // (2026-12-07) return lines, negative, among the invoice lines by date
+            if ($f['returns'] && !$truncated) {
+                $rc = $this->tradeSum_returnCfg();
+                $rh = $rc['head'];
+                $room = $limit - count($rows);
+                $rl = $this->tradeSum_base($rc, $f, true, true)->leftJoin('units as un', 'un.id', '=', 'd.unit')
+                    ->groupBy("$rh.id", "$rh.invoice_no", "$rh.in_date", 'customers.name', 'd.item_id', 'p.code', 'p.name', 'd.unit', 'un.name')
+                    ->orderBy("$rh.in_date")->orderBy("$rh.id")->limit($room + 1)
+                    ->selectRaw("$rh.id AS doc_id, $rh.invoice_no AS doc_no, $rh.in_date AS doc_date, customers.name AS party, p.code, p.name AS product, un.name AS unit, $measures")->get();
+                foreach ($rl->take($room) as $x) {
+                    $rows[] = ['date' => sys_date(substr((string) $x->doc_date, 0, 10)), 'iso' => substr((string) $x->doc_date, 0, 10), 'doc' => (string) $x->doc_no, 'doc_id' => (int) $x->doc_id,
+                        'ret' => 1, 'party' => html_entity_decode((string) $x->party, ENT_QUOTES), 'code' => (string) $x->code, 'label' => html_entity_decode((string) $x->product, ENT_QUOTES), 'unit' => (string) $x->unit,
+                        't' => [-$r($x->amount), -$r($x->taxable), -$r($x->vat), -(float) $x->qty]];
+                }
+                $truncated = $rl->count() > $room;
+                usort($rows, fn ($a, $b) => strcmp($a['iso'], $b['iso']));
+            }
         } else {
             uasort($byKey, fn ($a, $b) => $b['t'][0] <=> $a['t'][0]);
             $truncated = count($byKey) > $limit;
