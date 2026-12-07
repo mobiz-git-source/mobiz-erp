@@ -38,7 +38,8 @@ trait StoreWiseGeo
         if (!$hasStore[$table]) return $id;
         $row = DB::table($table)->where('id', $id)->first(['id', 'name', 'store_id']);
         if (!$row || (int) $row->store_id === $storeId) return $id;
-        $norm = fn ($n) => mb_strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $n));
+        // spaces / case ignored; "Ras Al Khaima" = "Ras Al Khaimah" (both spellings are in use)
+        $norm = fn ($n) => str_replace('khaimah', 'khaima', mb_strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $n)));
         $own = DB::table($table)->where('store_id', $storeId)
             ->when(Schema::hasColumn($table, 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
             ->orderBy('id')->get(['id', 'name'])
