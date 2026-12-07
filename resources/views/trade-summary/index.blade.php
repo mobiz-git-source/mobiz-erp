@@ -13,6 +13,7 @@
       'route_id' => $f['route_id'] ?? null, 'province_id' => $f['province_id'] ?? null,
   ], fn ($v) => $v !== null && $v !== '');
   if ($isSales && empty($f['returns'])) $base['returns'] = '0';
+  if (($f['cols'] ?? 'period') === 'route') $base['cols'] = 'route';
   if (!empty($f['no_province'])) $base['province_id'] = 'none';
   if (!empty($f['no_route'])) $base['user_id'] = 'none';
   if (!empty($f['no_route_id'])) $base['route_id'] = 'none';
@@ -101,6 +102,11 @@
             <select name="category_id" id="category_id" class="fc"><option value="">All</option>@foreach($categories as $x)<option value="{{ $x->id }}" @selected($f['category_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
           <div class="w2 ts-x {{ $more ? 'on' : '' }}"><label for="subcategory_id">Sub-category</label>
             <select name="subcategory_id" id="subcategory_id" class="fc"><option value="">All</option>@foreach($subCategories as $x)<option value="{{ $x->id }}" @selected($f['subcategory_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
+          @if(!empty($routeOn))
+            {{-- (2026-12-07) columns: periods, or routes (each product / customer ... per route) --}}
+            <div class="w2"><label for="cols">Columns</label>
+              <select name="cols" id="cols" class="fc"><option value="period" @selected(($f['cols'] ?? 'period') === 'period')>Periods</option><option value="route" @selected(($f['cols'] ?? '') === 'route')>Routes</option></select></div>
+          @endif
           @if($isSales)
             {{-- (2026-12-07) sales returns deducted by default (net sales, as the van sale report) --}}
             <div class="w2"><label for="returns">Sales returns</label>
@@ -171,7 +177,9 @@
   const split = MzSplit.create({
     el: $('#tsSplit'), key: 'trade_' + KIND, file: TITLE.replace(/ /g, '_'), dec: DEC,
     title: 'Period comparison',
-    sub: (KIND === 'sales' ? 'Sales' : 'Purchases') + ' per period with the change from the previous one. The split also sets the period columns of the table below. Click a period to open it.',
+    sub: @json(($f['cols'] ?? 'period') === 'route')
+      ? 'Sales per route (the customer\'s route) for the whole period; the table below has a column per route. Click a route to open it.'
+      : (KIND === 'sales' ? 'Sales' : 'Purchases') + ' per period with the change from the previous one. The split also sets the period columns of the table below. Click a period to open it.',
     url: (s) => DATA_URL + '?' + new URLSearchParams(Object.assign({}, BASE, { split: s })),
     cols: [
       { k: 'amount', label: KIND === 'sales' ? (RET ? 'Net sales' : 'Sales') : 'Purchases', chart: 'bar', color: KIND === 'sales' ? '#8fb3e3' : '#c4b5fd', total: 'sum' },
@@ -183,7 +191,9 @@
       { k: 'avg', label: 'Average document' },
     ],
     change: 'amount',
-    onPick: (b) => { location.href = location.pathname + '?' + new URLSearchParams(Object.assign({}, BASE, { from_date: b.start, to_date: b.end })); },
+    // (2026-12-07) a route column opens that route (periods as columns)
+    onPick: (b) => { location.href = location.pathname + '?' + new URLSearchParams(Object.assign({}, BASE, b.route_id !== undefined
+      ? (b.route_id === null ? {} : { route_id: b.route_id, cols: 'period' }) : { from_date: b.start, to_date: b.end })); },
     onStart: () => { $('#tsTable').innerHTML = '<tbody><tr><td class="ts-msg">Loading…</td></tr></tbody>'; },
     onLoad: (j) => { data = j; kpis(); table(); },
     onError: (e) => { data = null; $('#tsTable').innerHTML = '<tbody><tr><td class="ts-msg" style="color:#b91c1c">' + esc(e.message) + '</td></tr></tbody>'; },
@@ -247,7 +257,7 @@
       const tot = [0, 0, 0, 0];
       rows.forEach((r) => {
         r.t.forEach((v, i) => tot[i] += v);
-        const du = r.ret ? RET_URL : DOC_URL;
+        const du = r.ret ? (r.ret_url || RET_URL) : DOC_URL;
         h += '<tr' + (r.ret ? ' style="color:#b91c1c"' : '') + '><td class="l">' + esc(r.date) + '</td><td class="l">' + (du && r.doc_id ? '<a href="' + du.replace('__ID__', r.doc_id) + '" target="_blank">' + esc(r.doc) + '</a>' : esc(r.doc)) + (r.ret ? ' <small>return</small>' : '') + '</td><td class="l">' + esc(r.party) + '</td><td class="l nm">' + esc(r.label) + (r.code ? '<small>' + esc(r.code) + '</small>' : '') + '</td><td class="l">' + esc(r.unit) + '</td>'
           + r.t.map((v, i) => '<td' + (i === 0 ? ' class="tt"' : '') + '>' + fm(v, i) + '</td>').join('') + '</tr>';
       });
@@ -258,7 +268,7 @@
       const grand = rows.reduce((s, r) => s + r.t[measure], 0);
       const max = rows.reduce((m, r) => Math.max(m, Math.abs(r.t[measure])), 0) || 1;
       h = '<thead><tr><th class="l st" data-s="label">' + name + arrow('label') + '</th>' + (data.view === 'product' ? '<th class="l">Unit</th>' : '')
-        + (cols ? B.map((b, i) => '<th data-s="' + i + '" title="' + esc(b.start + ' – ' + b.end) + '">' + esc(b.label) + (b.partial ? '*' : '') + arrow(String(i)) + '</th>').join('') : '')
+        + (cols ? B.map((b, i) => '<th data-s="' + i + '" title="' + esc(b.title || (b.start + ' – ' + b.end)) + '">' + esc(b.label) + (b.partial ? '*' : '') + arrow(String(i)) + '</th>').join('') : '')
         + '<th data-s="total">Total ' + MEAS[measure].toLowerCase() + arrow('total') + '</th><th>Share</th></tr></thead><tbody>';
       const colTot = B.map(() => 0);
       rows.forEach((r) => {

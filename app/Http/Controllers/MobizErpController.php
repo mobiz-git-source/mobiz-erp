@@ -97371,13 +97371,14 @@ private function vanSaleReport_hasInvoiceOnlyFilters(Request $request): bool
 }
 
 /** (2026-11-30) sales executive of a return: who held the customer's route on the return date (same rule as invoices) */
-private function vanSaleReport_returnSalesmanSub()
+private function vanSaleReport_returnSalesmanSub(string $t = 'so_return')
 {
+    // (2026-12-07) $t: so_return (web returns) or goods_out_return (van returns from the app)
     return DB::table('route_assign')
         ->join('customers as rc', 'rc.route_id', '=', 'route_assign.route_id')
         ->join('users as rs_u', 'rs_u.id', '=', 'route_assign.user_id')
-        ->whereColumn('rc.id', 'so_return.customer_id')
-        ->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('route_assign', 'so_return.in_date'))
+        ->whereColumn('rc.id', "$t.customer_id")
+        ->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('route_assign', "$t.in_date"))
         ->select('rs_u.name')
         ->limit(1);
 }
@@ -97410,6 +97411,12 @@ private function vanSaleReport_buildReportUnionQuery(Request $request, string $r
             ->whereNull('so_return.deleted_at');
         $this->vanSaleReport_applyReportFiltersForReturn($q, $request);
         $queries[] = $q;
+        // (2026-12-07) van returns from the app (goods_out_return) as well
+        $q = DB::table('goods_out_return')
+            ->select('id', 'in_date', DB::raw("'vanreturn' as record_type"))
+            ->whereNull('goods_out_return.deleted_at');
+        $this->vanSaleReport_applyReportFiltersForReturn($q, $request, 'goods_out_return');
+        $queries[] = $q;
     }
 
     if (empty($queries)) {
@@ -97428,12 +97435,13 @@ private function vanSaleReport_buildReportUnionQuery(Request $request, string $r
 /**
  * Filters that make sense for a return.
  */
-private function vanSaleReport_applyReportFiltersForReturn($query, Request $request)
+private function vanSaleReport_applyReportFiltersForReturn($query, Request $request, string $t = 'so_return')
 {
+    // (2026-12-07) $t: so_return (web returns) or goods_out_return (van returns from the app)
     // (2026-11-20) an invoice number given: only that number counts, every other filter (dates, customer / employee,
     // salesman, status, type ...) is ignored, as on the other report pages
     if (trim((string) $request->invoice_no) !== '') {
-        return $query->where('so_return.store_id', Auth::user()->store_id)->where('so_return.invoice_no', trim((string) $request->invoice_no));
+        return $query->where("$t.store_id", Auth::user()->store_id)->where("$t.invoice_no", trim((string) $request->invoice_no));
     }
     // Same date normalisation the invoice side does, so dd/mm/yyyy or
     // d-m-Y inputs coming from any picker end up as Y-m-d.
@@ -97445,40 +97453,40 @@ private function vanSaleReport_applyReportFiltersForReturn($query, Request $requ
         ? Carbon::parse(str_replace('/', '-', $request->to_date))->format('Y-m-d')
         : null;
 
-    $query->where('so_return.store_id', Auth::user()->store_id);
+    $query->where("$t.store_id", Auth::user()->store_id);
 
     if ($request->filled('invoice_no')) {
-        $query->where('so_return.invoice_no', 'like', '%' . $request->invoice_no . '%');
+        $query->where("$t.invoice_no", 'like', '%' . $request->invoice_no . '%');
     }
 
     if ($request->filled('customer_id') && (int) $request->customer_id !== 0) {
-        $query->where('so_return.customer_id', $request->customer_id);
+        $query->where("$t.customer_id", $request->customer_id);
     }
 
     if ((int) $request->salesman_id > 0) {
         $salesmanId = (int) $request->salesman_id;
-        $query->whereExists(function ($sub) use ($salesmanId) {
+        $query->whereExists(function ($sub) use ($salesmanId, $t) {
             $sub->select(DB::raw(1))
                 ->from('route_assign')
                 ->join('customers', 'customers.route_id', '=', 'route_assign.route_id')
-                ->whereColumn('customers.id', 'so_return.customer_id')
+                ->whereColumn('customers.id', "$t.customer_id")
                 ->where('route_assign.user_id', $salesmanId)
-                ->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('route_assign', 'so_return.in_date'));
+                ->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('route_assign', "$t.in_date"));
         });
     }
 
     if ($request->filled('status') && $request->status !== '') {
-        $query->where('so_return.status', $request->status);
+        $query->where("$t.status", $request->status);
     }
 
     // *** FIX *** previously required BOTH dates; now mirrors the invoice
     // filter so "from only" / "to only" also constrain the return set.
     if ($from_date && $to_date) {
-        $query->whereBetween('so_return.in_date', [$from_date, $to_date]);
+        $query->whereBetween("$t.in_date", [$from_date, $to_date]);
     } elseif ($from_date) {
-        $query->whereDate('so_return.in_date', '>=', $from_date);
+        $query->whereDate("$t.in_date", '>=', $from_date);
     } elseif ($to_date) {
-        $query->whereDate('so_return.in_date', '<=', $to_date);
+        $query->whereDate("$t.in_date", '<=', $to_date);
     }
 }
 
@@ -97549,21 +97557,22 @@ private function vanSaleReport_computeCombinedReportSums(Request $request, strin
         $sums['sales_total'] += (float) ($row->total_sum ?? 0);
     }
 
-    if ($includeReturns) {
-        $q = SOReturn::query();
-        $this->vanSaleReport_applyReportFiltersForReturn($q, $request);
+    // (2026-12-07) web returns (so_return) and van returns from the app (goods_out_return)
+    if ($includeReturns) foreach (['so_return', 'goods_out_return'] as $rt) {
+        $q = DB::table($rt)->whereNull("$rt.deleted_at");
+        $this->vanSaleReport_applyReportFiltersForReturn($q, $request, $rt);
 
         if (!$statusIsExplicit) {
-            $q->where('so_return.status', '!=', 0);
+            $q->where("$rt.status", '!=', 0);
         }
 
         $row = $q->select(
-                DB::raw('SUM(so_return.total) as total_sum'),
-                DB::raw('SUM(so_return.total_tax) as vat_sum'),
-                DB::raw('SUM(so_return.round_off) as round_off_sum'),
-                DB::raw('SUM(so_return.grand_total) as grand_total_sum'),
-                DB::raw('SUM(so_return.total + so_return.total_tax + so_return.round_off - so_return.grand_total) as discount_sum'),
-                DB::raw('SUM(so_return.grand_total - so_return.total_tax - so_return.round_off) as sub_total_sum')
+                DB::raw("SUM($rt.total) as total_sum"),
+                DB::raw("SUM($rt.total_tax) as vat_sum"),
+                DB::raw("SUM($rt.round_off) as round_off_sum"),
+                DB::raw("SUM($rt.grand_total) as grand_total_sum"),
+                DB::raw("SUM($rt.total + $rt.total_tax + $rt.round_off - $rt.grand_total) as discount_sum"),
+                DB::raw("SUM($rt.grand_total - $rt.total_tax - $rt.round_off) as sub_total_sum")
             )->first();
 
         // In "All Records" mode returns are a credit against invoices - subtract.
@@ -97598,9 +97607,12 @@ private function vanSaleReport_formatCombinedReportRows($pageItems, string $repo
 {
     $invoiceIds = [];
     $returnIds  = [];
+    $vanReturnIds = [];   // (2026-12-07) van returns from the app (goods_out_return)
     foreach ($pageItems as $item) {
         if ($item->record_type === 'invoice') {
             $invoiceIds[] = $item->id;
+        } elseif ($item->record_type === 'vanreturn') {
+            $vanReturnIds[] = $item->id;
         } else {
             $returnIds[] = $item->id;
         }
@@ -97624,6 +97636,14 @@ private function vanSaleReport_formatCombinedReportRows($pageItems, string $repo
             ->get()
             ->keyBy('id');
     }
+    $vanReturns = collect();
+    if (!empty($vanReturnIds)) {
+        $vanReturns = GoodsOutReturn::with('soreturndetail', 'cust', 'user')
+            ->select('goods_out_return.*')->addSelect(['salesman_name' => $this->vanSaleReport_returnSalesmanSub('goods_out_return')])
+            ->whereIn('goods_out_return.id', $vanReturnIds)
+            ->get()
+            ->keyBy('id');
+    }
 
     $data = [];
     foreach ($pageItems as $item) {
@@ -97639,7 +97659,7 @@ private function vanSaleReport_formatCombinedReportRows($pageItems, string $repo
                     : $this->vanSaleReport_formatSummaryRows(collect([$model]))
             );
         } else {
-            $model = $returns->get($item->id);
+            $model = $item->record_type === 'vanreturn' ? $vanReturns->get($item->id) : $returns->get($item->id);
             if (!$model) {
                 continue;
             }
@@ -97669,7 +97689,7 @@ private function vanSaleReport_formatReturnSummaryRows($returns, int $sign = 1):
 
         $rows[] = [
             'id'                  => $so->id,
-            'record_type'         => 'return',
+            'record_type'         => $so instanceof GoodsOutReturn ? 'vanreturn' : 'return',   // (2026-12-07) van returns from the app
             'invoice_no'          => $so->invoice_no,
             'in_date'             => sys_date($so->in_date),
             'customer_name'       => optional($so->cust)->name ?? '',
@@ -97701,7 +97721,7 @@ private function vanSaleReport_formatReturnDetailedRows($returns, int $sign = 1)
         foreach ($so->soreturndetail as $d) {
             $rows[] = [
                 'invoice_id'          => $so->id,
-                'record_type'         => 'return',
+                'record_type'         => $so instanceof GoodsOutReturn ? 'vanreturn' : 'return',
                 'is_first'            => $first,
                 'invoice_no'          => $so->invoice_no,
                 'in_date'             => $so->in_date,
@@ -97838,6 +97858,16 @@ public function vanSaleReport_reportExport(Request $request)
             $this->vanSaleReport_applyReportFiltersForReturn($query, $request);
             $query->orderBy('so_return.id', 'desc');
 
+            $query->chunk(200, function ($returns) use ($out, $isDetailed, $returnSign) {
+                foreach ($returns as $return) {
+                    $this->vanSaleReport_writeReturnCsvRows($out, $return, $isDetailed, $returnSign);
+                }
+            });
+            // (2026-12-07) van returns from the app
+            $query = GoodsOutReturn::with('soreturndetail', 'cust', 'user')
+                ->select('goods_out_return.*')->addSelect(['salesman_name' => $this->vanSaleReport_returnSalesmanSub('goods_out_return')]);
+            $this->vanSaleReport_applyReportFiltersForReturn($query, $request, 'goods_out_return');
+            $query->orderBy('goods_out_return.id', 'desc');
             $query->chunk(200, function ($returns) use ($out, $isDetailed, $returnSign) {
                 foreach ($returns as $return) {
                     $this->vanSaleReport_writeReturnCsvRows($out, $return, $isDetailed, $returnSign);
@@ -98745,11 +98775,19 @@ private function tradeSum_cfg(string $kind): array
            'status' => ['=', 2], 'title' => 'Sales summary', 'partyLabel' => 'Customer', 'partyPlural' => 'customers', 'doc' => 'Invoice', 'url' => 'sales-summary'];
 }
 
-/** (2026-12-07) confirmed sales returns (so_return, as the van sale report), same shape as the sales config */
-private function tradeSum_returnCfg(): array
+/**
+ * (2026-12-07) sales returns, same shape as the sales config: web returns (so_return, confirmed = 2) and van returns
+ * from the app (goods_out_return: pending 1 or confirmed 2 - the customer's credit and GL are posted when the van
+ * saves it, stock when it is confirmed; 0 = cancelled).
+ */
+private function tradeSum_returnCfgs(): array
 {
-    return ['kind' => 'sales_return', 'head' => 'so_return', 'line' => 'so_return_detail', 'fk' => 'goods_out_id', 'party' => 'customers', 'partyCol' => 'customer_id',
-        'status' => ['=', 2], 'title' => 'Sales returns', 'partyLabel' => 'Customer', 'partyPlural' => 'customers', 'doc' => 'Return', 'url' => 'sales-summary'];
+    $c = ['kind' => 'sales_return', 'party' => 'customers', 'partyCol' => 'customer_id', 'title' => 'Sales returns', 'partyLabel' => 'Customer', 'partyPlural' => 'customers', 'doc' => 'Return', 'url' => 'sales-summary'];
+    $out = [$c + ['head' => 'so_return', 'line' => 'so_return_detail', 'fk' => 'goods_out_id', 'status' => ['=', 2], 'retUrl' => 'so-return/__ID__/print']];
+    if (Schema::hasTable('goods_out_return') && Schema::hasTable('goods_out_return_detail')) {
+        $out[] = $c + ['head' => 'goods_out_return', 'line' => 'goods_out_return_detail', 'fk' => 'goods_out_id', 'status' => ['>', 0], 'retUrl' => 'van-salesreturn/__ID__/view'];
+    }
+    return $out;
 }
 
 /** Filters from the request (the old sales-summary links still work: filter_type, split_type, customer_id). */
@@ -98779,6 +98817,8 @@ private function tradeSum_filters(Request $r, string $kind): array
         'no_route_id' => $kind === 'sales' && $this->tradeSum_routeOn() && (string) $r->input('route_id') === 'none',
         // (2026-12-07) one emirate / province (customers.province_id; 'none' = customers without one)
         'province_id' => $kind === 'sales' ? $int('province_id') : null,
+        // (2026-12-07) columns: periods (default) or routes (each product / customer ... per route), sales with routes
+        'cols' => $kind === 'sales' && $this->tradeSum_routeOn() && $r->input('cols') === 'route' ? 'route' : 'period',
         // (2026-12-07) sales: confirmed sales returns are deducted (net sales), as in the van sale report; returns=0: invoices only
         'returns' => $kind === 'sales' && (string) $r->input('returns', '1') !== '0',
         'no_province' => $kind === 'sales' && (string) $r->input('province_id') === 'none',
@@ -98807,7 +98847,8 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
     $sid = (int) Auth::user()->store_id;
     $h = $c['head'];
     $needProduct = $withProduct || $f['category_id'] || $f['subcategory_id'];
-    $needParty = $withParty || $f['user_id'] || !empty($f['no_route']) || !empty($f['route_id']) || !empty($f['no_route_id']) || !empty($f['province_id']) || !empty($f['no_province']);
+    $needParty = $withParty || $f['user_id'] || !empty($f['no_route']) || !empty($f['route_id']) || !empty($f['no_route_id']) || !empty($f['province_id']) || !empty($f['no_province'])
+        || ($f['cols'] ?? 'period') === 'route';
     $q = DB::table($h)
         ->where("$h.store_id", $sid)
         ->where("$h.status", $c['status'][0], $c['status'][1])
@@ -98922,7 +98963,33 @@ private function tradeSum_data(Request $request, string $kind)
             throw ValidationException::withMessages(['split' => count($buckets) . ' periods are too many columns: choose a longer split or a shorter date range.']);
         }
         $h = $c['head'];
-        $case = $this->periodSplit_caseSql($buckets, "DATE($h.in_date)");
+        // (2026-12-07) the column of a document: its period, or (Columns: routes) its customer's route
+        $routeCols = ($f['cols'] ?? 'period') === 'route';
+        if ($routeCols) {
+            $rids = collect();
+            foreach (array_merge([$c], $f['returns'] ? $this->tradeSum_returnCfgs() : []) as $cc) {
+                $rids = $rids->concat($this->tradeSum_base($cc, $f, true, false, false)->whereNotNull("{$cc['head']}.customer_id")->distinct()->pluck('customers.route_id'));
+            }
+            $rids = $rids->map(fn ($v) => (int) $v)->filter()->unique()->values()->all();
+            $rts = $rids ? DB::table('routes')->whereIn('id', $rids)->orderBy('name')->get(['id', 'name', 'code']) : collect();
+            if ($rts->count() > 58) {
+                throw ValidationException::withMessages(['cols' => $rts->count() . ' routes are too many columns: filter by sales executive or emirate first.']);
+            }
+            $buckets = [];
+            foreach ($rts as $rt) $buckets[] = ['key' => 'r' . $rt->id, 'start' => $f['from'], 'end' => $f['to'], 'label' => html_entity_decode((string) ($rt->code ?: $rt->name), ENT_QUOTES), 'title' => html_entity_decode((string) $rt->name, ENT_QUOTES), 'partial' => false, 'route_id' => (int) $rt->id];
+            $buckets[] = ['key' => 'none', 'start' => $f['from'], 'end' => $f['to'], 'label' => 'No route', 'title' => 'Customers without a route', 'partial' => false, 'route_id' => 'none'];
+            $buckets[] = ['key' => 'staff', 'start' => $f['from'], 'end' => $f['to'], 'label' => 'Staff', 'title' => 'Sales to employees (no customer)', 'partial' => false, 'route_id' => null];
+            $rIdx = array_flip($rids ? $rts->pluck('id')->map(fn ($v) => (int) $v)->all() : []);
+            $nIdx = count($buckets) - 2;
+            $caseOf = function (string $hh) use ($rIdx, $nIdx) {
+                $sql = "CASE WHEN $hh.customer_id IS NULL THEN " . ($nIdx + 1);
+                foreach ($rIdx as $rid => $i) $sql .= " WHEN customers.route_id = $rid THEN $i";
+                return $sql . " ELSE $nIdx END";
+            };
+        } else {
+            $caseOf = fn (string $hh) => $this->periodSplit_caseSql($buckets, "DATE($hh.in_date)");
+        }
+        $case = $caseOf($h);
         $amt = $this->vanSaleReport_discountedSumExpr('amount', 'd');
         $tx = $this->vanSaleReport_discountedSumExpr('taxable', 'd');
         $vat = $this->vanSaleReport_discountedSumExpr('tax_amt', 'd');
@@ -98940,10 +99007,10 @@ private function tradeSum_data(Request $request, string $kind)
         // (2026-11-25) ONE pass over the lines: a cell per row x period. The period totals are the sums of the cells;
         // names are looked up afterwards by id (no product / customer joins on every line).
         // (2026-12-07) the same for confirmed sales returns ($cc = return config), deducted below
-        $cellsOf = function (array $cc) use ($f, $kind, $buckets) {
+        $cellsOf = function (array $cc) use ($f, $kind, $buckets, $caseOf) {
             $h = $cc['head'];
             $pc = "$h." . $cc['partyCol'];
-            $case = $this->periodSplit_caseSql($buckets, "DATE($h.in_date)");
+            $case = $caseOf($h);
             $measures = "{$this->vanSaleReport_discountedSumExpr('amount', 'd')} AS amount, {$this->vanSaleReport_discountedSumExpr('taxable', 'd')} AS taxable, "
                 . "{$this->vanSaleReport_discountedSumExpr('tax_amt', 'd')} AS vat, COALESCE(SUM(d.quantity),0) AS qty";
             $c = $cc;
@@ -98983,7 +99050,8 @@ private function tradeSum_data(Request $request, string $kind)
             return $cells;
         };
         $cells = $cellsOf($c);
-        $retCells = $f['returns'] ? $cellsOf($this->tradeSum_returnCfg()) : collect();
+        $retCells = collect();
+        if ($f['returns']) foreach ($this->tradeSum_returnCfgs() as $rcfg) $retCells = $retCells->concat($cellsOf($rcfg));   // (2026-12-07) web + van returns
 
         $byKey = [];
         foreach ($cells as $x) {
@@ -99031,11 +99099,11 @@ private function tradeSum_data(Request $request, string $kind)
         if (!$this->tradeSum_lineFiltered($f) && Schema::hasColumn($c['head'], 'round_off')) {
             $hdrView = in_array($f['view'], ['party', 'salesman', 'route', 'province'], true);
             $pairs = [[$c, 1]];
-            if ($f['returns'] && Schema::hasColumn('so_return', 'round_off')) $pairs[] = [$this->tradeSum_returnCfg(), -1];
+            if ($f['returns']) foreach ($this->tradeSum_returnCfgs() as $rcfg) if (Schema::hasColumn($rcfg['head'], 'round_off')) $pairs[] = [$rcfg, -1];
             $roPer = array_fill(0, $nb, 0.0);
             foreach ($pairs as [$cc, $sign]) {
                 $hh = $cc['head'];
-                $cs = $this->periodSplit_caseSql($buckets, "DATE($hh.in_date)");
+                $cs = $caseOf($hh);
                 foreach ($this->tradeSum_base($cc, $f, false, false, false)->groupByRaw($cs)->selectRaw("$cs AS b, COALESCE(SUM($hh.round_off),0) AS ro")->get() as $x) {
                     $roPer[(int) $x->b] += $sign * (float) $x->ro;
                 }
@@ -99086,12 +99154,13 @@ private function tradeSum_data(Request $request, string $kind)
         $retB = [];
         $retAll = 0;
         if ($f['returns']) {
-            $rc = $this->tradeSum_returnCfg();
-            $rh = $rc['head'];
-            $rcase = $this->periodSplit_caseSql($buckets, "DATE($rh.in_date)");
-            foreach ($this->tradeSum_base($rc, $f, false, false, $this->tradeSum_lineFiltered($f))
-                ->groupByRaw("$rcase WITH ROLLUP")->selectRaw("$rcase AS b, COUNT(DISTINCT $rh.id) AS docs")->get() as $x) {
-                if ($x->b === null) $retAll = (int) $x->docs; else $retB[(int) $x->b] = (int) $x->docs;
+            foreach ($this->tradeSum_returnCfgs() as $rc) {
+                $rh = $rc['head'];
+                $rcase = $caseOf($rh);
+                foreach ($this->tradeSum_base($rc, $f, false, false, $this->tradeSum_lineFiltered($f))
+                    ->groupByRaw("$rcase WITH ROLLUP")->selectRaw("$rcase AS b, COUNT(DISTINCT $rh.id) AS docs")->get() as $x) {
+                    if ($x->b === null) $retAll += (int) $x->docs; else $retB[(int) $x->b] = ($retB[(int) $x->b] ?? 0) + (int) $x->docs;
+                }
             }
         }
         foreach ($buckets as $i => &$b) {
@@ -99125,8 +99194,8 @@ private function tradeSum_data(Request $request, string $kind)
             }
             $truncated = $list->count() > $limit;
             // (2026-12-07) return lines, negative, among the invoice lines by date
-            if ($f['returns'] && !$truncated) {
-                $rc = $this->tradeSum_returnCfg();
+            if ($f['returns'] && !$truncated) foreach ($this->tradeSum_returnCfgs() as $rc) {
+                if ($truncated) break;
                 $rh = $rc['head'];
                 $room = $limit - count($rows);
                 $rl = $this->tradeSum_base($rc, $f, true, true)->leftJoin('units as un', 'un.id', '=', 'd.unit')
@@ -99135,7 +99204,7 @@ private function tradeSum_data(Request $request, string $kind)
                     ->selectRaw("$rh.id AS doc_id, $rh.invoice_no AS doc_no, $rh.in_date AS doc_date, customers.name AS party, p.code, p.name AS product, un.name AS unit, $measures")->get();
                 foreach ($rl->take($room) as $x) {
                     $rows[] = ['date' => sys_date(substr((string) $x->doc_date, 0, 10)), 'iso' => substr((string) $x->doc_date, 0, 10), 'doc' => (string) $x->doc_no, 'doc_id' => (int) $x->doc_id,
-                        'ret' => 1, 'party' => html_entity_decode((string) $x->party, ENT_QUOTES), 'code' => (string) $x->code, 'label' => html_entity_decode((string) $x->product, ENT_QUOTES), 'unit' => (string) $x->unit,
+                        'ret' => 1, 'ret_url' => url($rc['retUrl']), 'party' => html_entity_decode((string) $x->party, ENT_QUOTES), 'code' => (string) $x->code, 'label' => html_entity_decode((string) $x->product, ENT_QUOTES), 'unit' => (string) $x->unit,
                         't' => [-$r($x->amount), -$r($x->taxable), -$r($x->vat), -(float) $x->qty]];
                 }
                 $truncated = $rl->count() > $room;

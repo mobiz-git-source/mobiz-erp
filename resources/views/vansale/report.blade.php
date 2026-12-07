@@ -438,6 +438,7 @@ function statusBadge(status) {
 }
 
 function typeBadge(type) {
+    if (type === 'vanreturn') return '<span class="badge badge-warning">Van return</span>';   // (2026-12-07) from the app
     if (type === 'return') {
         return '<span class="badge badge-warning">Return</span>';
     }
@@ -453,6 +454,11 @@ function fmtNumber(n) {
 
 function actionMenu(id, invoiceNo, recordType, status) {
     var type = recordType || 'invoice';
+    // (2026-12-07) a van return from the app opens on its own page
+    if (type === 'vanreturn') {
+        return '<div class="dropdown"><button class="btn btn-sm btn-light dropdown-toggle" type="button" data-toggle="dropdown">&#9776;</button>' +
+            '<ul class="dropdown-menu"><li><a class="dropdown-item" href="van-salesreturn/' + id + '/view">View</a></li></ul></div>';
+    }
     var awaitingApproval = (status == 5);
     // ✅ NEW: a cancelled record (status 0) is blocked from printing the
     // same way an awaiting-approval one is - both no longer represent a
