@@ -112,7 +112,7 @@ use App\Models\Branch;
  *  30. ctReturn_*        -- UAE corporate tax returns (2026-11-04): computation from the books, SBR, losses, filing, payments
  *  31. production_*   Production, BOM, work centers, production orders, VAS, QC, product master (ProductionController)
  *  32. bankTransfer_*  Bank and cash transfers between own accounts (AccountsBankTransferController)
- *  33. vanSaleReport_* Van sales report, sales summary, price check, invoice view/print, emirates-wise sales (VanSaleReportController)
+ *  33. vanSaleReport_* Van sales report, sales summary (incl. by emirate), price check, invoice view/print (VanSaleReportController)
  *  34. main_           Customer / employee / supplier ageing and the other report pages (MainController)
  *  34. expenseAccrual_ Expense accrual vouchers: expenses owed without a supplier (commission, rent...)
  *  34. salesmanSummary_ Salesman / route monthly summary and Excel (SalesmanSummaryController)
@@ -98607,208 +98607,18 @@ private function vanSaleReport_syntheticDetailRow($invoice, $label, $amount, $de
 // }
 
 
-public function vanSaleReport_emirates_wise_sales(Request $request) {
-    try {
-        $from_date = $request->from_date;
-        $to_date = $request->to_date;
-
-        // Fetch sales with JOINs
-        $sales = GoodsOut::Store()
-            ->join('customers', 'goods_out.customer_id', '=', 'customers.id')
-            ->join('province', 'customers.province_id', '=', 'province.id')
-            ->where('goods_out.status', 2)
-            ->whereBetween('goods_out.in_date', [$from_date, $to_date])
-            ->orderBy('goods_out.in_date', 'asc')
-            ->select(
-                'goods_out.in_date',
-                'province.name as emirate',
-                'goods_out.total',
-                'goods_out.total_tax',
-                'goods_out.grand_total'
-            )
-            ->get();
-
-        // Fetch sales returns with JOINs
-        $salesReturn = GoodsOutReturn::Store()
-            ->join('customers', 'goods_out_return.customer_id', '=', 'customers.id')
-            ->join('province', 'customers.province_id', '=', 'province.id')
-            ->where('goods_out_return.status', 2)
-            ->whereBetween('goods_out_return.in_date', [$from_date, $to_date])
-            ->orderBy('goods_out_return.in_date', 'asc')
-            ->select(
-                'goods_out_return.in_date',
-                'province.name as emirate',
-                'goods_out_return.total',
-                'goods_out_return.total_tax',
-                'goods_out_return.grand_total'
-            )
-            ->get();
-
-        // Get unique provinces (Emirates)
-        $provinces = $sales->pluck('emirate')->merge($salesReturn->pluck('emirate'))->unique()->toArray();
-
-        // Group sales data by month and province
-        $monthlySales = [];
-
-        // --- Process Sales ---
-        foreach ($sales as $sale) {
-            $monthYear = date('M-y', strtotime($sale->in_date));
-            $province = $sale->emirate ?? 'Unknown';
-
-            if (!isset($monthlySales[$monthYear])) {
-                $monthlySales[$monthYear] = [];
-                foreach ($provinces as $prov) {
-                    $monthlySales[$monthYear][$prov] = [
-                        'total' => 0,
-                        'vat' => 0,
-                        'grand_total' => 0
-                    ];
-                }
-            }
-
-            // Adjusted total (exclude VAT)
-            $adjustedTotal = $sale->grand_total - $sale->total_tax;
-
-            $monthlySales[$monthYear][$province]['total'] += $adjustedTotal;
-            $monthlySales[$monthYear][$province]['vat'] += $sale->total_tax;
-            $monthlySales[$monthYear][$province]['grand_total'] += $sale->grand_total;
-        }
-
-        // --- Process Sales Returns ---
-        foreach ($salesReturn as $return) {
-            $monthYear = date('M-y', strtotime($return->in_date));
-            $province = $return->emirate ?? 'Unknown';
-
-            if (!isset($monthlySales[$monthYear])) {
-                $monthlySales[$monthYear] = [];
-                foreach ($provinces as $prov) {
-                    $monthlySales[$monthYear][$prov] = [
-                        'total' => 0,
-                        'vat' => 0,
-                        'grand_total' => 0
-                    ];
-                }
-            }
-
-            $adjustedTotal = $return->grand_total - $return->total_tax;
-
-            $monthlySales[$monthYear][$province]['total'] -= $adjustedTotal;
-            $monthlySales[$monthYear][$province]['vat'] -= $return->total_tax;
-            $monthlySales[$monthYear][$province]['grand_total'] -= $return->grand_total;
-        }
-        $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
-
-        return view('vansale.emirates_wise_sales', compact('monthlySales', 'provinces', 'from_date', 'to_date','currencyDecimals'));
-    } catch (\Exception $e) {
-        return response()->json(['error' => $e->getMessage()], 500);
-    }
+// (2026-12-07) emirates-wise-sales removed: its figures did not match the sales summary (header totals with
+// returns deducted, customers without an emirate left out, the last day cut at midnight). The sales summary
+// shows the same by emirate (Show: By emirate / province); the old address opens it.
+public function vanSaleReport_emirates_wise_sales(Request $request)
+{
+    session()->reflash();
+    return redirect(url('sales-summary') . '?' . http_build_query(array_filter([
+        'view' => 'province', 'split' => 'month',
+        'from_date' => $request->input('from_date'), 'to_date' => $request->input('to_date'),
+    ])));
 }
-    
-//     public function emirates_wise_sales(Request $request)
-// {
-//     try {
-//         $from_date = $request->from_date;
-//         $to_date = $request->to_date;
 
-//         // Fetch sales with JOINs
-//         $sales =GoodsOut::Store()->
-//              join('customers', 'goods_out.customer_id', '=', 'customers.id')
-//             ->join('province', 'customers.province_id', '=', 'province.id')
-//             ->where('goods_out.status', 1)
-//             ->whereBetween('goods_out.in_date', [$from_date, $to_date])
-//             ->orderBy('goods_out.in_date', 'asc')
-//             ->select(
-//                 'goods_out.in_date',
-//                 'province.name as emirate',
-//                 'goods_out.total',
-//                 'goods_out.total_tax',
-//                 'goods_out.grand_total'
-//             )
-//             ->get();
-
-//         // Get unique provinces (Emirates)
-//         $provinces = $sales->pluck('emirate')->unique()->toArray();
-
-//         // Group sales data by month and province
-//         $monthlySales = [];
-
-//         foreach ($sales as $sale) {
-//             $monthYear = date('M-y', strtotime($sale->in_date)); // Example: Nov-24
-//             $province = $sale->emirate ?? 'Unknown';
-
-//             if (!isset($monthlySales[$monthYear])) {
-//                 $monthlySales[$monthYear] = [];
-//                 foreach ($provinces as $prov) {
-//                     $monthlySales[$monthYear][$prov] = [
-//                         'total' => 0,
-//                         'vat' => 0,
-//                         'grand_total' => 0
-//                     ];
-//                 }
-//             }
-
-//             // Summing up values
-//             $monthlySales[$monthYear][$province]['total'] += $sale->total;
-//             $monthlySales[$monthYear][$province]['vat'] += $sale->total_tax;
-//             $monthlySales[$monthYear][$province]['grand_total'] += $sale->grand_total;
-//         }
-
-//         return view('vansale.emirates_wise_sales', compact('monthlySales', 'provinces', 'from_date', 'to_date'));
-//     } catch (\Exception $e) {
-//         return response()->json(['error' => $e->getMessage()], 500);
-//     }
-// }
-
-        //
-//  public function emirates_wise_sales(Request $request)
-//  {
-//     try {
-//         $from_date = $request->from_date;
-//         $to_date = $request->to_date;
-
-//         // Fetch sales with JOINs
-//         $sales = DB::table('goods_out')
-//             ->join('customers', 'goods_out.customer_id', '=', 'customers.id')
-//             ->join('province', 'customers.province_id', '=', 'province.id')
-//             ->where('goods_out.status',1)
-//             ->whereBetween('goods_out.in_date', [$from_date, $to_date])
-//             ->orderBy('goods_out.in_date', 'asc')
-//             ->select(
-//                 'goods_out.in_date',
-//                 'province.name as emirate',
-//                 'goods_out.total',
-//                 'goods_out.total_tax',
-//                 'goods_out.grand_total'
-//             )
-//             ->get();
-
-//         // Get unique provinces (Emirates)
-//         $provinces = $sales->pluck('emirate')->unique()->toArray();
-
-//         // Group sales data by month and province
-//         $monthlySales = [];
-
-//         foreach ($sales as $sale) {
-//             $monthYear = date('M-y', strtotime($sale->in_date)); // Example: Nov-24
-//             $province = $sale->emirate ?? 'Unknown';
-
-//             if (!isset($monthlySales[$monthYear])) {
-//                 $monthlySales[$monthYear] = array_fill_keys($provinces, 0);
-//             }
-
-//             $monthlySales[$monthYear][$province] += $sale->grand_total; // Summing sales amount
-            
-//         }
-
-//         return view('vansale.emirates_wise_sales', compact('monthlySales', 'provinces', 'from_date', 'to_date'));
-//     } catch (\Exception $e) {
-//         return response()->json(['error' => $e->getMessage()], 500);
-//     }
-//  }
-    
     // public function sales_summary(Request $request)
     // {
     //     try {
@@ -98948,7 +98758,7 @@ private function tradeSum_filters(Request $r, string $kind): array
     $view = (string) $r->input('view', ['product-wise' => 'product', 'customer-wise' => 'party', 'product-wise-detail' => 'detail'][(string) $r->input('filter_type')] ?? 'product');
     // (2026-12-04) sales: also by sales executive
     // (2026-12-07) sales: also by route, when the company works with routes (store settings: route applicable = Yes)
-    $salesViews = array_merge(['product', 'party', 'salesman'], $this->tradeSum_routeOn() ? ['route'] : [], ['category', 'detail']);
+    $salesViews = array_merge(['product', 'party', 'salesman'], $this->tradeSum_routeOn() ? ['route'] : [], ['province', 'category', 'detail']);
     if (!in_array($view, $kind === 'sales' ? $salesViews : ['product', 'party', 'category', 'detail'], true)) $view = 'product';
     $split = (string) $r->input('split', ['monthly' => 'month', 'quarterly' => 'quarter', 'half-yearly' => 'half', 'yearly' => 'year', 'weekly' => 'week'][(string) $r->input('split_type')] ?? 'month');
     $int = fn ($k) => (int) $r->input($k) > 0 ? (int) $r->input($k) : null;
@@ -98960,6 +98770,9 @@ private function tradeSum_filters(Request $r, string $kind): array
         // (2026-12-07) one route's customers (route_id; 'none' = customers without a route), from the By route rows
         'route_id' => $kind === 'sales' && $this->tradeSum_routeOn() ? $int('route_id') : null,
         'no_route_id' => $kind === 'sales' && $this->tradeSum_routeOn() && (string) $r->input('route_id') === 'none',
+        // (2026-12-07) one emirate / province (customers.province_id; 'none' = customers without one)
+        'province_id' => $kind === 'sales' ? $int('province_id') : null,
+        'no_province' => $kind === 'sales' && (string) $r->input('province_id') === 'none',
         // (2026-12-04) sales only: customers with no salesman on the sale date (the "No sales executive" row)
         'no_route' => $kind === 'sales' && (string) $r->input('user_id') === 'none',
         'category_id' => $int('category_id'), 'subcategory_id' => $int('subcategory_id'),
@@ -98985,7 +98798,7 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
     $sid = (int) Auth::user()->store_id;
     $h = $c['head'];
     $needProduct = $withProduct || $f['category_id'] || $f['subcategory_id'];
-    $needParty = $withParty || $f['user_id'] || !empty($f['no_route']) || !empty($f['route_id']) || !empty($f['no_route_id']);
+    $needParty = $withParty || $f['user_id'] || !empty($f['no_route']) || !empty($f['route_id']) || !empty($f['no_route_id']) || !empty($f['province_id']) || !empty($f['no_province']);
     $q = DB::table($h)
         ->where("$h.store_id", $sid)
         ->where("$h.status", $c['status'][0], $c['status'][1])
@@ -98998,6 +98811,8 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
     if ($needParty) $q->leftJoin($c['party'], $c['party'] . '.id', '=', "$h." . $c['partyCol']);
     if ($f['user_id']) $this->vanSaleReport_whereSalesmanHeldRoute($q, $f['user_id']);
     if (!empty($f['route_id'])) $q->where('customers.route_id', $f['route_id']);
+    if (!empty($f['province_id'])) $q->where('customers.province_id', $f['province_id']);
+    if (!empty($f['no_province'])) $q->whereNotNull("$h.customer_id")->where(fn ($w) => $w->whereNull('customers.province_id')->orWhere('customers.province_id', 0));
     if (!empty($f['no_route_id'])) $q->whereNotNull("$h.customer_id")->where(fn ($w) => $w->whereNull('customers.route_id')->orWhere('customers.route_id', 0));
     if (!empty($f['no_route'])) {
         $q->whereNotExists(function ($sub) use ($h) {
@@ -99047,6 +98862,8 @@ private function tradeSum_page(Request $request, string $kind)
         'groups' => $kind === 'sales' ? CustomerGroup::Store()->get(['id', 'name']) : collect(),
         // (2026-12-07) routes (By route / Route filter) when the company works with routes
         'routeOn' => $kind === 'sales' && $this->tradeSum_routeOn(),
+        'provinces' => $kind === 'sales' ? DB::table('province')->when(Schema::hasColumn('province', 'store_id'), fn ($q) => $q->where(fn ($w) => $w->where('store_id', $sid)->orWhereNull('store_id')->orWhere('store_id', 0)))
+            ->when(Schema::hasColumn('province', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))->orderBy('name')->get(['id', 'name']) : collect(),
         'routes' => $kind === 'sales' && $this->tradeSum_routeOn()
             ? DB::table('routes')->where('store_id', $sid)->when(Schema::hasColumn('routes', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))->orderBy('name')->get(['id', 'code', 'name'])
             : collect(),
@@ -99116,6 +98933,11 @@ private function tradeSum_data(Request $request, string $kind)
                     $j->on('ra.route_id', '=', 'customers.route_id')->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('ra', "$h.in_date"));
                 })->groupByRaw("COALESCE(ra.user_id, CASE WHEN $h.customer_id IS NULL THEN -1 ELSE 0 END)")
                   ->selectRaw("COALESCE(ra.user_id, CASE WHEN $h.customer_id IS NULL THEN -1 ELSE 0 END) AS k1, NULL AS k2");   // -1: sales to staff
+            } elseif ($f['view'] === 'province') {
+                // (2026-12-07) by the customer's emirate / province; -1 = sales to staff, 0 = customer without one
+                $q = $this->tradeSum_base($c, $f, true, false);
+                $pk2 = "CASE WHEN $h.customer_id IS NULL THEN -1 ELSE COALESCE(customers.province_id, 0) END";
+                $q->groupByRaw($pk2)->selectRaw("$pk2 AS k1, NULL AS k2");
             } elseif ($f['view'] === 'route') {
                 // (2026-12-07) by the customer's route; -1 = sales to staff (no customer), 0 = customer without a route
                 $q = $this->tradeSum_base($c, $f, true, false);
@@ -99229,6 +99051,16 @@ private function tradeSum_data(Request $request, string $kind)
                         : ($x['id'] === -1 ? 'Staff sales (sold to employees, no customer)'
                         : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : 'User ' . $x['id']));
                     $x['drill'] = $x['id'] <= 0 ? 'none' : (string) $x['id'];   // (2026-12-04) click: this salesman's customers
+                }
+                unset($x);
+            } elseif ($f['view'] === 'province') {
+                $pos = array_values(array_filter($ids, fn ($v) => $v > 0));
+                $prov = $pos ? DB::table('province')->whereIn('id', $pos)->pluck('name', 'id') : collect();
+                foreach ($rows as &$x) {
+                    $x['label'] = $x['id'] === -1 ? 'Staff sales (sold to employees, no customer)'
+                        : ($x['id'] === 0 ? 'No emirate / province (customer without one)'
+                        : (isset($prov[$x['id']]) ? html_entity_decode((string) $prov[$x['id']], ENT_QUOTES) : 'Province #' . $x['id']));
+                    if ($x['id'] >= 0) { $x['drill'] = $x['id'] === 0 ? 'none' : (string) $x['id']; $x['drill_key'] = 'province_id'; }
                 }
                 unset($x);
             } elseif ($f['view'] === 'route') {

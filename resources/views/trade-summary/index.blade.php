@@ -6,12 +6,13 @@
 @php
   $isSales = $c['kind'] === 'sales';
   $P = $c['partyLabel'];
-  $views = ['product' => 'By product', 'party' => 'By ' . strtolower($P)] + ($isSales ? ['salesman' => 'By sales executive'] : []) + (!empty($routeOn) ? ['route' => 'By route'] : []) + ['category' => 'By category', 'detail' => 'Document lines'];
+  $views = ['product' => 'By product', 'party' => 'By ' . strtolower($P)] + ($isSales ? ['salesman' => 'By sales executive'] : []) + (!empty($routeOn) ? ['route' => 'By route'] : []) + ($isSales ? ['province' => 'By emirate / province'] : []) + ['category' => 'By category', 'detail' => 'Document lines'];
   $base = array_filter([
       'from_date' => $f['from'], 'to_date' => $f['to'], 'view' => $f['view'], 'product_id' => $f['product_id'], 'product_type' => $f['product_type'],
       'party_id' => $f['party_id'], 'user_id' => $f['user_id'], 'group_id' => $f['group_id'], 'category_id' => $f['category_id'], 'subcategory_id' => $f['subcategory_id'],
-      'route_id' => $f['route_id'] ?? null,
+      'route_id' => $f['route_id'] ?? null, 'province_id' => $f['province_id'] ?? null,
   ], fn ($v) => $v !== null && $v !== '');
+  if (!empty($f['no_province'])) $base['province_id'] = 'none';
   if (!empty($f['no_route'])) $base['user_id'] = 'none';
   if (!empty($f['no_route_id'])) $base['route_id'] = 'none';
 @endphp
@@ -78,7 +79,7 @@
             <select name="party_id" id="party_id" class="fc ts-s2"><option value="">All {{ $c['partyPlural'] }}</option>@foreach($parties as $x)<option value="{{ $x->id }}" @selected($f['party_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
           <div class="w3"><label for="product_id">Product</label>
             <select name="product_id" id="product_id" class="fc ts-s2"><option value="">All products</option>@foreach($products as $x)<option value="{{ $x->id }}" @selected($f['product_id'] == $x->id)>{{ $x->code ? $x->code . ' · ' : '' }}{{ $x->name }}</option>@endforeach</select></div>
-          @php $more = $f['product_type'] || $f['category_id'] || $f['subcategory_id'] || $f['user_id'] || !empty($f['no_route']) || $f['group_id'] || !empty($f['route_id']) || !empty($f['no_route_id']); @endphp
+          @php $more = $f['product_type'] || $f['category_id'] || $f['subcategory_id'] || $f['user_id'] || !empty($f['no_route']) || $f['group_id'] || !empty($f['route_id']) || !empty($f['no_route_id']) || !empty($f['province_id']) || !empty($f['no_province']); @endphp
           <div><button type="button" class="ts-more" id="tsMore">{{ $more ? 'Fewer filters' : 'More filters' }}</button></div>
           <div class="ts-x {{ $more ? 'on' : '' }}" style="flex-basis:100%;height:0"></div>
           @if($isSales)
@@ -88,6 +89,8 @@
             <div class="w2 ts-x {{ $more ? 'on' : '' }}"><label for="route_id">Route</label>
               <select name="route_id" id="route_id" class="fc"><option value="">All</option><option value="none" @selected(!empty($f['no_route_id']))>No route</option>@foreach($routes as $x)<option value="{{ $x->id }}" @selected(($f['route_id'] ?? null) == $x->id)>{{ $x->name }}{{ $x->code ? ' (' . $x->code . ')' : '' }}</option>@endforeach</select></div>
             @endif
+            <div class="w2 ts-x {{ $more ? 'on' : '' }}"><label for="province_id">Emirate / province</label>
+              <select name="province_id" id="province_id" class="fc"><option value="">All</option><option value="none" @selected(!empty($f['no_province']))>None set</option>@foreach($provinces as $x)<option value="{{ $x->id }}" @selected(($f['province_id'] ?? null) == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
             <div class="w2 ts-x {{ $more ? 'on' : '' }}"><label for="group_id">Customer group</label>
               <select name="group_id" id="group_id" class="fc"><option value="">All</option>@foreach($groups as $x)<option value="{{ $x->id }}" @selected($f['group_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
           @endif
@@ -240,7 +243,7 @@
       h += '</tbody><tfoot><tr><td class="l" colspan="5">Total</td>' + tot.map((v, i) => '<td>' + (i === 3 ? qf.format(v) : nf.format(v)) + '</td>').join('') + '</tr></tfoot>';
     } else {
       const B = data.buckets, cols = showCols && B.length > 1;
-      const name = { product: 'Product', party: PARTY, salesman: 'Sales executive', route: 'Route', category: 'Category' }[data.view];
+      const name = { product: 'Product', party: PARTY, salesman: 'Sales executive', route: 'Route', province: 'Emirate / province', category: 'Category' }[data.view];
       const grand = rows.reduce((s, r) => s + r.t[measure], 0);
       const max = rows.reduce((m, r) => Math.max(m, Math.abs(r.t[measure])), 0) || 1;
       h = '<thead><tr><th class="l st" data-s="label">' + name + arrow('label') + '</th>' + (data.view === 'product' ? '<th class="l">Unit</th>' : '')
@@ -250,7 +253,7 @@
       rows.forEach((r) => {
         if (cols) r.c.forEach((c, i) => colTot[i] += c[measure]);
         const share = Math.abs(grand) > eps ? r.t[measure] / grand * 100 : 0;
-        h += '<tr' + (r.drill ? ' class="ts-drill" data-drill="' + esc(r.drill) + '"' + (r.drill_key ? ' data-key="' + esc(r.drill_key) + '"' : '') + ' title="Show the customers of this ' + (r.drill_key === 'route_id' ? 'route' : 'sales executive') + '"' : '') + '><td class="l nm st">' + (r.drill ? '<a href="#">' + esc(r.label) + '</a>' : esc(r.label)) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</td>' + (data.view === 'product' ? '<td class="l">' + esc(r.unit) + '</td>' : '')
+        h += '<tr' + (r.drill ? ' class="ts-drill" data-drill="' + esc(r.drill) + '"' + (r.drill_key ? ' data-key="' + esc(r.drill_key) + '"' : '') + ' title="Show the customers of this ' + ({ route_id: 'route', province_id: 'emirate / province' }[r.drill_key] || 'sales executive') + '"' : '') + '><td class="l nm st">' + (r.drill ? '<a href="#">' + esc(r.label) + '</a>' : esc(r.label)) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</td>' + (data.view === 'product' ? '<td class="l">' + esc(r.unit) + '</td>' : '')
           + (cols ? r.c.map((c) => '<td class="' + (Math.abs(c[measure]) < 1e-9 ? 'z' : '') + '">' + fm(c[measure]) + '</td>').join('') : '')
           + '<td class="tt">' + fm(r.t[measure]) + '</td><td><span class="ts-bar" style="width:' + Math.round(Math.abs(r.t[measure]) / max * 60) + 'px"></span>' + share.toFixed(1) + '%</td></tr>';
       });

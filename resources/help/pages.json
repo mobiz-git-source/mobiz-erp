@@ -5456,24 +5456,6 @@
 ]
 },
 {
-"url": "/emirates-wise-sales",
-"title": "Region Wise Sales Report",
-"about": "- SALES",
-"fields": [
-"From Date",
-"To Date"
-],
-"columns": [
-"EMIRATES",
-"Total",
-"VAT",
-"Grand Total"
-],
-"buttons": [
-"Get"
-]
-},
-{
 "url": "/bank-master-index",
 "title": "Banks",
 "about": "Bank accounts, their GLs and charge clearing accounts",
