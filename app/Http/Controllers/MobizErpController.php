@@ -98947,7 +98947,9 @@ private function tradeSum_filters(Request $r, string $kind): array
     if ($to < $from) [$from, $to] = [$to, $from];
     $view = (string) $r->input('view', ['product-wise' => 'product', 'customer-wise' => 'party', 'product-wise-detail' => 'detail'][(string) $r->input('filter_type')] ?? 'product');
     // (2026-12-04) sales: also by sales executive
-    if (!in_array($view, $kind === 'sales' ? ['product', 'party', 'salesman', 'category', 'detail'] : ['product', 'party', 'category', 'detail'], true)) $view = 'product';
+    // (2026-12-07) sales: also by route, when the company works with routes (store settings: route applicable = Yes)
+    $salesViews = array_merge(['product', 'party', 'salesman'], $this->tradeSum_routeOn() ? ['route'] : [], ['category', 'detail']);
+    if (!in_array($view, $kind === 'sales' ? $salesViews : ['product', 'party', 'category', 'detail'], true)) $view = 'product';
     $split = (string) $r->input('split', ['monthly' => 'month', 'quarterly' => 'quarter', 'half-yearly' => 'half', 'yearly' => 'year', 'weekly' => 'week'][(string) $r->input('split_type')] ?? 'month');
     $int = fn ($k) => (int) $r->input($k) > 0 ? (int) $r->input($k) : null;
     return [
@@ -98955,10 +98957,23 @@ private function tradeSum_filters(Request $r, string $kind): array
         'product_id' => $int('product_id'), 'product_type' => $int('product_type'),
         'party_id' => $int('party_id') ?? $int($kind === 'purchase' ? 'supplier_id' : 'customer_id'),
         'user_id' => $kind === 'sales' ? $int('user_id') : null, 'group_id' => $kind === 'sales' ? $int('group_id') : null,
+        // (2026-12-07) one route's customers (route_id; 'none' = customers without a route), from the By route rows
+        'route_id' => $kind === 'sales' && $this->tradeSum_routeOn() ? $int('route_id') : null,
+        'no_route_id' => $kind === 'sales' && $this->tradeSum_routeOn() && (string) $r->input('route_id') === 'none',
         // (2026-12-04) sales only: customers with no salesman on the sale date (the "No sales executive" row)
         'no_route' => $kind === 'sales' && (string) $r->input('user_id') === 'none',
         'category_id' => $int('category_id'), 'subcategory_id' => $int('subcategory_id'),
     ];
+}
+
+/** (2026-12-07) the company works with routes (store settings route_applicable, default Yes as elsewhere) */
+private function tradeSum_routeOn(): bool
+{
+    static $on = null;
+    if ($on === null) {
+        $on = (optional(\App\Models\StoreSettings::where('store_id', (int) Auth::user()->store_id)->first())->route_applicable ?? 'Yes') === 'Yes';
+    }
+    return $on;
 }
 
 /** Lines of confirmed documents in the period, with the filters (d = line, header and party by table name). */
@@ -98970,7 +98985,7 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
     $sid = (int) Auth::user()->store_id;
     $h = $c['head'];
     $needProduct = $withProduct || $f['category_id'] || $f['subcategory_id'];
-    $needParty = $withParty || $f['user_id'] || !empty($f['no_route']);
+    $needParty = $withParty || $f['user_id'] || !empty($f['no_route']) || !empty($f['route_id']) || !empty($f['no_route_id']);
     $q = DB::table($h)
         ->where("$h.store_id", $sid)
         ->where("$h.status", $c['status'][0], $c['status'][1])
@@ -98982,6 +98997,8 @@ private function tradeSum_base(array $c, array $f, bool $withParty = false, bool
     }
     if ($needParty) $q->leftJoin($c['party'], $c['party'] . '.id', '=', "$h." . $c['partyCol']);
     if ($f['user_id']) $this->vanSaleReport_whereSalesmanHeldRoute($q, $f['user_id']);
+    if (!empty($f['route_id'])) $q->where('customers.route_id', $f['route_id']);
+    if (!empty($f['no_route_id'])) $q->whereNotNull("$h.customer_id")->where(fn ($w) => $w->whereNull('customers.route_id')->orWhere('customers.route_id', 0));
     if (!empty($f['no_route'])) {
         $q->whereNotExists(function ($sub) use ($h) {
             $sub->select(DB::raw(1))->from('route_assign')->whereColumn('route_assign.route_id', 'customers.route_id')
@@ -99028,6 +99045,11 @@ private function tradeSum_page(Request $request, string $kind)
         'subCategories' => SubCategory::Store()->orderBy('name')->get(['id', 'name']),
         'users' => $kind === 'sales' ? User::Store()->SaleManandExecutive()->orderBy('name')->get(['id', 'name']) : collect(),
         'groups' => $kind === 'sales' ? CustomerGroup::Store()->get(['id', 'name']) : collect(),
+        // (2026-12-07) routes (By route / Route filter) when the company works with routes
+        'routeOn' => $kind === 'sales' && $this->tradeSum_routeOn(),
+        'routes' => $kind === 'sales' && $this->tradeSum_routeOn()
+            ? DB::table('routes')->where('store_id', $sid)->when(Schema::hasColumn('routes', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))->orderBy('name')->get(['id', 'code', 'name'])
+            : collect(),
     ];
     return view('trade-summary.index', $opts + ['c' => $c, 'f' => $f, 'currencyDecimals' => $this->currencyDecimals(),
         'otherUrl' => url($kind === 'sales' ? 'purchase-summary' : 'sales-summary')]);
@@ -99094,6 +99116,11 @@ private function tradeSum_data(Request $request, string $kind)
                     $j->on('ra.route_id', '=', 'customers.route_id')->whereRaw($this->vanSaleReport_routeHeldOnSaleDate('ra', "$h.in_date"));
                 })->groupByRaw("COALESCE(ra.user_id, CASE WHEN $h.customer_id IS NULL THEN -1 ELSE 0 END)")
                   ->selectRaw("COALESCE(ra.user_id, CASE WHEN $h.customer_id IS NULL THEN -1 ELSE 0 END) AS k1, NULL AS k2");   // -1: sales to staff
+            } elseif ($f['view'] === 'route') {
+                // (2026-12-07) by the customer's route; -1 = sales to staff (no customer), 0 = customer without a route
+                $q = $this->tradeSum_base($c, $f, true, false);
+                $rk = "CASE WHEN $h.customer_id IS NULL THEN -1 ELSE COALESCE(customers.route_id, 0) END";
+                $q->groupByRaw($rk)->selectRaw("$rk AS k1, NULL AS k2");
             } else {
                 $q->groupBy('p.category_id')->selectRaw('COALESCE(p.category_id, 0) AS k1, NULL AS k2');
             }
@@ -99202,6 +99229,22 @@ private function tradeSum_data(Request $request, string $kind)
                         : ($x['id'] === -1 ? 'Staff sales (sold to employees, no customer)'
                         : (isset($names[$x['id']]) ? html_entity_decode((string) $names[$x['id']], ENT_QUOTES) : 'User ' . $x['id']));
                     $x['drill'] = $x['id'] <= 0 ? 'none' : (string) $x['id'];   // (2026-12-04) click: this salesman's customers
+                }
+                unset($x);
+            } elseif ($f['view'] === 'route') {
+                // (2026-12-07) route name, code and its sales executive(s) now; a row opens the route's customers
+                $pos = array_values(array_filter($ids, fn ($v) => $v > 0));
+                $routes = $pos ? DB::table('routes')->whereIn('id', $pos)->get(['id', 'code', 'name'])->keyBy('id') : collect();
+                $held = $pos ? DB::table('route_assign as ra')->join('users as u', 'u.id', '=', 'ra.user_id')->whereIn('ra.route_id', $pos)->whereNull('ra.deleted_at')
+                    ->groupBy('ra.route_id')->selectRaw("ra.route_id, GROUP_CONCAT(DISTINCT u.name ORDER BY u.name SEPARATOR ', ') AS names")->pluck('names', 'route_id') : collect();
+                foreach ($rows as &$x) {
+                    if ($x['id'] === -1) { $x['label'] = 'Staff sales (sold to employees, no customer)'; continue; }
+                    if ($x['id'] === 0) { $x['label'] = 'No route (customers without a route)'; $x['drill'] = 'none'; $x['drill_key'] = 'route_id'; continue; }
+                    $rt = $routes[$x['id']] ?? null;
+                    $x['label'] = $rt ? html_entity_decode((string) $rt->name, ENT_QUOTES) : 'Route #' . $x['id'];
+                    $x['sub'] = trim(($rt && $rt->code ? $rt->code : '') . (isset($held[$x['id']]) ? ' · ' . $held[$x['id']] : ''), ' ·');
+                    $x['drill'] = (string) $x['id'];
+                    $x['drill_key'] = 'route_id';
                 }
                 unset($x);
             } else {
