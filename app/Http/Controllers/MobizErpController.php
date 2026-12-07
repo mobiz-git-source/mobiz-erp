@@ -15030,7 +15030,7 @@ private function openingBalance_storeProcess(Request $request)
 
         // (2026-12-07) the unique rule above looks at the register only; this also finds the number on the
         // customers' outstanding rows (any customer of the company)
-        if ($by = \App\Support\OpeningBalanceGuard::takenBy((int) $storeId, (string) $request->invoice_no)) {
+        if ($by = \App\Support\OpeningBalanceGuard::takenBy((int) $storeId, (string) $request->invoice_no, $drAmount - $crAmount)) {
             return back()->withInput()
                 ->withErrors(['invoice_no' => \App\Support\OpeningBalanceGuard::message((string) $request->invoice_no, $by)]);
         }
@@ -15365,10 +15365,10 @@ if (is_numeric($invoiceDate)) {
             }
 
             // (2026-12-07) shared check: register AND outstanding rows, any customer of the company
-            $duplicate = \App\Support\OpeningBalanceGuard::takenBy((int) Auth::user()->store_id, (string) $invoiceNo);
+            $duplicate = \App\Support\OpeningBalanceGuard::takenBy((int) Auth::user()->store_id, (string) $invoiceNo, $drAmount - $crAmount);
 
             if ($duplicate) {
-                $errors[] = 'Already exists (' . $duplicate . ')';
+                $errors[] = 'Same number and amount already exist (' . $duplicate . ')';
             }
 
             if ($drAmount <= 0 && $crAmount <= 0) {
@@ -15437,15 +15437,14 @@ private function openingBalance_confirmOpeningBalanceProcess()
                     // ✅ FIX (2026-10-19): re-checked at import time. Preview's check
                     // can be stale -- pressing Confirm twice or refreshing used to
                     // import every row again.
-                    if ($by = \App\Support\OpeningBalanceGuard::takenBy($storeId, (string) $row['invoice_no'], true)) {
-                        throw new \Exception("invoice number already exists ({$by}) - already imported?");
+                    $drAmount = (float) $row['dr_amount'];
+                    $crAmount = (float) $row['cr_amount'];
+                    if ($by = \App\Support\OpeningBalanceGuard::takenBy($storeId, (string) $row['invoice_no'], $drAmount - $crAmount, true)) {
+                        throw new \Exception("same number and amount already exist ({$by}) - already imported?");
                     }
                     if (empty($row['invoice_date'])) {
                         throw new \Exception('invalid invoice date');
                     }
-
-                    $drAmount = (float) $row['dr_amount'];
-                    $crAmount = (float) $row['cr_amount'];
 
                     // 2026-10-19: shared openingBalance_createRow() (was an inline copy).
                     $this->openingBalance_createRow($storeId, $customer, $row['invoice_no'], $row['invoice_date'], $drAmount, $crAmount);
@@ -15552,7 +15551,7 @@ private function openingBalance_confirmOpeningBalanceProcess()
     {
         // (2026-12-07) shared check (App\Support\OpeningBalanceGuard): the register AND the outstanding rows,
         // any customer of the company -- the register alone let 114 Tally opening balances in twice (store 18)
-        return \App\Support\OpeningBalanceGuard::takenBy($storeId, $invoiceNo, $lock) !== null;
+        return \App\Support\OpeningBalanceGuard::takenBy($storeId, $invoiceNo, null, $lock) !== null;
     }
 
   private static function openingBalance_normalizeInvoiceDate($value): ?string
@@ -15617,9 +15616,6 @@ private function openingBalance_confirmOpeningBalanceProcess()
                     if ($invoiceNo === '') {
                         throw new \Exception('invoice number is empty');
                     }
-                    if ($by = \App\Support\OpeningBalanceGuard::takenBy($storeId, $invoiceNo, true)) {
-                        throw new \Exception("invoice number already exists ({$by})");
-                    }
                     $date = $this->tally_normaliseDate($exelRecord->invoice_date);
                     if (!$date) {
                         throw new \Exception("invalid date '{$exelRecord->invoice_date}'");
@@ -15627,6 +15623,9 @@ private function openingBalance_confirmOpeningBalanceProcess()
                     $balance = round((float) ($exelRecord->balance_amount ?? 0), $decimals);
                     if ($balance == 0) {
                         throw new \Exception('balance is zero');
+                    }
+                    if ($by = \App\Support\OpeningBalanceGuard::takenBy($storeId, $invoiceNo, $balance, true)) {
+                        throw new \Exception("same number and amount already exist ({$by})");
                     }
 
                     // positive balance = customer owes us (DR); negative = credit (CR)

@@ -91,11 +91,11 @@ class CustomerOpeningBalanceImport implements ToModel, WithHeadingRow, WithValid
             // Check if invoice already exists
             // (2026-12-07) shared check: the register AND the customers' outstanding rows, any customer of the
             // company, ignoring case and spaces (was: the register only, exact text) -- see OpeningBalanceGuard
-            $takenBy = \App\Support\OpeningBalanceGuard::takenBy((int) Auth::user()->store_id, (string) $invoiceNo);
+            $takenBy = \App\Support\OpeningBalanceGuard::takenBy((int) Auth::user()->store_id, (string) $invoiceNo, $drAmount - $crAmount);
 
             if ($takenBy) {
                 $this->errorCount++;
-                $this->errors[] = "Row: Invoice number already exists: '{$invoiceNo}' ({$takenBy})";
+                $this->errors[] = "Row: Same invoice number and amount already exist: '{$invoiceNo}' ({$takenBy})";
                 return null;
             }
 
