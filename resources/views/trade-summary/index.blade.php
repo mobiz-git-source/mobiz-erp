@@ -12,6 +12,7 @@
       'party_id' => $f['party_id'], 'user_id' => $f['user_id'], 'group_id' => $f['group_id'], 'category_id' => $f['category_id'], 'subcategory_id' => $f['subcategory_id'],
       'route_id' => $f['route_id'] ?? null, 'province_id' => $f['province_id'] ?? null,
   ], fn ($v) => $v !== null && $v !== '');
+  if ($isSales && empty($f['returns'])) $base['returns'] = '0';
   if (!empty($f['no_province'])) $base['province_id'] = 'none';
   if (!empty($f['no_route'])) $base['user_id'] = 'none';
   if (!empty($f['no_route_id'])) $base['route_id'] = 'none';
@@ -100,12 +101,17 @@
             <select name="category_id" id="category_id" class="fc"><option value="">All</option>@foreach($categories as $x)<option value="{{ $x->id }}" @selected($f['category_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
           <div class="w2 ts-x {{ $more ? 'on' : '' }}"><label for="subcategory_id">Sub-category</label>
             <select name="subcategory_id" id="subcategory_id" class="fc"><option value="">All</option>@foreach($subCategories as $x)<option value="{{ $x->id }}" @selected($f['subcategory_id'] == $x->id)>{{ $x->name }}</option>@endforeach</select></div>
+          @if($isSales)
+            {{-- (2026-12-07) sales returns deducted by default (net sales, as the van sale report) --}}
+            <div class="w2"><label for="returns">Sales returns</label>
+              <select name="returns" id="returns" class="fc"><option value="1" @selected($f['returns'])>Deducted (net sales)</option><option value="0" @selected(!$f['returns'])>Not deducted (invoices only)</option></select></div>
+          @endif
           <div style="margin-left:auto"><button type="submit" class="go"><i class="mdi mdi-filter-outline"></i> Show</button> <a class="rs" href="{{ url($c['url']) }}">Reset</a></div>
         </form>
       </div>
 
       <div class="mz-kpis" id="tsKpis">
-        <div class="mz-kpi"><span>{{ $isSales ? 'Sales' : 'Purchases' }} (incl. VAT)</span><b data-k="amount">–</b><small data-k="split">taxable + VAT</small></div>
+        <div class="mz-kpi"><span>{{ $isSales ? (!empty($f['returns']) ? 'Net sales' : 'Sales') : 'Purchases' }} (incl. VAT)</span><b data-k="amount">–</b><small data-k="split">taxable + VAT</small></div>
         <div class="mz-kpi"><span>{{ $isSales ? 'Invoices' : 'Purchases' }}</span><b data-k="docs">–</b><small data-k="avg">average –</small></div>
         <div class="mz-kpi"><span>{{ ucfirst($c['partyPlural']) }}</span><b data-k="parties">–</b><small>with a document in the period</small></div>
         <div class="mz-kpi"><span>Products</span><b data-k="products">–</b><small data-k="qty">quantity –</small></div>
@@ -141,6 +147,7 @@
   const DEC = {{ (int) $currencyDecimals }}, KIND = @json($c['kind']), VIEW = @json($f['view']), PARTY = @json($P);
   const BASE = @json($base), DATA_URL = @json(url($c['url'] . '/data')), TITLE = @json($c['title']);
   const DOC_URL = KIND === 'sales' ? @json(url('vanrsale/__ID__/view')) : null;
+  const RET = @json($isSales && !empty($f['returns'])), RET_URL = @json(url('so-return/__ID__/print'));   // (2026-12-07) returns deducted
   const nf = new Intl.NumberFormat(undefined, { minimumFractionDigits: DEC, maximumFractionDigits: DEC });
   const qf = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
   const eps = Math.pow(10, -DEC) / 2;
@@ -167,7 +174,8 @@
     sub: (KIND === 'sales' ? 'Sales' : 'Purchases') + ' per period with the change from the previous one. The split also sets the period columns of the table below. Click a period to open it.',
     url: (s) => DATA_URL + '?' + new URLSearchParams(Object.assign({}, BASE, { split: s })),
     cols: [
-      { k: 'amount', label: KIND === 'sales' ? 'Sales' : 'Purchases', chart: 'bar', color: KIND === 'sales' ? '#8fb3e3' : '#c4b5fd', total: 'sum' },
+      { k: 'amount', label: KIND === 'sales' ? (RET ? 'Net sales' : 'Sales') : 'Purchases', chart: 'bar', color: KIND === 'sales' ? '#8fb3e3' : '#c4b5fd', total: 'sum' },
+      ...(RET ? [{ k: 'returns', label: 'Returns', total: 'sum' }, { k: 'return_docs', label: 'Return notes', total: 'sum', fmt: (v) => Number(v || 0).toLocaleString(), csv: (v) => v }] : []),
       { k: 'taxable', label: 'Taxable', total: 'sum' },
       { k: 'vat', label: 'VAT', total: 'sum' },
       { k: 'docs', label: KIND === 'sales' ? 'Invoices' : 'Documents', chart: 'line', color: '#0f2a4d', total: 'sum', axis: 'right', fmt: (v) => Number(v || 0).toLocaleString(), csv: (v) => v },
@@ -185,9 +193,11 @@
   function kpis() {
     const t = data.totals, k = (n) => document.querySelector('#tsKpis [data-k="' + n + '"]');
     k('amount').textContent = nf.format(t.amount);
-    k('split').textContent = nf.format(t.taxable) + ' + VAT ' + nf.format(t.vat);
+    k('split').textContent = t.returns_on && t.returns
+      ? 'invoices ' + nf.format(t.gross) + ' − returns ' + nf.format(t.returns) + ' (' + t.return_docs.toLocaleString() + ')'
+      : nf.format(t.taxable) + ' + VAT ' + nf.format(t.vat);
     k('docs').textContent = t.docs.toLocaleString();
-    k('avg').textContent = 'average ' + nf.format(t.docs ? t.amount / t.docs : 0);
+    k('avg').textContent = 'average ' + nf.format(t.docs ? (t.returns_on ? t.gross : t.amount) / t.docs : 0);
     k('parties').textContent = t.parties.toLocaleString();
     k('products').textContent = t.products.toLocaleString();
     k('qty').textContent = 'quantity ' + qf.format(t.qty) + ' (mixed units)';
@@ -237,7 +247,8 @@
       const tot = [0, 0, 0, 0];
       rows.forEach((r) => {
         r.t.forEach((v, i) => tot[i] += v);
-        h += '<tr><td class="l">' + esc(r.date) + '</td><td class="l">' + (DOC_URL ? '<a href="' + DOC_URL.replace('__ID__', r.doc_id) + '" target="_blank">' + esc(r.doc) + '</a>' : esc(r.doc)) + '</td><td class="l">' + esc(r.party) + '</td><td class="l nm">' + esc(r.label) + (r.code ? '<small>' + esc(r.code) + '</small>' : '') + '</td><td class="l">' + esc(r.unit) + '</td>'
+        const du = r.ret ? RET_URL : DOC_URL;
+        h += '<tr' + (r.ret ? ' style="color:#b91c1c"' : '') + '><td class="l">' + esc(r.date) + '</td><td class="l">' + (du ? '<a href="' + du.replace('__ID__', r.doc_id) + '" target="_blank">' + esc(r.doc) + '</a>' : esc(r.doc)) + (r.ret ? ' <small>return</small>' : '') + '</td><td class="l">' + esc(r.party) + '</td><td class="l nm">' + esc(r.label) + (r.code ? '<small>' + esc(r.code) + '</small>' : '') + '</td><td class="l">' + esc(r.unit) + '</td>'
           + r.t.map((v, i) => '<td' + (i === 0 ? ' class="tt"' : '') + '>' + fm(v, i) + '</td>').join('') + '</tr>';
       });
       h += '</tbody><tfoot><tr><td class="l" colspan="5">Total</td>' + tot.map((v, i) => '<td>' + (i === 3 ? qf.format(v) : nf.format(v)) + '</td>').join('') + '</tr></tfoot>';

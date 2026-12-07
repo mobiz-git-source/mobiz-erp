@@ -319,7 +319,7 @@ Keywords: sales summary, purchase summary, route wise sales, emirates wise sales
 4. **Period comparison** splits the dates weekly, monthly, quarterly, half-yearly or yearly, with a graph and the change from the previous period. The same split gives the period columns of the table below (untick **Period columns** for totals only).
 5. In the table choose **Amount, Taxable, VAT or Quantity**, search, and click a column title to sort. **Share** is each row's part of the total.
 6. **Excel** downloads the table and a sheet per period; **Print** prints the page.
-Figures are confirmed documents after the invoice discount; returns are not deducted.
+Figures are confirmed documents after the invoice discount. In the sales summary confirmed sales returns are **deducted** (net sales, as in the van sale report), in the same row and period as their product / customer / route; **Sales returns: Not deducted** shows invoices only. The first tile shows invoices − returns, and Document lines lists the returns in red.
 
 ## Stock adjustment and stock take
 Keywords: stock adjustment, stock take, physical count, add stock, remove stock, damaged, expiry, write off
