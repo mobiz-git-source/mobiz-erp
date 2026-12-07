@@ -28,6 +28,8 @@
  {{-- (2026-12-07) cancel a draft --}}
  <form method="post" action="{{ route('payroll.increment.cancel', $increment->id) }}" style="display:inline" onsubmit="return confirm('Cancel increment {{ $increment->invoice_no }}? It stays in the list as Cancelled.')">@csrf
    <button type="submit" class="btn btn-outline-danger btn-sm">Cancel increment</button></form>
+ @elseif($increment->status === 'Approved' && $undoBlocker)
+ <p class="text-muted" style="font-size:.85rem"><i class="mdi mdi-lock-outline"></i> {{ $undoBlocker }}</p>
  @elseif($increment->status === 'Approved')
  {{-- (2026-12-07) wrong date or amount after approval: undo it (salary restored, back to Draft), correct, approve again --}}
  <form method="post" action="{{ route('payroll.increment.undo', $increment->id) }}" style="display:inline" onsubmit="return confirm('Undo the approval of {{ $increment->invoice_no }}?\n\nThe salary goes back to what it was before, its arrears (if any) are removed, and the increment becomes a Draft you can edit (date, amounts) and approve again, or cancel.\n\nNot possible once a payroll has been calculated with the new salary.')">@csrf
