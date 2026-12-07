@@ -312,9 +312,9 @@ Eliminations column: the inter-company accounts used by fund transfers; sales be
 Menus: Mobiz ticks Group › Consolidated … in admin › Menu for the group company; then give users access in User Access.
 
 ## Sales and purchase summary
-Keywords: sales summary, purchase summary, product wise sales, customer wise sales, supplier wise purchase, category sales, sales by month, sales comparison
+Keywords: sales summary, purchase summary, route wise sales, product wise sales, customer wise sales, supplier wise purchase, category sales, sales by month, sales comparison
 1. Open [Sales summary](/sales-summary) or [Purchase summary](/purchase-summary) (the button at the top switches between them).
-2. Choose the dates and **Show**: by product (one row per product and unit), by customer / supplier, by category, or document lines. **More filters**: salesman, customer group, product type, category, sub-category.
+2. Choose the dates and **Show**: by product (one row per product and unit), by customer / supplier, by sales executive, by route (when your company works with routes), by category, or document lines. **More filters**: salesman, route, customer group, product type, category, sub-category. In **By route** (or by sales executive), click a row to see its customers.
 3. The tiles give the total (with VAT), the number of invoices and the average, customers / suppliers and products.
 4. **Period comparison** splits the dates weekly, monthly, quarterly, half-yearly or yearly, with a graph and the change from the previous period. The same split gives the period columns of the table below (untick **Period columns** for totals only).
 5. In the table choose **Amount, Taxable, VAT or Quantity**, search, and click a column title to sort. **Share** is each row's part of the total.
