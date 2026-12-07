@@ -98975,14 +98975,28 @@ private function tradeSum_data(Request $request, string $kind)
             if ($rts->count() > 58) {
                 throw ValidationException::withMessages(['cols' => $rts->count() . ' routes are too many columns: filter by sales executive or emirate first.']);
             }
+            // (2026-12-07) a column per route by its name; "No route" / "Staff" only when there are such documents
+            $exists = function (callable $w) use ($c, $f) {
+                foreach (array_merge([$c], $f['returns'] ? $this->tradeSum_returnCfgs() : []) as $cc) {
+                    $q = $this->tradeSum_base($cc, $f, true, false, false);
+                    $w($q, $cc['head']);
+                    if ($q->exists()) return true;
+                }
+                return false;
+            };
+            $hasNone = $exists(fn ($q, $hh) => $q->whereNotNull("$hh.customer_id")->where(fn ($w) => $w->whereNull('customers.route_id')->orWhere('customers.route_id', 0)));
+            $hasStaff = $exists(fn ($q, $hh) => $q->whereNull("$hh.customer_id"));
             $buckets = [];
-            foreach ($rts as $rt) $buckets[] = ['key' => 'r' . $rt->id, 'start' => $f['from'], 'end' => $f['to'], 'label' => html_entity_decode((string) ($rt->code ?: $rt->name), ENT_QUOTES), 'title' => html_entity_decode((string) $rt->name, ENT_QUOTES), 'partial' => false, 'route_id' => (int) $rt->id];
-            $buckets[] = ['key' => 'none', 'start' => $f['from'], 'end' => $f['to'], 'label' => 'No route', 'title' => 'Customers without a route', 'partial' => false, 'route_id' => 'none'];
-            $buckets[] = ['key' => 'staff', 'start' => $f['from'], 'end' => $f['to'], 'label' => 'Staff', 'title' => 'Sales to employees (no customer)', 'partial' => false, 'route_id' => null];
-            $rIdx = array_flip($rids ? $rts->pluck('id')->map(fn ($v) => (int) $v)->all() : []);
-            $nIdx = count($buckets) - 2;
-            $caseOf = function (string $hh) use ($rIdx, $nIdx) {
-                $sql = "CASE WHEN $hh.customer_id IS NULL THEN " . ($nIdx + 1);
+            foreach ($rts as $rt) $buckets[] = ['key' => 'r' . $rt->id, 'start' => $f['from'], 'end' => $f['to'], 'label' => html_entity_decode((string) $rt->name, ENT_QUOTES),
+                'title' => html_entity_decode((string) $rt->name, ENT_QUOTES) . ($rt->code ? ' (' . $rt->code . ')' : ''), 'partial' => false, 'route_id' => (int) $rt->id];
+            $nIdx = $hasNone ? count($buckets) : 0;
+            if ($hasNone) $buckets[] = ['key' => 'none', 'start' => $f['from'], 'end' => $f['to'], 'label' => 'No route', 'title' => 'Customers without a route', 'partial' => false, 'route_id' => 'none'];
+            $sIdx = $hasStaff ? count($buckets) : 0;
+            if ($hasStaff) $buckets[] = ['key' => 'staff', 'start' => $f['from'], 'end' => $f['to'], 'label' => 'Staff', 'title' => 'Sales to employees (no customer)', 'partial' => false, 'route_id' => null];
+            if (!$buckets) $buckets[] = ['key' => 'none', 'start' => $f['from'], 'end' => $f['to'], 'label' => 'No route', 'title' => 'No sales', 'partial' => false, 'route_id' => 'none'];
+            $rIdx = array_flip($rts->pluck('id')->map(fn ($v) => (int) $v)->all());
+            $caseOf = function (string $hh) use ($rIdx, $nIdx, $sIdx) {
+                $sql = "CASE WHEN $hh.customer_id IS NULL THEN $sIdx";
                 foreach ($rIdx as $rid => $i) $sql .= " WHEN customers.route_id = $rid THEN $i";
                 return $sql . " ELSE $nIdx END";
             };
