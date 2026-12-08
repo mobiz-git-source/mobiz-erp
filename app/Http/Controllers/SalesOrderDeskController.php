@@ -69,7 +69,7 @@ class SalesOrderDeskController extends Controller
 
     public function index(Request $request)
     {
-        $users = User::Sales()->Store()->orderBy('name')->get(['id', 'name']);
+        $users = User::SalesPeople()->orderBy('name')->get(['id', 'name']);
         return view('sales-orders.index', [
             'users' => $users, 'dec' => $this->dec(), 'stages' => self::STAGES,
             'from' => now()->subMonths(3)->toDateString(), 'to' => now()->toDateString(),
