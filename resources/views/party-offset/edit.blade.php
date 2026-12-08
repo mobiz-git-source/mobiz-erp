@@ -54,8 +54,18 @@
                             </div>
                             <div class="col-md-4">
                                 <div class="form-group">
+                                    <div class="row">
+                                      <div class="col-6">
                                     <label for="amount_display">Offset Amount</label>
                                     <input type="text" id="amount_display" class="form-control" readonly value="{{ number_format($offset->amount,  $currencyDecimals) }}">
+                                      </div>
+                                      <div class="col-6">
+                                    {{-- (2026-12-08) payable selected minus receivable selected: what is still to be allocated --}}
+                                    <label for="difference_display">Difference</label>
+                                    <input type="text" id="difference_display" class="form-control" readonly value="{{ number_format(0, $currencyDecimals ?? 2) }}">
+                                      </div>
+                                    </div>
+                                    <small id="difference_hint" class="form-text text-muted"></small>
                                     <input type="hidden" name="amount" id="amount" value="{{ $offset->amount }}">
                                 </div>
                             </div>
@@ -295,6 +305,20 @@ function sumChecked(prefix) {
     return Math.round(total * 100) / 100;
 }
 
+// (2026-12-08) how much is still to be allocated, and on which side
+function showDifference(apTotal, arTotal) {
+    var diff = Math.round((apTotal - arTotal) * 100) / 100;
+    var box = document.getElementById('difference_display'), hint = document.getElementById('difference_hint');
+    var abs = Math.abs(diff).toFixed(currencyDecimals);
+    box.value = (diff < 0 ? '-' : '') + abs;
+    box.style.color = diff === 0 ? (apTotal > 0 ? '#15803d' : '') : '#b91c1c';
+    box.style.fontWeight = diff === 0 && apTotal === 0 ? '' : '600';
+    hint.innerHTML = diff > 0 ? 'Select <b>' + abs + '</b> more on the receivable (customer) side, or reduce the payable side.'
+        : diff < 0 ? 'Select <b>' + abs + '</b> more on the payable (supplier) side, or reduce the receivable side.'
+        : (apTotal > 0 ? 'Both sides match.' : '');
+    hint.style.color = diff === 0 ? '#15803d' : '#b91c1c';
+}
+
 function recalculate() {
     var apTotal = sumChecked('ap');
     var arTotal = sumChecked('ar');
@@ -304,6 +328,7 @@ function recalculate() {
     var matches = apTotal > 0 && apTotal === arTotal;
     document.getElementById('match-warning').style.display = (apTotal > 0 || arTotal > 0) && !matches ? 'block' : 'none';
     document.getElementById('amount_display').value = matches ? apTotal.toFixed(currencyDecimals) : (apTotal.toFixed(currencyDecimals) + ' / ' + arTotal.toFixed(currencyDecimals));
+    showDifference(apTotal, arTotal);
     document.getElementById('amount').value = matches ? apTotal : 0;
     document.getElementById('draft-btn').disabled = !matches;
     document.getElementById('confirm-btn').disabled = !matches;
