@@ -119,10 +119,18 @@ class SalesOrderDeskController extends Controller
                 ->selectRaw('(SELECT COALESCE(SUM(LEAST(COALESCE(d.invoiced_quantity,0), d.quantity)),0) FROM goods_out_order_detail d WHERE d.goods_out_id = o.id AND d.deleted_at IS NULL) AS iq')
                 ->selectRaw('(SELECT COUNT(*) FROM goods_out_order_detail d WHERE d.goods_out_id = o.id AND d.deleted_at IS NULL) AS n_lines');
         };
+        // (2026-12-08) also an order of zero value that nothing was invoiced from (no prices, only free items, or no
+        // lines at all): it showed under Invoiced and could not be opened to fix it (SO17323)
         $openFilter = fn ($b) => $b->where('o.status', 1)->where('o.close_status', 0)
-            ->whereExists(fn ($x) => $x->select(DB::raw(1))->from('goods_out_order_detail as dx')->whereColumn('dx.goods_out_id', 'o.id')
-                ->whereNull('dx.deleted_at')->where('dx.quantity', '>', 0)->where('dx.amount', '>', 0)
-                ->whereRaw('COALESCE(dx.invoiced_quantity, 0) < dx.quantity'));
+            ->where(fn ($w) => $w
+                ->whereExists(fn ($x) => $x->select(DB::raw(1))->from('goods_out_order_detail as dx')->whereColumn('dx.goods_out_id', 'o.id')
+                    ->whereNull('dx.deleted_at')->where('dx.quantity', '>', 0)->where('dx.amount', '>', 0)
+                    ->whereRaw('COALESCE(dx.invoiced_quantity, 0) < dx.quantity'))
+                ->orWhere(fn ($z) => $z
+                    ->whereNotExists(fn ($x) => $x->select(DB::raw(1))->from('goods_out_order_detail as dz')->whereColumn('dz.goods_out_id', 'o.id')
+                        ->whereNull('dz.deleted_at')->where(fn ($v) => $v->where('dz.amount', '>', 0)->orWhere('dz.invoiced_quantity', '>', 0)))
+                    ->whereNotExists(fn ($x) => $x->select(DB::raw(1))->from('delivery_note as dnz')->whereColumn('dnz.so_id', 'o.id')
+                        ->where('dnz.status', 1)->where('dnz.convert_to_sale', 1)->whereNull('dnz.deleted_at'))));
 
         // open orders: any date (same rule and indexes as the SO dashboard). Without a search they are kept a minute
         // (paging, tabs and sorting do not read them again); any save, close or cancel of an order starts afresh.
