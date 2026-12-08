@@ -340,8 +340,10 @@
   function fillUnits($row, id, unitId) {
     var p = BYID[id], $u = $row.find('.unit-select').empty();
     if (!p) { $u.append('<option value="">Unit</option>'); return null; }
+    // (2026-12-08) a product with more than one unit: the user picks the unit (was: the first unit, silently)
+    if (p.u.length !== 1) $u.append('<option value="">Unit</option>');
     p.u.forEach(function (u) { $u.append(new Option(u[1], u[0])); });
-    var chosen = unitId && p.u.some(function (u) { return +u[0] === +unitId; }) ? unitId : (p.u[0] ? p.u[0][0] : '');
+    var chosen = unitId && p.u.some(function (u) { return +u[0] === +unitId; }) ? unitId : (p.u.length === 1 ? p.u[0][0] : '');
     $u.val(String(chosen));
     showStock($row);
     return chosen;
@@ -468,10 +470,22 @@
   $(document).on('change', '#editable-table .item-select', function () {
     var $row = $(this).closest('tr'), id = $(this).val();
     if (!id) { $row.find('.unit-select').html('<option value="">Unit</option>'); $row.find('.mrp').val(''); calculateRowTotal($row); calculateTotal(); return; }
-    fillUnits($row, id, null);
-    priceFor($row).then(function () { $row.find('.quantity').trigger('focus'); });
+    nextAfterProduct($row, fillUnits($row, id, null), false);
   });
-  $(document).on('change', '#editable-table .unit-select', function () { var $row = $(this).closest('tr'); showStock($row); priceFor($row); });
+  // one unit: price and on to the quantity; more than one: the unit list is next
+  function nextAfterProduct($row, unit, scanned) {
+    if (unit) { priceFor($row).then(function () { var $q = $row.find('.quantity').trigger('focus'); if (scanned) $q.select(); }); return; }
+    $row.find('.mrp').val(''); calculateRowTotal($row); calculateTotal();
+    var u = $row.find('.unit-select').trigger('focus')[0];
+    try { if (u && u.showPicker) u.showPicker(); } catch (e) { /* not allowed without a click in some browsers: focus is enough */ }
+  }
+  $(document).on('change', '#editable-table .unit-select', function () {
+    var $row = $(this).closest('tr'); showStock($row);
+    priceFor($row).then(function () { if ($row.find('.unit-select').val()) $row.find('.quantity').trigger('focus').select(); });
+  });
+  $(document).on('keydown', '#editable-table .unit-select', function (e) {
+    if (e.key === 'Enter' && this.value) { e.preventDefault(); $(this).closest('tr').find('.quantity').trigger('focus').select(); }
+  });
   $(document).on('input change', '#editable-table .quantity, #editable-table .mrp', function () {
     var $row = $(this).closest('tr');
     if ($(this).hasClass('quantity') && $('#validate_qty_in_so').val() === 'validate_qty_in_so') {
@@ -501,8 +515,8 @@
     this.style.borderColor = ''; this.value = '';
     var $empty = $('#editable-table tbody tr').filter(function () { return !$(this).find('.item-select').val(); }).first();
     var $row = $empty.length ? $empty : addRow();
-    setProduct($row, p.id); fillUnits($row, p.id, null); $row.find('.quantity').val(1);
-    priceFor($row).then(function () { $row.find('.quantity').trigger('focus').select(); });
+    setProduct($row, p.id); $row.find('.quantity').val(1);
+    nextAfterProduct($row, fillUnits($row, p.id, null), true);
   });
   $('#sbUseAddr').on('click', function () { if (cust && cust.address) $('#delivery_location').val(cust.address.substr(0, 200)); });
   $(document).on('click', '#sbCust [data-copy]', function () {
