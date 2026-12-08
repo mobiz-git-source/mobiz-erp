@@ -33421,7 +33421,7 @@ private function sales_orderCurrency(Request $request): array
             if ($request->boolean('fresh')) Cache::forget($key);
             // (2026-11-30) 5 minutes (was 2): the open-orders scan is still 1.7 s on store 16 when it expires
             $data = Cache::remember($key, 300, fn () => $this->sales_soDashboardData($storeId, $from, $to, $uid) + ['built' => now()->toDateTimeString()]);
-            $users = User::Sales()->Store()->orderBy('name')->get(['id', 'name']);
+            $users = User::SalesPeople()->orderBy('name')->get(['id', 'name']);
             return view('van-salesorder.dashboard', $data + compact('from', 'to', 'uid', 'users') + ['decimals' => $this->sales_decimalsForCurrency(null, $storeId)]);
         } catch (\Throwable $e) {
             Log::error('Sales order dashboard failed', ['error' => $e->getMessage(), 'at' => $e->getFile() . ':' . $e->getLine()]);

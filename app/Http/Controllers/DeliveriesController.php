@@ -41,7 +41,7 @@ class DeliveriesController extends Controller
         return view('deliveries.index', [
             'tab' => array_key_exists((string) $request->tab, self::TABS) ? $request->tab : 'pick',
             'tabs' => self::TABS,
-            'users' => User::Sales()->Store()->orderBy('name')->get(['id', 'name']),
+            'users' => User::SalesPeople()->orderBy('name')->get(['id', 'name']),
             'drivers' => User::Driver()->Store()->orderBy('name')->get(['id', 'name']),
             'dec' => (int) (\App\Models\Currancy::Store()->where('is_default', 1)->whereNull('deleted_at')->value('no_of_decimals') ?? 2),
         ]);

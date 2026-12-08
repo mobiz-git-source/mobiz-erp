@@ -83,6 +83,21 @@ class User extends Authenticatable implements JWTSubject
     {
          return $query->where('rol_id',2);
     }
+    /**
+     * (2026-12-08) The people a sales-order filter lists: anyone of the company who has saved a sales order, has a
+     * salesman role in the app (an app role named like "sales"), or the web Sales role. Was the web Sales role only
+     * (rol_id 2), which most sales executives don't have: they use the app.
+     */
+    public function scopeSalesPeople($query)
+    {
+        $sid = (int) Auth::user()->store_id;
+        return $query->where('users.store_id', $sid)->where(function ($w) use ($sid) {
+            $w->whereIn('users.id', fn ($q) => $q->select('user_id')->from('goods_out_order')->where('store_id', $sid)->whereNotNull('user_id'))
+              ->orWhereIn('users.app_rol_id', fn ($q) => $q->select('id')->from('app_user_rol')->where('name', 'like', '%sale%'))
+              ->orWhere('users.rol_id', 2);
+        });
+    }
+
     public function scopeSalesExecutive($query)
     {
         return $query->where('app_rol_id', 5)->orWhere('app_rol_id', 2);
