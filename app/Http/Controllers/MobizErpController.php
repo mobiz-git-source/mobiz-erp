@@ -55404,6 +55404,200 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
     }
 
     /**
+     * (2026-12-09) The app's Collections screen (opens from the Collected tile): receipts of the period, web and app,
+     * confirmed only, newest first, with totals by kind and salesman.
+     * period (+ from / to) as the dashboard; kind = all | cash | cheque | bank; user_id; q = receipt no / customer;
+     * page, per.
+     */
+    public function collections_app(Request $request): array
+    {
+        $sid = $this->dashboard_sid();
+        $p = $this->dashboard_period($request);
+        $kindSql = fn (string $col) => "CASE WHEN LOWER($col) LIKE '%cheque%' OR LOWER($col) LIKE '%pdc%' THEN 'cheque'
+                                              WHEN LOWER($col) LIKE '%cash%' THEN 'cash' ELSE 'bank' END";
+
+        $web = DB::table('cheque_collection_group_customer as w')
+            ->leftJoin('customers as wc', fn ($j) => $j->on('wc.id', '=', 'w.customer_group_id')->where('w.payment_type', 'Individual'))
+            ->leftJoin('customer_groups as wg', fn ($j) => $j->on('wg.id', '=', 'w.customer_group_id')->where(fn ($x) => $x->whereNull('w.payment_type')->orWhere('w.payment_type', '<>', 'Individual')))
+            ->leftJoin('users as wu', 'wu.id', '=', 'w.user_id')
+            ->where('w.store_id', $sid)->where('w.status', 2)->whereBetween('w.in_date', [$p['from'], $p['to']])
+            ->selectRaw("CONCAT('w', w.id) uid, w.id, 'web' src, w.invoice_no receipt_no, w.in_date date, w.in_time time_,
+                COALESCE(wc.name, wg.name) customer, w.collection_type type_, " . $kindSql('w.collection_type') . " kind,
+                w.amount amount, w.user_id user_id, wu.name user_name, w.cheque_no cheque_no, w.cheque_date cheque_date, w.bank bank");
+        $this->dashboard_live($web, 'cheque_collection_group_customer', 'w');
+
+        $app = DB::table('payment_collection_master as a')
+            ->leftJoin('customers as ac', 'ac.id', '=', 'a.customer_id')
+            ->leftJoin('users as au', 'au.id', '=', 'a.user_id')
+            ->where('a.store_id', $sid)->where('a.status', 2)->whereBetween('a.in_date', [$p['from'], $p['to']])
+            ->selectRaw("CONCAT('a', a.id) uid, a.id, 'app' src, a.voucher_no receipt_no, a.in_date date, a.in_time time_,
+                ac.name customer, a.collection_type type_, " . $kindSql('a.collection_type') . " kind,
+                a.total_amount amount, a.user_id user_id, au.name user_name, a.cheque_no cheque_no, a.cheque_date cheque_date, a.bank bank");
+        $this->dashboard_live($app, 'payment_collection_master', 'a');
+
+        $all = DB::query()->fromSub($web->unionAll($app), 'r');
+        $kind = in_array($request->query('kind'), ['cash', 'cheque', 'bank'], true) ? $request->query('kind') : 'all';
+        $userId = (int) $request->query('user_id', 0);
+        $term = trim((string) $request->query('q', ''));
+
+        $filtered = (clone $all)
+            ->when($kind !== 'all', fn ($q) => $q->where('r.kind', $kind))
+            ->when($userId > 0, fn ($q) => $q->where('r.user_id', $userId))
+            ->when($term !== '', function ($q) use ($term) {
+                $like = '%' . addcslashes($term, '%_\\') . '%';
+                $q->where(fn ($w) => $w->where('r.receipt_no', 'like', $like)->orWhere('r.customer', 'like', $like)
+                    ->orWhere('r.cheque_no', 'like', $like));
+            });
+
+        // totals of the whole period (the chips), then of what is filtered
+        $byKind = (clone $all)->groupBy('r.kind')->selectRaw('r.kind k, COALESCE(SUM(r.amount),0) v, COUNT(*) n')->get()->keyBy('k');
+        $byUser = (clone $all)->groupBy('r.user_id', 'r.user_name')->selectRaw('r.user_id id, r.user_name name, COALESCE(SUM(r.amount),0) v, COUNT(*) n')
+            ->orderByDesc('v')->get();
+        $sum = (clone $filtered)->selectRaw('COALESCE(SUM(r.amount),0) v, COUNT(*) n')->first();
+
+        $per = min(100, max(10, (int) $request->query('per', 30)));
+        $page = max(1, (int) $request->query('page', 1));
+        $rows = (clone $filtered)->orderByDesc('r.date')->orderByDesc('r.time_')->orderByDesc('r.id')
+            ->offset(($page - 1) * $per)->limit($per)->get()
+            ->map(fn ($r) => [
+                'id' => $r->uid, 'source' => $r->src, 'receipt_no' => $r->receipt_no, 'date' => substr((string) $r->date, 0, 10),
+                'time' => $r->time_ ? substr((string) $r->time_, 0, 5) : null, 'customer' => $r->customer ?: '-',
+                'type' => $r->type_, 'kind' => $r->kind, 'amount' => (float) $r->amount,
+                'user' => $r->user_name ?: ($r->user_id ? 'User ' . $r->user_id : 'Office'),
+                'cheque_no' => $r->cheque_no ?: null, 'cheque_date' => $r->cheque_date ? substr((string) $r->cheque_date, 0, 10) : null,
+                'bank' => $r->bank ?: null,
+            ])->all();
+
+        $prevWeb = DB::table('cheque_collection_group_customer')->where('store_id', $sid)->where('status', 2)->whereBetween('in_date', [$p['prev_from'], $p['prev_to']]);
+        $this->dashboard_live($prevWeb, 'cheque_collection_group_customer');
+        $prevApp = DB::table('payment_collection_master')->where('store_id', $sid)->where('status', 2)->whereBetween('in_date', [$p['prev_from'], $p['prev_to']]);
+        $this->dashboard_live($prevApp, 'payment_collection_master');
+
+        $kinds = [];
+        foreach (['cash' => 'Cash', 'cheque' => 'Cheque / PDC', 'bank' => 'Bank / card'] as $k => $l) {
+            $kinds[] = ['key' => $k, 'label' => $l, 'value' => (float) ($byKind[$k]->v ?? 0), 'count' => (int) ($byKind[$k]->n ?? 0)];
+        }
+        return [
+            'period' => $p, 'currency_decimals' => $this->dashboard_decimals(),
+            'total' => (float) array_sum(array_column($kinds, 'value')), 'count' => (int) array_sum(array_column($kinds, 'count')),
+            'prev' => (float) $prevWeb->sum('amount') + (float) $prevApp->sum('total_amount'),
+            'by_kind' => $kinds,
+            'by_user' => $byUser->map(fn ($u) => ['id' => (int) $u->id, 'name' => $u->name ?: ($u->id ? 'User ' . $u->id : 'Office'),
+                'value' => (float) $u->v, 'count' => (int) $u->n])->all(),
+            'filtered' => ['kind' => $kind, 'user_id' => $userId, 'q' => $term, 'total' => (float) ($sum->v ?? 0), 'count' => (int) ($sum->n ?? 0)],
+            'rows' => $rows, 'page' => $page, 'per' => $per,
+        ];
+    }
+
+    /**
+     * (2026-12-09) The app's Receivables screen (opens from the Receivable tile): one row per customer who owes,
+     * with balance, overdue, oldest overdue days and credit limit. Same rows as the dashboard / Customer Ageing.
+     * filter = all | overdue | over_limit | credit; sort = balance | overdue | days | name; q = name / code; page, per.
+     */
+    public function receivables_app(Request $request): array
+    {
+        $bal = '(COALESCE(io.amount,0) - COALESCE(io.paid,0))';
+        $due = self::creditDueSql('COALESCE(io.invoice_date, DATE(io.created_at))', 'c.credit_days');
+        $base = $this->dashboard_receivableQuery()->whereRaw('COALESCE(io.amount,0) <> COALESCE(io.paid,0)');
+
+        $agg = (clone $base)->groupBy('io.customer_id', 'c.name', 'c.code', 'c.credit_limit', 'c.credit_days', 'c.contact_number', 'c.whatsapp_number')
+            ->selectRaw("io.customer_id id, c.name, c.code, c.credit_limit, c.credit_days, c.contact_number phone, c.whatsapp_number whatsapp,
+                SUM($bal) balance,
+                SUM(CASE WHEN $bal > 0 AND $due < CURDATE() THEN $bal ELSE 0 END) overdue,
+                MAX(CASE WHEN $bal > 0 AND $due < CURDATE() THEN DATEDIFF(CURDATE(), $due) ELSE 0 END) days,
+                SUM(CASE WHEN $bal > 0 THEN 1 ELSE 0 END) open_count");
+        $rowsQ = DB::query()->fromSub($agg, 'x');
+
+        $tot = (clone $rowsQ)->selectRaw('COALESCE(SUM(CASE WHEN x.balance > 0 THEN x.balance ELSE 0 END),0) owed,
+                COALESCE(SUM(CASE WHEN x.balance < 0 THEN x.balance ELSE 0 END),0) credits,
+                COALESCE(SUM(x.overdue),0) overdue, SUM(x.balance > 0) customers, SUM(x.overdue > 0) overdue_customers,
+                SUM(x.credit_limit > 0 AND x.balance > x.credit_limit) over_limit')->first();
+
+        $filter = in_array($request->query('filter'), ['overdue', 'over_limit', 'credit'], true) ? $request->query('filter') : 'all';
+        $term = trim((string) $request->query('q', ''));
+        $q = (clone $rowsQ)
+            ->when($filter === 'all', fn ($w) => $w->where('x.balance', '>', 0))
+            ->when($filter === 'overdue', fn ($w) => $w->where('x.overdue', '>', 0))
+            ->when($filter === 'over_limit', fn ($w) => $w->where('x.credit_limit', '>', 0)->whereColumn('x.balance', '>', 'x.credit_limit'))
+            ->when($filter === 'credit', fn ($w) => $w->where('x.balance', '<', 0))
+            ->when($term !== '', function ($w) use ($term) {
+                $like = '%' . addcslashes($term, '%_\\') . '%';
+                $w->where(fn ($x) => $x->where('x.name', 'like', $like)->orWhere('x.code', 'like', $like));
+            });
+        $sort = in_array($request->query('sort'), ['overdue', 'days', 'name'], true) ? $request->query('sort') : 'balance';
+        match ($sort) {
+            'overdue' => $q->orderByDesc('x.overdue'),
+            'days' => $q->orderByDesc('x.days'),
+            'name' => $q->orderBy('x.name'),
+            default => $filter === 'credit' ? $q->orderBy('x.balance') : $q->orderByDesc('x.balance'),
+        };
+        $per = min(100, max(10, (int) $request->query('per', 30)));
+        $page = max(1, (int) $request->query('page', 1));
+        $total = (clone $q)->count();
+        $rows = $q->orderBy('x.id')->offset(($page - 1) * $per)->limit($per)->get()->map(fn ($r) => [
+            'id' => (int) $r->id, 'name' => $r->name, 'code' => $r->code, 'balance' => (float) $r->balance,
+            'overdue' => (float) $r->overdue, 'days' => (int) $r->days, 'open_count' => (int) $r->open_count,
+            'credit_limit' => (float) ($r->credit_limit ?? 0), 'credit_days' => (int) ($r->credit_days ?? 0),
+            'phone' => $r->phone ?: null, 'whatsapp' => $r->whatsapp ?: null,
+        ])->all();
+
+        return [
+            'currency_decimals' => $this->dashboard_decimals(),
+            'summary' => ['owed' => (float) $tot->owed, 'credits' => (float) $tot->credits, 'overdue' => (float) $tot->overdue,
+                'customers' => (int) $tot->customers, 'overdue_customers' => (int) $tot->overdue_customers, 'over_limit' => (int) $tot->over_limit],
+            'filter' => $filter, 'sort' => $sort, 'rows' => $rows, 'total' => $total, 'page' => $page, 'per' => $per,
+        ];
+    }
+
+    /** (2026-12-09) One customer's open items for the app's Receivables screen (tap on a customer). */
+    public function receivable_app(Request $request, int $customerId): array
+    {
+        $sid = $this->dashboard_sid();
+        $c = DB::table('customers')->where('store_id', $sid)->where('id', $customerId)
+            ->first(['id', 'name', 'code', 'credit_limit', 'credit_days', 'contact_number', 'whatsapp_number', 'email', 'address']);
+        if (!$c) {
+            throw new \RuntimeException('Customer not found.');
+        }
+        $bal = '(COALESCE(io.amount,0) - COALESCE(io.paid,0))';
+        $dateExpr = 'COALESCE(io.invoice_date, DATE(io.created_at))';
+        $due = self::creditDueSql($dateExpr, 'c.credit_days');
+        $items = $this->dashboard_receivableQuery()->where('io.customer_id', $customerId)
+            ->whereRaw('COALESCE(io.amount,0) <> COALESCE(io.paid,0)')
+            ->selectRaw("io.id, io.invoice_no, io.invoice_type, $dateExpr date_, $due due_, io.amount, io.paid, $bal balance,
+                DATEDIFF(CURDATE(), $due) days")
+            ->orderByRaw("$dateExpr")->orderBy('io.id')->limit(300)->get()
+            ->map(fn ($r) => [
+                'id' => (int) $r->id, 'invoice_no' => $r->invoice_no, 'type' => $r->invoice_type ?: 'Invoice',
+                'date' => substr((string) $r->date_, 0, 10), 'due_date' => substr((string) $r->due_, 0, 10),
+                'amount' => (float) $r->amount, 'paid' => (float) $r->paid, 'balance' => (float) $r->balance,
+                'days_overdue' => ((float) $r->balance > 0 && (int) $r->days > 0) ? (int) $r->days : 0,
+            ])->all();
+
+        $last = DB::table('payment_collection_master')->where('store_id', $sid)->where('customer_id', $customerId)->where('status', 2)
+            ->orderByDesc('in_date')->orderByDesc('id')->first(['voucher_no', 'in_date', 'total_amount']);
+        $lastWeb = DB::table('cheque_collection_group_customer')->where('store_id', $sid)->where('customer_group_id', $customerId)
+            ->where('payment_type', 'Individual')->where('status', 2)->orderByDesc('in_date')->orderByDesc('id')
+            ->first(['invoice_no', 'in_date', 'amount']);
+        $lastReceipt = null;
+        if ($last || $lastWeb) {
+            $useWeb = $lastWeb && (!$last || (string) $lastWeb->in_date > (string) $last->in_date);
+            $lastReceipt = $useWeb
+                ? ['receipt_no' => $lastWeb->invoice_no, 'date' => substr((string) $lastWeb->in_date, 0, 10), 'amount' => (float) $lastWeb->amount]
+                : ['receipt_no' => $last->voucher_no, 'date' => substr((string) $last->in_date, 0, 10), 'amount' => (float) $last->total_amount];
+        }
+
+        $sumBal = array_sum(array_column($items, 'balance'));
+        $sumOver = array_sum(array_map(fn ($i) => $i['days_overdue'] > 0 ? $i['balance'] : 0, $items));
+        return [
+            'currency_decimals' => $this->dashboard_decimals(),
+            'customer' => ['id' => (int) $c->id, 'name' => $c->name, 'code' => $c->code, 'credit_limit' => (float) ($c->credit_limit ?? 0),
+                'credit_days' => (int) ($c->credit_days ?? 0), 'phone' => $c->contact_number ?: null, 'whatsapp' => $c->whatsapp_number ?: null,
+                'email' => $c->email ?: null, 'address' => $c->address ?: null],
+            'balance' => (float) $sumBal, 'overdue' => (float) $sumOver, 'last_receipt' => $lastReceipt, 'items' => $items,
+        ];
+    }
+
+    /**
      * The app's PDC screen: pending cheques, receipts (in) by default.
      * due = overdue | today | week (next 7 days) | later | all; direction = in | out | all; q = cheque no / party / ref.
      */

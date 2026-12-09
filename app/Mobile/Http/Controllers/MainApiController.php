@@ -1094,7 +1094,32 @@ public function customer_edit_post(Request $request)
     {
         try {
 
-            if($results=Customer::Store($request->store_id)->Route($request->route_id)->orderBy('name', 'ASC')->get()){ 
+            // (2026-12-09) the app sometimes asks before it has loaded the user's route / company (store_id=null,
+            // route_id=null): 'null' matched no customer and the Shops screen said "No Data" until the app was reopened.
+            // Fill them in from the signed-in user instead.
+            $storeId = $request->store_id;
+            $routeId = $request->route_id;
+            if (!is_numeric($storeId) || !is_numeric($routeId)) {
+                try {
+                    $u = \Illuminate\Support\Facades\Auth::guard('api')->user();
+                } catch (\Throwable $e) {
+                    $u = null;
+                }
+                if ($u) {
+                    if (!is_numeric($storeId)) {
+                        $storeId = $u->store_id;
+                    }
+                    if (!is_numeric($routeId)) {
+                        $routeId = in_array((int) $u->rol_id, [4, 5], true)
+                            ? (\App\Mobile\Models\RouteAssign::where('user_id', $u->id)->value('route_id') ?? 0)
+                            : \App\Mobile\Models\RouteAssign::where('user_id', $u->id)->value('route_id');
+                    }
+                }
+            }
+            if (!is_numeric($storeId) || !is_numeric($routeId)) {
+                return response()->json(['data' => [], 'success' => false, 'messages' => ['Your route is not loaded yet. Please try again.']], 422);
+            }
+            if($results=Customer::Store($storeId)->Route($routeId)->orderBy('name', 'ASC')->get()){ 
                 return response()->json(['data'=>$results,'success'=>true,'messages'=>['Data']]);
             }
             else{

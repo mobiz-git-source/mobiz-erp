@@ -82,6 +82,10 @@ Route::get('manager_dashboard', [MainApiController::class,'manager_dashboard']);
 // (2026-12-07) the new management dashboard (same figures as the web dashboard) and its PDC screen. Login token needed.
 Route::get('management/dashboard', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'dashboard']);
 Route::get('management/pdc', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'pdc']);
+// (2026-12-09) the screens behind the Collected and Receivable tiles
+Route::get('management/collections', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'collections']);
+Route::get('management/receivables', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'receivables']);
+Route::get('management/receivables/{id}', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'receivable'])->whereNumber('id');
 
 Route::get('vanrequest.index', [VanRequestApiController::class,'index']);
 Route::get('vanrequest.index.search', [VanRequestApiController::class,'index_search']);
