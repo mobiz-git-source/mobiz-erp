@@ -62,11 +62,17 @@
     <div class="form-group row">
         <label class="col-sm-2 col-form-label required">User Type</label>
         <div class="col-sm-9">
+            @if(\App\Support\StoreApp::allowed())
             <select class="form-control form-control-lg" id="user_type" name="user_type">
                 <option value="web">Web User</option>
                 <option value="app">App User</option>
                 <option value="both">Both</option>
             </select>
+            @else
+            {{-- (2026-12-09) the company has no mobile app: web users only --}}
+            <select class="form-control form-control-lg" id="user_type" name="user_type"><option value="web" selected>Web User</option></select>
+            <small class="text-muted">The mobile app is not part of this company's plan.</small>
+            @endif
         </div>
     </div>
 </div>

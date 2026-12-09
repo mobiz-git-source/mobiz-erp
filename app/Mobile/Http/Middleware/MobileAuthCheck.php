@@ -47,6 +47,13 @@ class MobileAuthCheck
         if (!$problem && $request->filled('store_id') && (int) $request->input('store_id') !== (int) $user->store_id) {
             $problem = 'store_id ' . (int) $request->input('store_id') . ' is not the user\'s company (' . (int) $user->store_id . ')';
         }
+        // (2026-12-09) a Web user, or a company without the mobile app, may not use the app: signed-in phones are logged
+        // out (401: the app goes back to its login page, where the login itself says why). Always, whatever the mode.
+        if (!$problem && $user instanceof \App\Models\User
+            && (strtolower((string) ($user->user_type ?? '')) === 'web' || !\App\Support\StoreApp::allowed((int) $user->store_id))) {
+            return response()->json(['data' => new \stdClass(), 'success' => false,
+                'messages' => ['This login can no longer use the app. Please log in again.']], 401);
+        }
         if (!$problem) return $next($request);
 
         // one line per endpoint and problem per hour (log mode would otherwise write one per call)

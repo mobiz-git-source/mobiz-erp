@@ -11,7 +11,7 @@ use App\Admin\Models\User;
 class Store extends Model
 {
     protected $table = 'store';
-    protected $fillable = ['id','code','name','comapny_id','logo','address','emirate','country','contact_number','whatsapp_number','email','username','password','no_of_users','suscription_end_date','buffer_days','description','trn','invoice_heading','invoice_company_name','invoice_footer','status','allow_access','display_store_name','watermark_logo','qr','fax','name_ar','login_page_logo'];
+    protected $fillable = ['id','code','name','comapny_id','logo','address','emirate','country','contact_number','whatsapp_number','email','username','password','no_of_users','suscription_end_date','buffer_days','description','trn','invoice_heading','invoice_company_name','invoice_footer','status','allow_access','display_store_name','watermark_logo','qr','fax','name_ar','login_page_logo','ai_assistant','app_allowed'];
     use HasFactory,SoftDeletes;
 
     // (2026-12-01) a renewal or an "allow access" change takes effect at once (App\Http\Middleware\SubscriptionGate caches it)
@@ -30,6 +30,9 @@ class Store extends Model
     // (2026-12-07) country and emirate (they are not in the validated fields, so they were never saved on create)
     $data['country'] = $request->country;
     $data['emirate'] = $request->emirate;
+    // (2026-12-09) AI assistant and mobile app, set here per company
+    $data['ai_assistant'] = (int) $request->input('ai_assistant', 0) === 1 ? 1 : 0;
+    if (\App\Support\StoreApp::hasColumn()) $data['app_allowed'] = (int) $request->input('app_allowed', 1) === 1 ? 1 : 0;
     
     // (2026-11-25) this used to stop here ("return self::create(...)"), so the company's admin login, its document
     // numbers and the next company code were never made and a new company could not log in.
@@ -268,6 +271,9 @@ class Store extends Model
         $data['contact_number'] = $request->contact_number;
               $data['name_ar'] = $request->name_ar;
                $data['allow_access'] = $request->allow_access;
+               // (2026-12-09) AI assistant and mobile app, set here per company
+               if ($request->has('ai_assistant')) $data['ai_assistant'] = (int) $request->ai_assistant === 1 ? 1 : 0;
+               if ($request->has('app_allowed') && \App\Support\StoreApp::hasColumn()) $data['app_allowed'] = (int) $request->app_allowed === 1 ? 1 : 0;
 
     $store->update($data);
 }
