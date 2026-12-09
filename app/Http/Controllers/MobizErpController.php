@@ -152929,10 +152929,12 @@ private function quotation_proposalData($quotation, $store, int $dec): array
         foreach ($d->quotationActivities->sortBy(fn ($a) => [(int) ($a->activity->sequence ?? 0), $a->id]) as $a) {
             $amt = (float) ($a->amount ?? 0); $vat = (float) ($a->tax ?? 0);
             $g = trim((string) ($a->activity->group->name ?? 'Services')) ?: 'Services';
-            $groups[$g][] = ['name' => $a->activity->name ?? 'Service', 'amount' => $amt, 'vat' => $vat, 'total' => $amt + $vat, 'gov' => $vat == 0.0];
+            // (2026-12-09) an activity's "name" holds its product id: the name is the product's
+            $nm = $a->activity->product->name ?? $a->activity->name ?? 'Service';
+            $groups[$g][] = ['name' => $nm, 'amount' => $amt, 'vat' => $vat, 'total' => $amt + $vat, 'gov' => $vat == 0.0];
             $lt[$vat == 0.0 ? 'gov' : 'pro'] += $amt; $lt['vat'] += $vat; $lt['total'] += $amt + $vat;
             if (!isset($stages[$g])) $stages[$g] = ['name' => $g, 'items' => []];
-            $stages[$g]['items'][$a->activity->name ?? 'Service'] = true;
+            $stages[$g]['items'][$nm] = true;
         }
         foreach ($lt as $k => $v) $tot[$k] += $v;
         $c = $d->country;
@@ -153051,7 +153053,7 @@ public function quotation_proposalPdf(Quotation $quotation)
                 continue;
             }
 
-            $activityName = $activity->activity->name ?? 'Unknown Activity';
+            $activityName = $activity->activity->product->name ?? $activity->activity->name ?? 'Unknown Activity';   // (2026-12-09) name holds the product id
             $groupName = '';
             
             if ($activity->activity->group) {
@@ -153431,7 +153433,7 @@ public function quotation_Awaiting_Approval_index()
     $isApprover = $r && ((int) $r->is_operations_manager === 1 || (int) $r->is_operations_executive === 1 || (int) $r->is_marketing_manager === 1);
     $isAdmin = $r && (int) $r->is_admin === 1;
     $quotations = Quotation::with(['customer', 'contactPerson', 'user', 'approver', 'details.trademark', 'details.country', 'details.class', 'details.job',
-            'details.activities' => fn ($q) => $q->orderBy('id'), 'details.activities.activity.group'])
+            'details.activities' => fn ($q) => $q->orderBy('id'), 'details.activities.activity.group', 'details.activities.activity.product'])
         ->where('store_id', $user->store_id)->where('status', 'Awaiting Approval - internal')
         ->when(!$isAdmin, fn ($q) => $isApprover ? $q->where('approver_id', $user->id) : $q->whereRaw('1 = 0'))
         ->orderBy('id')->get();

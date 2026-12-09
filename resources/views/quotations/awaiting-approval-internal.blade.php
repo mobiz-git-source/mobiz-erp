@@ -70,7 +70,7 @@
                   @foreach($d->activities->groupBy(fn ($a) => $a->activity->group->name ?? 'Services') as $g => $acts)
                     <tr><td class="g" colspan="2">{{ $g }}</td></tr>
                     @foreach($acts as $a)
-                      <tr><td>{{ $a->activity->name ?? 'Activity' }}</td><td class="n">{{ $m($a->amount) }}@if((float) $a->tax > 0) <small>+ VAT {{ $m($a->tax) }}</small>@endif</td></tr>
+                      <tr><td>{{ $a->activity->product->name ?? $a->activity->name ?? 'Activity' }}</td><td class="n">{{ $m($a->amount) }}@if((float) $a->tax > 0) <small>+ VAT {{ $m($a->tax) }}</small>@endif</td></tr>
                     @endforeach
                   @endforeach
                 </table>

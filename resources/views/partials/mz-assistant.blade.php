@@ -3,10 +3,18 @@
 @php $mzaStore = optional(DB::table('store')->where('id', Auth::user()->store_id)->first(['name', 'invoice_company_name'])); @endphp
 <style>
   #mzsToasts { bottom:88px !important; }
-  #mzaBtn { position:fixed; right:18px; bottom:18px; z-index:1079; width:56px; height:56px; border-radius:50%; border:0; cursor:pointer;
-    background:linear-gradient(135deg, #4f46e5, #7c3aed); color:#fff; box-shadow:0 12px 28px rgba(79,70,229,.45); display:flex; align-items:center; justify-content:center; }
-  #mzaBtn:hover { transform:translateY(-1px); }
-  #mzaBtn svg { width:26px; height:26px; }
+  /* (2026-12-09) the round button sat over amounts at the bottom right (totals, last column). It is now a slim tab
+     docked on the right edge: it opens out on hover / focus, can be dragged up or down (position remembered), and
+     fades while the page scrolls. */
+  #mzaBtn { position:fixed; right:0; bottom:var(--mza-y, 120px); z-index:1079; width:30px; height:52px; border-radius:14px 0 0 14px; border:0;
+    cursor:pointer; padding:0 0 0 6px; touch-action:none;
+    background:linear-gradient(135deg, #4f46e5, #7c3aed); color:#fff; box-shadow:-4px 6px 18px rgba(79,70,229,.35);
+    display:flex; align-items:center; justify-content:flex-start; overflow:hidden; opacity:.85;
+    transition:width .18s ease, opacity .18s ease; }
+  #mzaBtn:hover, #mzaBtn:focus-visible, #mzaBtn.open { width:52px; opacity:1; }
+  #mzaBtn.scrolling:not(:hover):not(.open) { opacity:.25; }
+  #mzaBtn.dragging { cursor:grabbing; transition:none; }
+  #mzaBtn svg { width:22px; height:22px; flex:none; }
   #mzaPanel { position:fixed; right:18px; bottom:86px; z-index:1081; width:min(400px, calc(100vw - 24px)); height:min(600px, calc(100vh - 120px));
     background:#fff; border-radius:18px; box-shadow:0 24px 60px rgba(17,24,39,.28); display:none; flex-direction:column; overflow:hidden;
     font:13.5px/1.5 'Nunito', 'Segoe UI', Arial, sans-serif; color:#1f2937; }
@@ -152,12 +160,33 @@
   q.addEventListener('input', autosize);
   q.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(q.value); } });
   form.addEventListener('submit', function (e) { e.preventDefault(); ask(q.value); });
-  btn.addEventListener('click', function () {
+  // (2026-12-09) docked tab: drag up / down (remembered), faded while the page scrolls
+  var POS = 'mza_btn_y';
+  function setY(y) { y = Math.max(16, Math.min(window.innerHeight - 70, y)); document.documentElement.style.setProperty('--mza-y', y + 'px'); return y; }
+  try { var sy = parseInt(localStorage.getItem(POS), 10); if (sy) setY(sy); } catch (e) {}
+  var drag = null, moved = false;
+  btn.addEventListener('pointerdown', function (e) { drag = { y0: e.clientY, b0: parseInt(getComputedStyle(btn).bottom, 10) || 120 }; moved = false; });
+  window.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dy = e.clientY - drag.y0;
+    if (!moved && Math.abs(dy) < 6) return;
+    if (!moved) { moved = true; btn.classList.add('dragging'); try { btn.setPointerCapture(e.pointerId); } catch (x) {} }
+    setY(drag.b0 - dy);
+  });
+  window.addEventListener('pointerup', function () {
+    if (drag && moved) { try { localStorage.setItem(POS, String(parseInt(getComputedStyle(btn).bottom, 10))); } catch (e) {} }
+    drag = null; btn.classList.remove('dragging');
+  });
+  var st = null;
+  window.addEventListener('scroll', function () { btn.classList.add('scrolling'); clearTimeout(st); st = setTimeout(function () { btn.classList.remove('scrolling'); }, 600); }, { passive: true });
+  btn.addEventListener('click', function (e) {
+    if (moved) { moved = false; e.preventDefault(); return; }   // it was a drag, not a click
     var on = panel.classList.toggle('on');
+    btn.classList.toggle('open', on);
     if (on) { if (!log.children.length) redraw(); setTimeout(function () { q.focus(); }, 50); }
   });
-  document.getElementById('mzaClose').onclick = function () { panel.classList.remove('on'); };
+  document.getElementById('mzaClose').onclick = function () { panel.classList.remove('on'); btn.classList.remove('open'); };
   document.getElementById('mzaClear').onclick = function () { chat = []; save(); welcome(); q.focus(); };
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') panel.classList.remove('on'); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { panel.classList.remove('on'); btn.classList.remove('open'); } });
 })();
 </script>
