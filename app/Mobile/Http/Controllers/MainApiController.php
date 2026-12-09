@@ -696,6 +696,12 @@ public function users_customers_overdue(Request $request)
             $results=DayCloseApi::create_dayclose($request);
         });
         if($results){ 
+            // (2026-12-09) tell the people who approve day closes
+            \App\Mobile\Services\AppAlerts::toApprovers('day_close', (int) $request->store_id, (int) $request->user_id,
+                'Day close to approve',
+                \App\Mobile\Services\AppAlerts::name((int) $request->user_id) . ' closed the day'
+                    . (data_get($results, 'invoice_no') ? ' (' . data_get($results, 'invoice_no') . ')' : '') . '. Approve it on the web.',
+                ['id' => (string) (data_get($results, 'id') ?? ''), 'invoice_no' => (string) (data_get($results, 'invoice_no') ?? '')]);
             return response()->json(['data'=>$results,'success'=>true,'messages'=>['Data Inserted']]);
         }
         else{

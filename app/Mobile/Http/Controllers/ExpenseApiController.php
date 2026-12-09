@@ -75,6 +75,14 @@ public function store(Request $request)
         DB::commit();
 
         if ($results) {
+            // (2026-12-09) tell the people who approve expenses
+            $first = $results instanceof \Illuminate\Support\Collection ? $results->first() : (is_array($results) ? ($results[0] ?? null) : $results);
+            \App\Mobile\Services\AppAlerts::toApprovers('expense', (int) $request->store_id, (int) $request->user_id,
+                'Expense to approve',
+                \App\Mobile\Services\AppAlerts::name((int) $request->user_id) . ' sent an expense'
+                    . (data_get($first, 'invoice_no') ? ' ' . data_get($first, 'invoice_no') : '')
+                    . (data_get($first, 'amount') !== null ? ' of ' . number_format((float) data_get($first, 'amount'), 2) : '') . '. Approve it on the web.',
+                ['id' => (string) (data_get($first, 'id') ?? ''), 'invoice_no' => (string) (data_get($first, 'invoice_no') ?? '')]);
             return response()->json([
                 'data' => $results,
                 'success' => true,

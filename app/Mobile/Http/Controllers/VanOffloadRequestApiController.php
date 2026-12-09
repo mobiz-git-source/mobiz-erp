@@ -56,6 +56,11 @@ class VanOffloadRequestApiController extends Controller
             $results=VanOffloadStockRequest::create_van_request($request);
         });
         if($results){ 
+            // (2026-12-09) tell the people who approve offload requests
+            \App\Mobile\Services\AppAlerts::toApprovers('offload_request', (int) $request->store_id, (int) $request->user_id,
+                'New offload request',
+                \App\Mobile\Services\AppAlerts::name((int) $request->user_id) . ' sent offload request ' . (data_get($results, 'invoice_no') ?? '') . '. Approve it on the web.',
+                ['id' => (string) (data_get($results, 'id') ?? ''), 'invoice_no' => (string) (data_get($results, 'invoice_no') ?? '')]);
             return response()->json(['data'=>$results,'success'=>true,'messages'=>['Data Inserted']]);
         }
         else{

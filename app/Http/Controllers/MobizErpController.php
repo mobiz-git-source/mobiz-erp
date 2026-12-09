@@ -101513,6 +101513,11 @@ public function main_dayclose_view($id)
           ->update([
            'day_close' => 0,
           ]);
+          // (2026-12-09) tell the salesman in the app: the day has to be closed again
+          \App\Mobile\Services\AppAlerts::toRequester('day_close', (int) ($results->user_id ?? 0), 'cancelled',
+              'Day close sent back',
+              'Your day close' . ($results->invoice_no ? ' ' . $results->invoice_no : '') . ' was cancelled. Please close the day again.',
+              ['id' => (string) $results->id, 'invoice_no' => (string) ($results->invoice_no ?? '')]);
           return redirect('pending-dayclose-aprovel');
 
 
@@ -101934,6 +101939,12 @@ $group_no = SystemCounter::next('account_transactions_group');
                 ->where('token', $idempotencyToken)
                 ->update(['result_invoice_no' => $results->invoice_no, 'updated_at' => now()]);
         }
+
+        // (2026-12-09) tell the salesman in the app
+        \App\Mobile\Services\AppAlerts::toRequester('day_close', (int) ($results->user_id ?? 0), 'approved',
+            'Day close approved',
+            'Your day close' . ($results->invoice_no ? ' ' . $results->invoice_no : '') . ' is approved.',
+            ['id' => (string) $results->id, 'invoice_no' => (string) ($results->invoice_no ?? '')]);
         
          return redirect('pending-dayclose-aprovel');
 
@@ -105442,6 +105453,13 @@ $customers = collect();
                 return redirect('pending-expense')->with('error', $this->expenseMaster_unavailableExpenseMessage($request->id));
             }
 
+            // (2026-12-09) tell the salesman in the app
+            \App\Mobile\Services\AppAlerts::toRequester('expense', (int) ($results->user_id ?? 0), strtolower($status),
+                'Expense ' . strtolower($status),
+                'Expense ' . $results->invoice_no . ($results->amount !== null ? ' (' . number_format((float) $results->amount, 2) . ')' : '')
+                    . ' was ' . strtolower($status) . '.'
+                    . ($status === 'Rejected' && $request->filled('reason') ? ' Reason: ' . $request->reason : ''),
+                ['id' => (string) $results->id, 'invoice_no' => (string) $results->invoice_no]);
             return redirect('pending-expense')->with('success', 'Expense ' . $status . ' successfully!');
 
         } catch (\Exception $e) {
@@ -146767,6 +146785,12 @@ public function vanOffload_update(Request $request)
 
         DB::commit();
 
+        // (2026-12-09) tell the salesman in the app
+        \App\Mobile\Services\AppAlerts::toRequester('offload_request', (int) ($VanStockRequest->user_id ?? 0), 'approved',
+            'Offload request approved',
+            'Offload request ' . $VanStockRequest->invoice_no . ' is approved.',
+            ['id' => (string) $VanStockRequest->id, 'invoice_no' => (string) $VanStockRequest->invoice_no]);
+
         return redirect('pending-offload-request');
 
     } catch (\Exception $e) {
@@ -147403,6 +147427,12 @@ public function vanRequest_update(Request $request)
 
         DB::commit();
 
+        // (2026-12-09) tell the salesman in the app
+        \App\Mobile\Services\AppAlerts::toRequester('van_request', (int) ($VanStockRequest->user_id ?? 0), 'approved',
+            'Stock request approved',
+            'Stock request ' . $VanStockRequest->invoice_no . ' is approved. Confirm it in the app when you receive the stock.',
+            ['id' => (string) $VanStockRequest->id, 'invoice_no' => (string) $VanStockRequest->invoice_no]);
+
         return redirect('vanrequest-pending');
 
     } catch (\Exception $e) {
@@ -147437,6 +147467,10 @@ public function vanRequest_cancel(Request $request, $id)
         $wg = SystemCounter::next('warehouse_stock_transaction_group');
         $m = DB::transaction(fn () => \App\Services\VanLoad::cancel((int) $id, (int) $sid, (string) $request->cancel_reason, (int) $g, (int) $wg, Auth::id()));
         \App\Models\AuditLog::saveaccount($m->invoice_no, $m->id, 'Van request cancelled', (string) $request->cancel_reason, 'van_request');
+        \App\Mobile\Services\AppAlerts::toRequester('van_request', (int) ($m->user_id ?? 0), 'cancelled',
+            'Stock request cancelled',
+            'Stock request ' . $m->invoice_no . ' was cancelled: ' . $request->cancel_reason,
+            ['id' => (string) $m->id, 'invoice_no' => (string) $m->invoice_no]);
         return back()->with('success', 'Van request ' . $m->invoice_no . ' cancelled.');
     } catch (\Throwable $e) {
         \Log::error('Van request cancel failed: ' . $e->getMessage(), ['id' => $id]);
