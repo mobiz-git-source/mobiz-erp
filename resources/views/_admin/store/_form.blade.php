@@ -131,6 +131,13 @@
         <div><label class="l req">Subscription end date</label><input type="date" name="suscription_end_date" value="{{ $v('suscription_end_date') }}" {{ $new ? 'required' : '' }}></div>
         <div><label class="l">Allow access</label>
           <select name="allow_access"><option value="Yes" @selected($v('allow_access', 'Yes') === 'Yes')>Yes</option><option value="No" @selected($v('allow_access', 'Yes') === 'No')>No</option></select></div>
+        {{-- (2026-12-09) per-company options --}}
+        <div><label class="l">Mobile app</label>
+          <select name="app_allowed"><option value="1" @selected((string) $v('app_allowed', '1') !== '0')>Allowed</option><option value="0" @selected((string) $v('app_allowed', '1') === '0')>Not allowed</option></select>
+          <div class="hint">Not allowed: users are web users only and nobody of this company can sign in to the app</div></div>
+        <div><label class="l">AI assistant</label>
+          <select name="ai_assistant"><option value="0" @selected((string) $v('ai_assistant', '0') !== '1')>Off</option><option value="1" @selected((string) $v('ai_assistant', '0') === '1')>On</option></select>
+          <div class="hint">The help assistant button for all users of this company</div></div>
         <div class="w4"><label class="l">Alert note (optional)</label><textarea name="description" rows="2" placeholder="Extra line under the subscription alert, e.g. bank details for renewal">{{ $v('description') }}</textarea><div class="hint">The subscription alert itself is automatic: shown at login from 7 days before the subscription end date, with that date. After the end date users get in only when Allow access is Yes.</div></div>
       </div>
     </div>

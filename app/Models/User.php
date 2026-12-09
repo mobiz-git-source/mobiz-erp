@@ -110,6 +110,8 @@ class User extends Authenticatable implements JWTSubject
      public static function create_user($request)
      {
         $request['store_id']=Auth::user()->store_id;
+        // (2026-12-09) a company without the mobile app has web users only
+        if (!\App\Support\StoreApp::allowed()) { $request['user_type'] = 'web'; }
        
          if ($request->user_type == 'web') {
 
@@ -176,6 +178,8 @@ class User extends Authenticatable implements JWTSubject
      public static function update_user($request,$user)
      { 
          $request['store_id']=Auth::user()->store_id;
+        // (2026-12-09) a company without the mobile app has web users only
+        if (!\App\Support\StoreApp::allowed()) { $request['user_type'] = 'web'; }
            if ($request->user_type == 'web') {
 
         $request['app_rol_id'] = null;

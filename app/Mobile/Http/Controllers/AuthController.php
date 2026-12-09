@@ -97,6 +97,25 @@ if ($store->allow_access === 'No') {
         'message' => $store->description ?: ''
     ], 403);
 }
+
+// (2026-12-09) the app is only for companies that have it (erpadmin > company > Mobile app) and for users who are
+// App users or Both (User > User Type). A Web user signs in on the web only.
+if (!\App\Support\StoreApp::allowed((int) $user->store_id)) {
+    Auth::logout();
+    return response()->json([
+        'status' => 'error',
+        'message' => 'The mobile app is not part of your company\'s plan. Please use the web (ERP) instead.',
+        'description' => 'The mobile app is not part of your company\'s plan. Please use the web (ERP) instead.',
+    ], 403);
+}
+if (strtolower((string) ($user->user_type ?? '')) === 'web') {
+    Auth::logout();
+    return response()->json([
+        'status' => 'error',
+        'message' => 'This is a web user. Ask your admin to set the User Type to App user or Both to use the app.',
+        'description' => 'This is a web user. Ask your admin to set the User Type to App user or Both to use the app.',
+    ], 403);
+}
     // Store multiple Firebase tokens
     if ($request->has('fcm_token') && !empty($request->fcm_token)) {
         try {
