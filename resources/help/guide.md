@@ -390,6 +390,7 @@ Keywords: production, bom, bill of materials, production order, manufacture, rec
 2. Plan: [New Production Order](/production-order/create) or the [production plan](/production-plan).
 3. Record what was produced: [New Production](/production/create). Productions whose component cost moved too much wait in [Production Approvals](/production/approvals).
 4. Component batches: under each component's quantity, click the batch line to choose the lots and quantities. The chosen batches are kept with the production (also while it waits for approval, and back on the form if it is rejected) and the view's **Stock Consumption** tab marks them **selected**; components without a choice use the oldest batch first.
+5. Correct a confirmed production (quantity, components, by-products such as damaged quantity): [New Production Adjustment](/production-adjustment/create) > **Quantity correction**. This works once the production's shift has been ended, because End Shift still sets its shift items. If the shift is still open, run End Shift first, then make the correction.
 
 ## Projects: how it works (overview)
 Keywords: project flow, how projects work, project process, project overview, how does project management work, agency, content, deliverables flow, retainer flow
