@@ -137985,21 +137985,17 @@ public function acTypeRpt_index(Request $request)
             }
 
             // Opening balance (before from_date)
-            $dr = AccountTransactions::whereIn('account_id', $accountIds)
+            // (2026-12-09) DR and CR in one pass (were two full scans of the company's postings: 11 s for company 16)
+            $op = AccountTransactions::whereIn('account_id', $accountIds)
                 ->whereRaw("(
                     STR_TO_DATE(in_date, '%d-%m-%Y') < ? OR
                     STR_TO_DATE(in_date, '%Y-%m-%d') < ?
                 )", [$from_date_op, $from_date_op])
                 ->Store()
-                ->sum('dr');
-
-            $cr = AccountTransactions::whereIn('account_id', $accountIds)
-                ->whereRaw("(
-                    STR_TO_DATE(in_date, '%d-%m-%Y') < ? OR
-                    STR_TO_DATE(in_date, '%Y-%m-%d') < ?
-                )", [$from_date_op, $from_date_op])
-                ->Store()
-                ->sum('cr');
+                ->selectRaw('COALESCE(SUM(dr),0) dr, COALESCE(SUM(cr),0) cr')
+                ->first();
+            $dr = (float) ($op->dr ?? 0);
+            $cr = (float) ($op->cr ?? 0);
 
             $opening_balance = $dr - $cr;
 
