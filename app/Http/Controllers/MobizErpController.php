@@ -86624,7 +86624,14 @@ public function production_printJobUpdateProgress(Request $request, $id)
                         throw new \Exception('Production ' . e($request->production_no) . ' not found or not confirmed. Only confirmed productions can be corrected.');
                     }
                     if ((int) $production->production_status !== 1) {
-                        throw new \Exception("{$production->invoice_no}'s shift is still open — correct it on the confirm page or wait for End Shift.");
+                        // (2026-12-09) the message sent users to the confirm page, but a confirmed production can't be
+                        // opened there (it redirects to the view page). End Shift still sets this production's shift-item
+                        // quantities and shares, so the correction has to wait until then.
+                        $shiftName = optional($production->shiftt)->name;
+                        $when = $production->in_date ? Carbon::parse($production->in_date)->format('d-M-Y') : null;
+                        throw new \Exception("{$production->invoice_no} is confirmed, but its shift"
+                            . ($shiftName ? " ({$shiftName}" . ($when ? ", {$when}" : '') . ')' : '')
+                            . ' has not been ended yet. End Shift still sets its shift items, so it can be corrected here once End Shift is done.');
                     }
                     if ($this->production_paOpenFor($production->id)) {
                         $draftNo = DB::table('production_adjustments')->where('production_id', $production->id)->where('status', 1)->value('adjustment_no');
