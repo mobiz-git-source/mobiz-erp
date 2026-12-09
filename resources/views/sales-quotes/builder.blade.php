@@ -1,6 +1,6 @@
 @extends('layouts.layout')
 @section('content')
-{{-- (2026-12-05) Quotation / proforma builder: new, copy, change, or a proforma from a quotation. Posts the same fields
+{{-- (2026-12-05) Quotation / proforma builder: new, copy, change, or a proforma from a quotation or (2026-12-09) a sales order. Posts the same fields
      (stocks[i][...]) to the same saves as the old pages. Line VAT is the product's own rate when VAT is on
      (the old pages put 5% on every line). --}}
 @include('partials.mz-style')
@@ -10,7 +10,8 @@
   $vatOptions = $vatOptions ?? [];
   $vatOn = $isEdit ? (int) ($d->if_vat ?? 0) === 1 : ($src ? (int) ($src->if_vat ?? 1) === 1 : collect($vatOptions)->contains(fn ($t) => $t['default'] && $t['rate'] > 0) || !count($vatOptions));
   $title = $isEdit ? 'Change ' . strtolower($k['label']) . ' ' . $d->invoice_no
-         : ($fromQuote ? 'New proforma from quotation ' . $fromQuote->invoice_no : ($src ? 'New ' . strtolower($k['label']) . ' (copy of ' . $src->invoice_no . ')' : 'New ' . strtolower($k['label'])));
+         : ($fromQuote ? 'New proforma from quotation ' . $fromQuote->invoice_no
+         : (($fromOrder ?? null) ? 'New ' . strtolower($k['label']) . ' from sales order ' . $fromOrder->invoice_no : ($src ? 'New ' . strtolower($k['label']) . ' (copy of ' . $src->invoice_no . ')' : 'New ' . strtolower($k['label']))));
   $action = $isEdit ? ($isQ ? route('sales-quotation.update', $d->id) : route('proforma-invoice.update', $d->id)) : url($k['store']);
   $curSel = $isEdit ? ($d->currency_id ?? null) : ($src->currency_id ?? null);
 @endphp

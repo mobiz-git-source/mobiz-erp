@@ -160,6 +160,15 @@ class SalesQuoteController extends Controller
                 'type' => (int) $l->product_type ?: 1, 'desc' => $hasDesc ? $l->product_description : null])->all();
     }
 
+    /** (2026-12-09) a sales order's lines in the builder's shape: product, unit, quantity, rate, type and description */
+    public static function orderLines(int $id): array
+    {
+        return DB::table('goods_out_order_detail')->where('goods_out_id', $id)->whereNull('deleted_at')->orderBy('id')
+            ->get(['item_id', 'unit', 'quantity', 'mrp', 'product_type', 'description'])
+            ->map(fn ($l) => ['item' => (int) $l->item_id, 'unit' => (int) $l->unit, 'qty' => (float) $l->quantity, 'rate' => (float) $l->mrp,
+                'type' => (int) $l->product_type ?: 1, 'desc' => $l->description])->all();
+    }
+
     private function builder(string $kind, array $extra)
     {
         $sid = $this->sid();
@@ -182,7 +191,14 @@ class SalesQuoteController extends Controller
         foreach (['copy' => $kind, 'quote' => 'quotation'] as $param => $sk) {
             if ($request->filled($param)) { $srcKind = $sk; $src = $this->doc($sk, $request->$param); $lines = self::linesOf($sk, (int) $src->id); break; }
         }
-        return $this->builder($kind, ['d' => null, 'src' => $src, 'srcKind' => $srcKind, 'fromQuote' => $request->filled('quote') ? $src : null, 'lines' => $lines,
+        // (2026-12-09) a proforma (or quotation) from a sales order: its customer and lines (the builder opened empty)
+        $fromOrder = null;
+        if (!$src && $request->filled('order')) {
+            $src = DB::table('goods_out_order')->where('id', (int) $request->order)->where('store_id', $this->sid())->whereNull('deleted_at')->first() ?? abort(404);
+            $srcKind = 'order'; $fromOrder = $src;
+            $lines = self::orderLines((int) $src->id);
+        }
+        return $this->builder($kind, ['d' => null, 'src' => $src, 'srcKind' => $srcKind, 'fromQuote' => $request->filled('quote') ? $src : null, 'fromOrder' => $fromOrder, 'lines' => $lines,
             'prefillCustomer' => $src->customer_id ?? ((int) $request->customer_id ?: null)]);
     }
 

@@ -92,6 +92,7 @@
             <a href="{{ route('sales-orders.edit', $o->id) }}" class="mz-hb"><i class="mdi mdi-pencil"></i> Change</a>
           @endif
           <a href="{{ route('sales-order.create', ['copy' => $o->id]) }}" class="mz-hb" title="A new order with the same customer and lines"><i class="mdi mdi-content-copy"></i> Copy</a>
+          <a href="{{ route('sales-quotes.create', ['kind' => 'proforma', 'order' => $o->id]) }}" class="mz-hb" title="A proforma invoice with this order's customer and lines"><i class="mdi mdi-file-document-arrow-right-outline"></i> Proforma</a>
           <a href="{{ url('van-salesorder/' . $o->id . '/print') }}" target="_blank" class="mz-hb"><i class="mdi mdi-printer"></i> Print</a>
           @if($state['can_close'] ?? false)
             <button type="button" class="mz-hb" data-so-act="close"><i class="mdi mdi-lock-outline"></i> Close</button>

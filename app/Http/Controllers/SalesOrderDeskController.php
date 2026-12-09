@@ -73,8 +73,25 @@ class SalesOrderDeskController extends Controller
         return view('sales-orders.index', [
             'users' => $users, 'dec' => $this->dec(), 'stages' => self::STAGES,
             'from' => now()->subMonths(3)->toDateString(), 'to' => now()->toDateString(),
-            'tab' => in_array($request->tab, array_merge(['open', 'all'], array_keys(self::STAGES)), true) ? $request->tab : 'open',
+            'tab' => in_array($request->tab, array_merge(['open', 'all', 'late'], array_keys(self::STAGES)), true) ? $request->tab : 'open',
+            // (2026-12-09) opened from the dashboard: its filters come in the address (salesman, dates, customer, age)
+            'init' => self::linkFilters($request),
         ]);
+    }
+
+    /** (2026-12-09) the filters a link can carry (the dashboard's cards and rows open the desk with them) */
+    private static function linkFilters(Request $request): array
+    {
+        $date = fn ($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : null;
+        $cid = (int) $request->input('customer_id');
+        $aged = preg_match('/^(\d{1,5})-(\d{1,6})$/', (string) $request->input('aged'), $m) ? $m[1] . '-' . $m[2] : null;
+        return array_filter([
+            'user_id' => (int) $request->input('user_id') ?: null, 'q' => trim((string) $request->input('q', '')) ?: null,
+            'from' => $date($request->input('from')), 'to' => $date($request->input('to')),
+            'customer_id' => $cid ?: null,
+            'customer' => $cid ? DB::table('customers')->where('id', $cid)->where('store_id', (int) Auth::user()->store_id)->value('name') : null,
+            'aged' => $aged,
+        ], fn ($v) => $v !== null);
     }
 
     public function rows(Request $request)
@@ -86,15 +103,18 @@ class SalesOrderDeskController extends Controller
         $from = $request->input('from') ?: now()->subMonths(3)->toDateString();
         $to = $request->input('to') ?: now()->toDateString();
         $late = $request->boolean('late');
+        $cid = (int) $request->input('customer_id');
+        $aged = preg_match('/^(\d{1,5})-(\d{1,6})$/', (string) $request->input('aged'), $am) ? [(int) $am[1], (int) $am[2]] : null;
         $per = min(100, max(10, (int) $request->input('per', 25)));
         $page = max(1, (int) $request->input('page', 1));
         $has = fn ($c) => \Illuminate\Support\Facades\Schema::hasColumn('goods_out_order', $c);
         $schedCol = $has('scheduled_date') ? 'scheduled_date' : 'schedule_date';
         $poCol = $has('customer_order_no');
 
-        $base = function () use ($sid, $uid, $q, $poCol) {
+        $base = function () use ($sid, $uid, $q, $poCol, $cid) {
             $b = DB::table('goods_out_order as o')->where('o.store_id', $sid)->whereNull('o.deleted_at')
-                ->when($uid > 0, fn ($x) => $x->where('o.user_id', $uid));
+                ->when($uid > 0, fn ($x) => $x->where('o.user_id', $uid))
+                ->when($cid > 0, fn ($x) => $x->where('o.customer_id', $cid));
             if ($q !== '') {
                 $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $q) . '%';
                 $custIds = DB::table('customers')->where('store_id', $sid)->where(fn ($w) => $w->where('name', 'like', $like)->orWhere('code', 'like', $like))->limit(500)->pluck('id')->all();
@@ -136,7 +156,7 @@ class SalesOrderDeskController extends Controller
         // (paging, tabs and sorting do not read them again); any save, close or cancel of an order starts afresh.
         $build = fn () => $flags($openFilter($base())->select($cols))->get();
         if ($q === '' && !$request->boolean('fresh')) {
-            $open = Cache::remember('sodesk:' . $sid . ':' . self::version($sid) . ':' . $uid, 60, $build);
+            $open = Cache::remember('sodesk:' . $sid . ':' . self::version($sid) . ':' . $uid . ':' . $cid, 60, $build);
         } else {
             $open = $build();
         }
@@ -146,9 +166,19 @@ class SalesOrderDeskController extends Controller
             $o->remaining = $o->rem !== null ? (float) $o->rem : (float) $o->grand_total;
             $o->late = $o->sched && substr((string) $o->sched, 0, 10) < $today;
         }
+        // (2026-12-09) the dashboard's age bands: open orders this many days old (from the order date). Only the open
+        // list is narrowed; the invoiced / closed / cancelled tabs still leave every open order out.
+        $openAll = $open;
+        if ($aged) {
+            $t0 = strtotime($today);
+            $open = $open->filter(function ($o) use ($aged, $t0) {
+                $age = $o->in_date ? max(0, intdiv($t0 - strtotime(substr((string) $o->in_date, 0, 10)), 86400)) : 0;
+                return $age >= $aged[0] && $age <= $aged[1];
+            })->values();
+        }
         $counts = array_fill_keys(array_keys(self::STAGES), 0);
         foreach ($open as $o) $counts[$o->stage]++;
-        $openIds = $open->pluck('id')->flip();
+        $openIds = $openAll->pluck('id')->flip();
 
         // the rest, for the dates chosen: invoiced, closed, cancelled (one grouped count; rows only for those tabs)
         $rest = $base()->whereBetween('o.in_date', [$from, $to . ' 23:59:59']);
@@ -156,7 +186,7 @@ class SalesOrderDeskController extends Controller
                 COALESCE(SUM(CASE WHEN o.status != 0 THEN o.grand_total ELSE 0 END),0) v")->first();
         $counts['cancelled'] = (int) ($agg->c ?? 0);
         $counts['closed'] = (int) ($agg->cl ?? 0);
-        $openInRange = $open->filter(fn ($o) => substr((string) $o->in_date, 0, 10) >= $from && substr((string) $o->in_date, 0, 10) <= $to)->count();
+        $openInRange = $openAll->filter(fn ($o) => substr((string) $o->in_date, 0, 10) >= $from && substr((string) $o->in_date, 0, 10) <= $to)->count();
         $counts['done'] = max(0, (int) ($agg->n ?? 0) - $counts['cancelled'] - $counts['closed'] - $openInRange);
 
         if (in_array($tab, self::OPEN, true) || $tab === 'open') {
@@ -169,7 +199,7 @@ class SalesOrderDeskController extends Controller
             elseif ($tab === 'done') $b->where('o.status', '!=', 0)->where('o.close_status', 0)->whereNotIn('o.id', $openIds->keys()->all() ?: [0]);
             $list = $b->orderByDesc('o.id')->limit(5000)->get();
             foreach ($list as $o) {
-                if (isset($openIds[$o->id])) { $m = $open->firstWhere('id', $o->id); $o->stage = $m->stage; $o->remaining = $m->remaining; $o->late = $m->late; continue; }
+                if (isset($openIds[$o->id])) { $m = $openAll->firstWhere('id', $o->id); $o->stage = $m->stage; $o->remaining = $m->remaining; $o->late = $m->late; continue; }
                 $o->stage = (int) $o->status === 0 ? 'cancelled' : ((int) $o->close_status === 1 ? 'closed' : 'done');
                 $o->remaining = 0.0; $o->late = false;
             }
