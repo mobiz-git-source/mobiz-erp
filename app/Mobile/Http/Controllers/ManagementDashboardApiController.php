@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\Log;
  *
  *   GET management/dashboard?period=today|week|month|last_month|quarter|year|custom&from=&to=&parts=kpis,collections,...
  *   GET management/pdc?due=overdue|today|week|later|all&direction=in|out|all&q=&page=&per=
+ *   GET management/collections?period=...&kind=all|cash|cheque|bank&user_id=&q=&page=&per=
+ *   GET management/receivables?filter=all|overdue|over_limit|credit&sort=balance|overdue|days|name&q=&page=&per=
+ *   GET management/receivables/{customer id}
  *
  * Replies: { "success": bool, "data": ..., "messages": [ ... ] } like the rest of the app API.
  */
@@ -30,6 +33,24 @@ class ManagementDashboardApiController extends Controller
     public function pdc(Request $request)
     {
         return $this->run($request, 'Could not load cheques', fn ($erp) => $erp->pdc_app($request));
+    }
+
+    /** (2026-12-09) receipts of the period: GET management/collections?period=&kind=&user_id=&q=&page= */
+    public function collections(Request $request)
+    {
+        return $this->run($request, 'Could not load collections', fn ($erp) => $erp->collections_app($request));
+    }
+
+    /** (2026-12-09) customers who owe: GET management/receivables?filter=&sort=&q=&page= */
+    public function receivables(Request $request)
+    {
+        return $this->run($request, 'Could not load receivables', fn ($erp) => $erp->receivables_app($request));
+    }
+
+    /** (2026-12-09) one customer's open items: GET management/receivables/{id} */
+    public function receivable(Request $request, $id)
+    {
+        return $this->run($request, 'Could not load the customer', fn ($erp) => $erp->receivable_app($request, (int) $id));
     }
 
     private function run(Request $request, string $what, \Closure $build)
