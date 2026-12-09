@@ -18,7 +18,7 @@
   $hasCredit = $allRows->contains(fn ($r) => (float) ($r['credit_limit'] ?? 0) > 0 || (int) ($r['credit_days'] ?? 0) > 0);
   $crCols = ($hasCredit && !$detail) ? 2 : 0;
   $smCol = $detail ? 0 : 1;   // salesman column (summary view)
-  $span = ($detail ? 4 : 2) + count($cols) + $crCols + $smCol;
+  $span = ($detail ? 4 : 2) + count($cols) + $crCols + $smCol + 2;   // + Due / Overdue (2026-12-09)
   $byProvince = !empty($isProvinceFilterApplied) && !empty($groupedByProvince);
   $nf = fn ($v) => abs((float) $v) < 0.0000001 ? '<td class="n z" data-t="">–</td>' : '<td class="n' . ((float) $v < 0 ? ' neg' : '') . '">' . number_format((float) $v, $dec) . '</td>';
 @endphp
@@ -76,7 +76,7 @@
         <div class="ag-actions"><button type="submit" class="mz-btn go"><i class="mdi mdi-magnify"></i> Show</button></div>
       </form>
 
-      @include('partials.aging-kpis', ['totals' => $grandTotals, 'noun' => $count === 1 ? 'customer' : 'customers'])
+      @include('partials.aging-kpis', ['totals' => $grandTotals, 'noun' => $count === 1 ? 'customer' : 'customers', 'dueCards' => true])
 
       <div class="mz-card" style="overflow:hidden">
         <div class="ag-bar ag-noprint"><input type="text" id="agQ" placeholder="Filter customers on this page…" autocomplete="off"><span class="cnt" id="agCnt"></span></div>
@@ -85,6 +85,7 @@
             <thead><tr>
               @if($detail)<th>Invoice</th><th>Date</th><th class="n">Days</th>@else<th>Customer</th><th>Salesman</th>@if($crCols)<th class="n">Credit limit</th><th class="n">Credit days</th>@endif @endif
               <th class="n" data-b="balance">Balance</th>
+              <th class="n" data-b="due" title="Within the customer's credit days">Due</th><th class="n ag-od" data-b="overdue" title="Past the customer's credit days">Overdue</th>
               @foreach($cols as $k => $label)<th class="n {{ $heat[$k] ?? '' }}" data-b="{{ $k }}">{{ $label }}</th>@endforeach
             </tr></thead>
             <tbody>
@@ -97,14 +98,14 @@
                       <td data-t="{{ $pg['province_name'] }}"><i class="mdi mdi-map-marker"></i> {{ $pg['province_name'] }}</td>
                       <td data-t=""></td>
                       @if($crCols)<td data-t=""></td><td data-t=""></td>@endif
-                      {!! $nf($pg['totals']['balance'] ?? 0) !!}
+                      {!! $nf($pg['totals']['balance'] ?? 0) !!}{!! $nf($pg['totals']['due'] ?? 0) !!}{!! $nf($pg['totals']['overdue'] ?? 0) !!}
                       @foreach($cols as $k => $label){!! $nf($pg['totals'][$k] ?? 0) !!}@endforeach
                     @endif
                   </tr>
-                  @include('partials.aging-rows', ['rows' => $pg['customers'], 'sub' => 'salesman', 'subCol' => true, 'pfx' => 'p' . $pi, 'credit' => $hasCredit, 'shareRoute' => Route::has('aging-report.customer') ? 'aging-report.customer' : null, 'shareAsOn' => request('as_on_date')])
+                  @include('partials.aging-rows', ['rows' => $pg['customers'], 'sub' => 'salesman', 'subCol' => true, 'pfx' => 'p' . $pi, 'credit' => $hasCredit, 'dueCols' => true, 'shareRoute' => Route::has('aging-report.customer') ? 'aging-report.customer' : null, 'shareAsOn' => request('as_on_date')])
                 @endforeach
               @else
-                @include('partials.aging-rows', ['rows' => $data, 'sub' => 'salesman', 'subCol' => true, 'pfx' => 'c', 'credit' => $hasCredit, 'shareRoute' => Route::has('aging-report.customer') ? 'aging-report.customer' : null, 'shareAsOn' => request('as_on_date')])
+                @include('partials.aging-rows', ['rows' => $data, 'sub' => 'salesman', 'subCol' => true, 'pfx' => 'c', 'credit' => $hasCredit, 'dueCols' => true, 'shareRoute' => Route::has('aging-report.customer') ? 'aging-report.customer' : null, 'shareAsOn' => request('as_on_date')])
               @endif
               @if(!$count && !$byProvince)<tr data-kind="empty"><td colspan="{{ $span }}" class="mz-empty">No open balances for these filters.</td></tr>@endif
             </tbody>
@@ -113,7 +114,7 @@
                 <td @if($detail) colspan="3" @endif>Grand total</td>
                 @if(!$detail)<td data-t=""></td>@endif
                 @if($crCols)<td data-t=""></td><td data-t=""></td>@endif
-                {!! $nf($grandTotals['balance'] ?? 0) !!}
+                {!! $nf($grandTotals['balance'] ?? 0) !!}{!! $nf($grandTotals['due'] ?? 0) !!}{!! $nf($grandTotals['overdue'] ?? 0) !!}
                 @foreach($cols as $k => $label){!! $nf($grandTotals[$k] ?? 0) !!}@endforeach
               </tr></tfoot>
             @endif
