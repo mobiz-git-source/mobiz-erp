@@ -103146,8 +103146,9 @@ private function main_buildAgingReportData(Request $request): array
     // (2026-11-29) age buckets of this company (System setup "aging_buckets"; default 0-30 ... 120+)
     $agingBuckets = aging_buckets((int) $store_id);
     $data = [];
+    // (2026-12-09) due = still within the customer's credit days; overdue = past them (credit days 0: due on the day)
     $grandTotals = [
-        'balance' => 0,
+        'balance' => 0, 'due' => 0, 'overdue' => 0,
     ];
 
     // Initialize grand totals
@@ -103180,8 +103181,9 @@ private function main_buildAgingReportData(Request $request): array
         $invoices = $grouped_invoices->get($cust->id, collect());
 
         $customerAging = [
-            'balance' => 0,
+            'balance' => 0, 'due' => 0, 'overdue' => 0,
         ];
+        $creditDays = max(0, (int) ($cust->credit_days ?? 0));
 
         if ($agingType === 'monthwise') {
             foreach ($monthBuckets as $key => $bucket) {
@@ -103214,6 +103216,11 @@ private function main_buildAgingReportData(Request $request): array
                 }
             }
             
+            $isOver = $days > $creditDays;
+            $customerAging[$isOver ? 'overdue' : 'due'] += $unpaid;
+            $grandTotals[$isOver ? 'overdue' : 'due'] += $unpaid;
+            $dueOn = sys_date(date('Y-m-d', $invTs + $creditDays * 86400));
+
             if ($agingType === 'monthwise') {
                 $invoiceDate = Carbon::parse($d10);
                 $monthFound = false;
@@ -103231,6 +103238,7 @@ private function main_buildAgingReportData(Request $request): array
                                 'paid' => $inv->paid,
                                 'unpaid' => $unpaid,
                                 'days' => $days,
+                            'overdue' => $isOver, 'due_date' => $dueOn,
                                 'bucket' => $key,
                                 'bucket_type' => 'month',
                                 'province_id' => $cust->province_id,
@@ -103253,6 +103261,7 @@ private function main_buildAgingReportData(Request $request): array
                             'paid' => $inv->paid,
                             'unpaid' => $unpaid,
                             'days' => $days,
+                            'overdue' => $isOver, 'due_date' => $dueOn,
                             'bucket' => 'older',
                             'bucket_type' => 'older',
                             'province_id' => $cust->province_id,
@@ -103275,6 +103284,7 @@ private function main_buildAgingReportData(Request $request): array
                         'paid' => $inv->paid,
                         'unpaid' => $unpaid,
                         'days' => $days,
+                        'overdue' => $isOver, 'due_date' => $dueOn,
                         'bucket' => $bucket,
                         'bucket_type' => 'age',
                         'province_id' => $cust->province_id,

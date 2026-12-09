@@ -54,6 +54,7 @@
   .ag .ag-share:hover { background:#4f46e5; color:#fff !important; border-color:#4f46e5; }
   .ag .ag-share i { font-size:.85rem; }
   .ag .dd { display:inline-block; min-width:38px; text-align:center; padding:1px 7px; border-radius:6px; font-size:.72rem; font-weight:800; }
+  .ag th.ag-od { color:#dc2626 !important; } .ag td.ag-od:not(.z) { color:#dc2626; font-weight:700; }   /* (2026-12-09) Overdue column */
   .ag .dd.h0 { background:#e7f8f1; } .ag .dd.h1 { background:#e6f7f5; } .ag .dd.h2 { background:#fff4e0; } .ag .dd.h3 { background:#ffede3; } .ag .dd.h4 { background:#fdecec; }
   .ag .neg { color:#dc2626; }
   .ag .ag-tbl small.ag-cr { display:inline-block; margin-left:10px; padding:1px 8px; border-radius:6px; background:#eef2ff; color:#4338ca; font-weight:700; }
