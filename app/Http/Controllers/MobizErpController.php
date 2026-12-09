@@ -86644,6 +86644,17 @@ public function production_printJobUpdateProgress(Request $request, $id)
         return $shifts;
     }
 
+    /** (2026-12-09) names of the shift-wise items this production uses (components or by-products); [] when none */
+    private function production_paUsedShiftItems(Production $production): array
+    {
+        $ids = ShiftWiseProduct::Store()->pluck('product_id')->map(fn ($v) => (int) $v)->unique()->all();
+        if (!$ids) return [];
+        $used = ProductionDetail::where('production_id', $production->id)->whereNull('deleted_at')->whereIn('bom_product_id', $ids)->pluck('bom_product_id')
+            ->merge(ProductionByProductDetail::where('bom_master', $production->id)->whereNull('deleted_at')->whereIn('by_product_id', $ids)->pluck('by_product_id'))
+            ->unique()->all();
+        return $used ? Product::whereIn('id', $used)->orderBy('name')->pluck('name')->all() : [];
+    }
+
     /** Early confirm: say exactly why a production can't be confirmed early. */
     private function production_paEarlyEligible($production, $typedNo = null): void
     {
@@ -86885,15 +86896,20 @@ public function production_printJobUpdateProgress(Request $request, $id)
                     if (!$production || (int) $production->status !== 2) {
                         throw new \Exception('Production ' . e($request->production_no) . ' not found or not confirmed. Only confirmed productions can be corrected.');
                     }
-                    if ((int) $production->production_status !== 1) {
-                        // (2026-12-09) the message sent users to the confirm page, but a confirmed production can't be
-                        // opened there (it redirects to the view page). End Shift still sets this production's shift-item
-                        // quantities and shares, so the correction has to wait until then.
+                    // (2026-12-09 b) wait for End Shift only when End Shift will still change this production: it is
+                    // not closed (production_status 0), it uses shift items, and it is not a late production (a late
+                    // production is entered for a shift already closed, so no End Shift will ever include it).
+                    // A confirmed production with no shift items keeps production_status 0 when its shift's End Shift
+                    // left it out (e.g. entered after the close, or another date): nothing there changes its lines, so
+                    // it can be corrected now. Before, every such production was refused for good (PD35697).
+                    $pending = (int) $production->production_status !== 1 && empty($production->late_adjustment_id);
+                    $usesShift = $pending ? $this->production_paUsedShiftItems($production) : [];
+                    if ($pending && $usesShift) {
                         $shiftName = optional($production->shiftt)->name;
                         $when = $production->in_date ? Carbon::parse($production->in_date)->format('d-M-Y') : null;
-                        throw new \Exception("{$production->invoice_no} is confirmed, but its shift"
-                            . ($shiftName ? " ({$shiftName}" . ($when ? ", {$when}" : '') . ')' : '')
-                            . ' has not been ended yet. End Shift still sets its shift items, so it can be corrected here once End Shift is done.');
+                        throw new \Exception("{$production->invoice_no} uses shift items (" . implode(', ', array_slice($usesShift, 0, 4)) . ') whose quantities are set at End Shift, and'
+                            . ' End Shift has not included it yet' . ($shiftName ? " ({$shiftName}" . ($when ? ", {$when}" : '') . ')' : '') . '.'
+                            . ' If that shift is already closed, it is listed on the End Shift page as "from another date": choose "Include them in this close" at the next End Shift of that shift, then correct it here.');
                     }
                     if ($this->production_paOpenFor($production->id)) {
                         $draftNo = DB::table('production_adjustments')->where('production_id', $production->id)->where('status', 1)->value('adjustment_no');
