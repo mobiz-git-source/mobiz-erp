@@ -77146,7 +77146,9 @@ public function production_pendingUpdate(Request $request, $id)
             $production->shift_hours = $request->shift_hours ?? 0;
             $production->labor_hour_cost = $request->labor_hour_cost ?? 0;
             $production->labor_cost = $request->labor_cost ?? 0;
+            $__oldShift = $production->shift_id;
             $production->shift_id = $production->late_adjustment_id ? $production->shift_id : $request->shift_id;
+            $this->production_followShiftDay($production, $__oldShift);   // (2026-12-09)
             $production->status = 1;
             if ($request->has('damaged_quantity')) {
                 $this->production_applyDamagedQty($production, $request->input('damaged_quantity', 0));
@@ -77862,7 +77864,9 @@ if (!$request->boolean('_production_cost_approved')) {
             $production->production_cost = $goodProductionCost;     // good units only
             $production->damage_cost     = $damageProductionCost;   // carried by the damaged stock
             // late production keeps the closed shift it was entered for
+            $__oldShift = $production->shift_id;
             $production->shift_id = $production->late_adjustment_id ? $production->shift_id : $request->shift_id;
+            $this->production_followShiftDay($production, $__oldShift);   // (2026-12-09)
             $production->work_center_id = $request->work_center_id;
             $production->status = 2;
             // ✅ Clear any leftover approval-flow state once a production
@@ -78547,6 +78551,10 @@ foreach ($groupedProducts as $productId => $data) {
             $detailIntegration->store_code = $store->code;
             $detailIntegration->save();
         });
+
+        // (2026-12-09) confirmed after its shift was already closed without it (and no shift items): nothing is left
+        // for End Shift to do, so it is marked closed (else it stays "open" for good and corrections are refused)
+        try { if ($__p = Production::find($id)) $this->production_closeIfLeftOut($__p); } catch (\Throwable $e) { Log::warning('closeIfLeftOut: ' . $e->getMessage()); }
 
         return redirect()->route('production.pending')->with('success', 'Production confirmed.');
     } catch (\Exception $e) {
@@ -80966,6 +80974,13 @@ public function production_updateCurrentListing(Request $request)
             'created_at'    => now(),
             'updated_at'    => now(),
         ]);
+
+        // (2026-12-09) productions of this shift left out of an earlier close of their own work day (listed as "from
+        // another date") that use no shift items: nothing for End Shift to set, so they are marked closed instead of
+        // being listed at every close from now on
+        Production::Store()->where('shift_id', $currentShift->id)->where('production_status', 0)->where('status', '<>', 0)
+            ->whereNull('late_adjustment_id')->get()
+            ->each(fn ($p) => $this->production_closeIfLeftOut($p));
     });
 
     return redirect('production-detail/list');
@@ -86642,6 +86657,45 @@ public function production_printJobUpdateProgress(Request $request, $id)
             if ($all->count() > $shifts->count()) $shifts = $all;
         }
         return $shifts;
+    }
+
+    /**
+     * (2026-12-09) A production left out of its shift's End Shift for good: still production_status 0, not a late
+     * production, and its shift has already been closed for its work day (shift_closings). End Shift will never
+     * include it on its own (later closes list it as "from another date"), so with no shift items there is nothing
+     * left for End Shift to set: mark it closed. With shift items it is left as it is (the End Shift page offers
+     * "Include them in this close"). Returns true when it was marked.
+     */
+    private function production_closeIfLeftOut(Production $production): bool
+    {
+        if ((int) $production->status === 0 || (int) ($production->production_status ?? 0) !== 0 || !empty($production->late_adjustment_id)) {
+            return false;
+        }
+        $day = self::production_workDay($production);
+        $closed = DB::table('shift_closings')->where('store_id', $production->store_id)->where('shift_id', $production->shift_id)
+            ->where('status', 1)->whereDate('shift_date', $day)->exists();
+        if (!$closed || $this->production_paUsedShiftItems($production)) {
+            return false;
+        }
+        $production->production_status = 1;
+        $production->save();
+        return true;
+    }
+
+    /**
+     * (2026-12-09) The shift of a pending production was changed on its edit / confirm page: its work day follows
+     * the new shift when that shift is open now (its current date), so End Shift of that shift includes it.
+     * Before, the shift changed but the work day stayed, and the production fell between closes.
+     */
+    private function production_followShiftDay(Production $production, $oldShiftId): void
+    {
+        if (!self::production_hasShiftDate() || !empty($production->late_adjustment_id) || (int) $oldShiftId === (int) $production->shift_id) {
+            return;
+        }
+        $new = Shift::where('id', $production->shift_id)->where('store_id', $production->store_id)->where('current_listing', 1)->first();
+        if ($new && $new->listing_date) {
+            $production->shift_date = Carbon::parse($new->listing_date)->toDateString();
+        }
     }
 
     /** (2026-12-09) names of the shift-wise items this production uses (components or by-products); [] when none */
