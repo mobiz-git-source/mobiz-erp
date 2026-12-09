@@ -79,7 +79,7 @@
                         <form method="get" class="pf-header" style="margin-top:8px;">
                             <div class="pf-grid">
                                 <div class="pf-field span-3"><label>Shift to reopen</label><input class="form-control" value="{{ $legacy['prevShift']->name }}" readonly></div>
-                                <div class="pf-field span-3"><label>Production date</label><input type="date" class="form-control" name="date" value="{{ $legacy['date'] }}" onchange="this.form.submit()"></div>
+                                <div class="pf-field span-3"><label>Work day</label><input type="date" class="form-control" value="{{ $legacy['date'] }}" readonly title="The work day the shift is reopened for"></div>
                             </div>
                         </form>
 

@@ -84584,7 +84584,12 @@ public function production_shiftReopenIndex(Request $request)
     $shiftNames = Shift::Store()->pluck('name', 'id');
     $userNames = DB::table('users')->pluck('name', 'id');
 
-    $closings = DB::table('shift_closings')->where('store_id', $storeId)->orderByDesc('id')->limit(20)->get();
+    // (2026-12-09) only this production location's closes: with several locations the store's latest close was
+    // often another location's, so the snapshot reopen was not offered and the date-guessing legacy reopen was used
+    $locShiftIds = Shift::Store()->WithProductionStore()->pluck('id');
+    $closings = DB::table('shift_closings')->where('store_id', $storeId)
+        ->when($locShiftIds->isNotEmpty(), fn ($q) => $q->whereIn('shift_id', $locShiftIds))
+        ->orderByDesc('id')->limit(20)->get();
 
     // Latest close that is still closed and was closed INTO the current shift
     $latest = $closings->first(fn($c) => (int) $c->status === 1);
@@ -84605,13 +84610,14 @@ public function production_shiftReopenIndex(Request $request)
     $legacy = null;
     if (!$reopenable && $currentShift) {
         $prevShift = $this->production_previousShift($currentShift);
-        $date = $request->get('date') ?: Production::Store()->where('shift_id', optional($prevShift)->id)
-            ->where('production_status', 1)->where('status', 1)->max('in_date');
+        // (2026-12-09) the work day the shift is reopened for (not the latest production date: a label date moves
+        // in_date, so productions of an older work day were listed, reopened and then left out of the next close)
+        $date = $this->production_previousShiftDate($currentShift)->toDateString();
         if ($prevShift && $date) {
-            $legacyProductions = Production::Store()
-                ->where('shift_id', $prevShift->id)->where('production_status', 1)->where('status', 1)
-                ->whereDate('in_date', $date)->orderBy('id')
-                ->get(['id', 'invoice_no', 'product_id', 'quantity', 'status', 'in_date']);
+            $legacyQ = Production::Store()
+                ->where('shift_id', $prevShift->id)->where('production_status', 1)->where('status', 1);
+            $this->production_whereWorkDay($legacyQ, $date);
+            $legacyProductions = $legacyQ->orderBy('id')->get(['id', 'invoice_no', 'product_id', 'quantity', 'status', 'in_date']);
 
             // End Shift rows saved by that close: the latest batch of the store
             $lastEnd = EndShiftMaster::where('store_id', $storeId)->orderByDesc('id')->first();
@@ -84647,7 +84653,10 @@ public function production_shiftReopen(Request $request, $id)
             if (!$closing || (int) $closing->status !== 1) {
                 throw new \Exception('This shift close was already reopened or does not exist.');
             }
-            $newer = DB::table('shift_closings')->where('store_id', $storeId)->where('status', 1)->where('id', '>', $closing->id)->exists();
+            // (2026-12-09) a later close of the same production location only (another location's close doesn't matter)
+            $locShifts = Shift::where('store_id', $storeId)->where('production_store', optional(Shift::find($closing->shift_id))->production_store)->pluck('id');
+            $newer = DB::table('shift_closings')->where('store_id', $storeId)->where('status', 1)->where('id', '>', $closing->id)
+                ->when($locShifts->isNotEmpty(), fn ($q) => $q->whereIn('shift_id', $locShifts))->exists();
             if ($newer) {
                 throw new \Exception('Only the latest shift close can be reopened.');
             }
@@ -84716,11 +84725,16 @@ public function production_shiftReopenLegacy(Request $request)
                 throw new \Exception('No current shift is set.');
             }
             $prevShift = $this->production_previousShift($current);
+            $prevDay = $this->production_previousShiftDate($current)->toDateString();
 
-            $productions = Production::Store()->whereIn('id', $request->production_id)
-                ->where('shift_id', optional($prevShift)->id)->where('production_status', 1)->get();
+            // (2026-12-09) only productions of the work day being reopened: one of another day was set back to open
+            // here and the next close (of this day) left it out for good (PD35697)
+            $productionsQ = Production::Store()->whereIn('id', $request->production_id)
+                ->where('shift_id', optional($prevShift)->id)->where('production_status', 1);
+            $this->production_whereWorkDay($productionsQ, $prevDay);
+            $productions = $productionsQ->get();
             if ($productions->isEmpty()) {
-                throw new \Exception('None of the selected productions can be reopened.');
+                throw new \Exception('None of the selected productions can be reopened (only productions of ' . sys_date($prevDay) . ' in ' . optional($prevShift)->name . ').');
             }
             if ($blockers = $this->production_reopenBlockers($productions->pluck('id'))) {
                 throw new \Exception('Cancel these productions first: ' . implode(', ', $blockers));
@@ -84764,6 +84778,12 @@ public function production_shiftReopenLegacy(Request $request)
 
             $prevDate = $this->production_previousShiftDate($current);
             $this->production_moveCurrentShift($current, $prevShift, $prevDate);
+
+            // (2026-12-09) the close being reopened no longer counts as closed (it stayed status 1 next to the reopen row,
+            // e.g. 547 / 550 for Day C 06-Dec, so that day read as closed while it was open again)
+            DB::table('shift_closings')->where('store_id', Auth::user()->store_id)->where('shift_id', $prevShift->id)
+                ->whereDate('shift_date', $prevDate->toDateString())->where('status', 1)
+                ->update(['status' => 0, 'reopened_by' => Auth::id(), 'reopened_at' => now(), 'reopen_reason' => $request->reason, 'updated_at' => now()]);
 
             DB::table('shift_closings')->insert([
                 'store_id' => Auth::user()->store_id, 'shift_id' => $prevShift->id, 'next_shift_id' => $current->id,
@@ -85007,6 +85027,15 @@ public function production_shiftSkip(Request $request)
                 ->whereIn('status', [1, 5])->count();
             if ($open > 0) {
                 throw new \Exception("{$current->name} has {$open} open production(s) — close the shift with End Shift instead of skipping.");
+            }
+            // (2026-12-09) a confirmed production (no shift items) of this work day is a production too: skipping left it
+            // "not closed" for good and without the shift's hours / labour (5 skips "no production" had 11 of them)
+            $doneQ = Production::Store()->where('shift_id', $current->id)->where('production_status', 0)->where('status', '<>', 0)
+                ->whereNull('late_adjustment_id');
+            $this->production_whereWorkDay($doneQ, $date->toDateString());
+            if ($nos = $doneQ->orderBy('id')->pluck('invoice_no')->all()) {
+                throw new \Exception("{$current->name} of " . sys_date($date) . ' has production: ' . implode(', ', array_slice($nos, 0, 6))
+                    . (count($nos) > 6 ? ' and ' . (count($nos) - 6) . ' more' : '') . '. Close it with End Shift instead of skipping, so these get the shift hours and labour.');
             }
 
             [$next, $nextDate] = $this->production_nextShiftPosition($current, $date);
@@ -86399,6 +86428,15 @@ if (!empty($production->product_id)) {
         return $has ??= Schema::hasColumn('production_master', 'shift_date');
     }
 
+    /** (2026-12-09) productions whose work day is $day (shift_date; before it existed, the date before a label change) */
+    private function production_whereWorkDay($q, string $day)
+    {
+        $t = 'production_master';
+        return self::production_hasShiftDate()
+            ? $q->whereRaw("COALESCE({$t}.shift_date, DATE({$t}.original_prod_date), DATE({$t}.in_date)) = ?", [$day])
+            : $q->whereRaw("COALESCE(DATE({$t}.original_prod_date), DATE({$t}.in_date)) = ?", [$day]);
+    }
+
     /** Work day of a production: shift_date, else the date before any label change, else in_date. */
     private static function production_workDay($p): string
     {
@@ -86695,6 +86733,15 @@ public function production_printJobUpdateProgress(Request $request, $id)
         $new = Shift::where('id', $production->shift_id)->where('store_id', $production->store_id)->where('current_listing', 1)->first();
         if ($new && $new->listing_date) {
             $production->shift_date = Carbon::parse($new->listing_date)->toDateString();
+        }
+        // (2026-12-09) moved onto a shift already closed for its work day: End Shift will never include it (PD35937 was
+        // moved to Day B of 08-Dec hours after that shift was closed)
+        $day = self::production_workDay($production);
+        if (DB::table('shift_closings')->where('store_id', $production->store_id)->where('shift_id', $production->shift_id)
+                ->where('status', 1)->whereDate('shift_date', $day)->exists()) {
+            $name = optional(Shift::find($production->shift_id))->name ?? 'That shift';
+            throw new \Exception("{$name} of " . sys_date($day) . ' is already closed, so this production can\'t be moved to it.'
+                . ' Keep its shift, or enter it as a Late production (Production Adjustment) for that shift.');
         }
     }
 
