@@ -55549,12 +55549,78 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
         ];
     }
 
+    /**
+     * (2026-12-09) A customer's phone in international form for WhatsApp (wa.me needs the country code, no + or 00).
+     * Numbers already in international form (+971.., 00971.., 971..) are kept; a local number gets the dialling
+     * code of the customer's country, else of the company's country. Unknown country: the digits as typed.
+     */
+    public static function app_phoneIntl(?string $raw, $customerCountryId, int $storeId): ?string
+    {
+        $raw = trim((string) $raw);
+        if ($raw === '') return null;
+        $digits = preg_replace('/\D+/', '', $raw);
+        if ($digits === '') return null;
+        if (str_starts_with($raw, '+')) return $digits;
+        if (str_starts_with($digits, '00')) return substr($digits, 2);
+
+        static $dial = [
+            'AE' => '971', 'SA' => '966', 'QA' => '974', 'OM' => '968', 'KW' => '965', 'BH' => '973', 'IN' => '91', 'PK' => '92',
+            'BD' => '880', 'LK' => '94', 'NP' => '977', 'PH' => '63', 'EG' => '20', 'JO' => '962', 'LB' => '961', 'SY' => '963',
+            'IQ' => '964', 'YE' => '967', 'SD' => '249', 'MA' => '212', 'TN' => '216', 'DZ' => '213', 'TR' => '90', 'IR' => '98',
+            'GB' => '44', 'US' => '1', 'CA' => '1', 'AU' => '61', 'MY' => '60', 'SG' => '65', 'ID' => '62', 'KE' => '254', 'NG' => '234',
+        ];
+        static $byName = [
+            'united arab emirates' => 'AE', 'uae' => 'AE', 'saudi arabia' => 'SA', 'ksa' => 'SA', 'qatar' => 'QA', 'oman' => 'OM',
+            'kuwait' => 'KW', 'bahrain' => 'BH', 'india' => 'IN', 'pakistan' => 'PK', 'bangladesh' => 'BD', 'sri lanka' => 'LK',
+            'nepal' => 'NP', 'philippines' => 'PH', 'egypt' => 'EG', 'jordan' => 'JO', 'lebanon' => 'LB', 'syria' => 'SY',
+            'iraq' => 'IQ', 'yemen' => 'YE', 'sudan' => 'SD', 'morocco' => 'MA', 'tunisia' => 'TN', 'algeria' => 'DZ',
+            'turkey' => 'TR', 'iran' => 'IR', 'united kingdom' => 'GB', 'uk' => 'GB', 'united states' => 'US', 'usa' => 'US',
+            'canada' => 'CA', 'australia' => 'AU', 'malaysia' => 'MY', 'singapore' => 'SG', 'indonesia' => 'ID', 'kenya' => 'KE',
+            'nigeria' => 'NG',
+        ];
+        static $storeIso = [];
+        $isoOf = function ($row) use ($byName) {
+            if (!$row) return null;
+            $iso = strtoupper(trim((string) ($row->iso_code ?? '')));
+            if (strlen($iso) === 2) return $iso;
+            return $byName[strtolower(trim((string) ($row->name ?? '')))] ?? null;
+        };
+
+        $iso = null;
+        $len = 0;
+        try {
+            if ($customerCountryId) {
+                $c = DB::table('countries')->where('id', (int) $customerCountryId)->first(['name', 'iso_code', 'phone_digits']);
+                $iso = $isoOf($c);
+                $len = (int) ($c->phone_digits ?? 0);
+            }
+            if (!$iso) {
+                if (!array_key_exists($storeId, $storeIso)) {
+                    $name = trim((string) DB::table('store')->where('id', $storeId)->value('country'));
+                    $row = $name === '' ? null : (is_numeric($name)
+                        ? DB::table('countries')->where('id', (int) $name)->first(['name', 'iso_code', 'phone_digits'])
+                        : (DB::table('countries')->where('store_id', $storeId)->where('name', $name)->first(['name', 'iso_code', 'phone_digits'])
+                            ?? (object) ['name' => $name, 'iso_code' => null, 'phone_digits' => 0]));
+                    $storeIso[$storeId] = [$isoOf($row), (int) ($row->phone_digits ?? 0)];
+                }
+                [$iso, $len] = $storeIso[$storeId];
+            }
+        } catch (\Throwable $e) {
+            $iso = null;
+        }
+        $code = $iso ? ($dial[$iso] ?? null) : null;
+        if (!$code) return $digits;
+        if (str_starts_with($digits, '0')) return $code . ltrim($digits, '0');
+        if (str_starts_with($digits, $code) && strlen($digits) > ($len ?: 9)) return $digits;
+        return $code . $digits;
+    }
+
     /** (2026-12-09) One customer's open items for the app's Receivables screen (tap on a customer). */
     public function receivable_app(Request $request, int $customerId): array
     {
         $sid = $this->dashboard_sid();
         $c = DB::table('customers')->where('store_id', $sid)->where('id', $customerId)
-            ->first(['id', 'name', 'code', 'credit_limit', 'credit_days', 'contact_number', 'whatsapp_number', 'email', 'address']);
+            ->first(['id', 'name', 'code', 'credit_limit', 'credit_days', 'contact_number', 'whatsapp_number', 'email', 'address', 'country_id']);
         if (!$c) {
             throw new \RuntimeException('Customer not found.');
         }
@@ -55592,7 +55658,9 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
             'currency_decimals' => $this->dashboard_decimals(),
             'customer' => ['id' => (int) $c->id, 'name' => $c->name, 'code' => $c->code, 'credit_limit' => (float) ($c->credit_limit ?? 0),
                 'credit_days' => (int) ($c->credit_days ?? 0), 'phone' => $c->contact_number ?: null, 'whatsapp' => $c->whatsapp_number ?: null,
-                'email' => $c->email ?: null, 'address' => $c->address ?: null],
+                'email' => $c->email ?: null, 'address' => $c->address ?: null,
+                // (2026-12-09) ready for wa.me: country code added from the customer's / company's country
+                'wa_number' => self::app_phoneIntl($c->whatsapp_number ?: $c->contact_number, $c->country_id ?? null, $sid)],
             'balance' => (float) $sumBal, 'overdue' => (float) $sumOver, 'last_receipt' => $lastReceipt, 'items' => $items,
         ];
     }
