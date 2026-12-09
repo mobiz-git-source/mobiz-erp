@@ -518,53 +518,34 @@ $todayUserCredit = round(
 
 public function users_customers_overdue(Request $request)
 {
-    $store_id = $request->input('store_id');
-    $as_on_date = $request->input('as_on_date') ?? Carbon::today();
+    // (2026-12-09) one query instead of one per customer (985 queries / 4.7 s for company 16). Same figures:
+    // per salesman, the customers of his routes, open outstanding rows; overdue = invoice date + credit days on or
+    // before the date asked (default today). A customer on a route of two salesmen counts for both, as before.
+    $store_id = (int) $request->input('store_id');
+    $asOn = $request->input('as_on_date') ? Carbon::parse($request->input('as_on_date'))->toDateString() : Carbon::today()->toDateString();
 
-    $users = User::where('store_id',$store_id)->get(); // Scope to get store-based users
+    $routes = DB::table('route_assign')->whereNull('deleted_at')->select('user_id', 'route_id')->distinct();
+    $bal = '(io.amount - io.paid)';
+    $rows = DB::table('users as u')
+        ->joinSub($routes, 'ra', 'ra.user_id', '=', 'u.id')
+        ->join('customers as c', fn ($j) => $j->on('c.route_id', '=', 'ra.route_id')->where('c.store_id', $store_id)->whereNull('c.deleted_at'))
+        ->join('invoice_outstanding as io', fn ($j) => $j->on('io.customer_id', '=', 'c.id')->where('io.store_id', $store_id)
+            ->where('io.status', 1)->whereNull('io.deleted_at')->whereRaw('io.amount - io.paid != 0'))
+        ->where('u.store_id', $store_id)
+        ->groupBy('u.id', 'u.name')
+        ->selectRaw("u.id user_id, u.name user_name, SUM($bal) balance,
+            SUM(CASE WHEN DATE_ADD(DATE(io.invoice_date), INTERVAL COALESCE(c.credit_days, 0) DAY) <= ? THEN $bal ELSE 0 END) overdue", [$asOn])
+        ->orderBy('u.id')
+        ->get();
 
     $report = [];
-
-    foreach ($users as $user) {
-        $routeIds = RouteAssign::where('user_id', $user->id)->pluck('route_id');
-
-        if ($routeIds->isEmpty()) {
-            continue;
-        }
-
-        $customers = Customer::where('store_id', $store_id)
-            ->whereIn('route_id', $routeIds)
-            ->get();
-
-        $totalOverdue = 0;
-        $totalBalance = 0;
-
-        foreach ($customers as $customer) {
-            $creditDays = $customer->credit_days ?? 0;
-
-            $invoices = InvoiceOutstandingApi::where('store_id', $store_id)
-                ->where('customer_id', $customer->id)
-                ->where('status', 1)
-                ->whereRaw('amount - paid != 0')
-                ->get();
-
-            foreach ($invoices as $invoice) {
-                $invoiceDate = Carbon::parse($invoice->invoice_date);
-                $dueDate = $invoiceDate->copy()->addDays((int) ($creditDays));
-
-                $totalBalance += $invoice->amount - $invoice->paid;
-                if ($dueDate->lte($as_on_date)) {
-                    $totalOverdue += ($invoice->amount - $invoice->paid);
-                }
-            }
-        }
-
-        if ($totalBalance > 0) {
+    foreach ($rows as $r) {
+        if ((float) $r->balance > 0) {
             $report[] = [
-                'user_id' => $user->id,
-                'user_name' => $user->name,
-                'overdue_amount' => round($totalOverdue,2),
-                'balance_amount' => round($totalBalance,2)
+                'user_id' => (int) $r->user_id,
+                'user_name' => $r->user_name,
+                'overdue_amount' => round((float) $r->overdue, 2),
+                'balance_amount' => round((float) $r->balance, 2),
             ];
         }
     }
