@@ -239,6 +239,13 @@ Keywords: soa, statement, statement of account, customer statement, ledger, outs
 4. **Email** or **WhatsApp** sends the customer a link to the statement as it is now (the link works for 30 days). WhatsApp: the app, WhatsApp Web, or copy the message.
 Supplier statements: [SOA supplier](/soa-report-supplier).
 
+## Contra statement (supplier and customer)
+Keywords: contra statement, contra soa, combined statement, supplier customer statement, party offset statement, net balance, set off
+1. Open [Contra statement](/soa-contra) (also from [Party offsets](/party-offset): **Contra statement** at the top, or **Statement** on a confirmed offset).
+2. Choose the customer ⇄ supplier (the pairs linked for party offsets), the period and **All transactions** or **Outstanding**, then **Show statement** (or **Excel**).
+3. Both ledgers are in one list by date, each line marked **Customer**, **Supplier** or **Contra**, with one running balance: positive = the party owes us, negative = we owe them. The cards show the customer receivable, the supplier payable, the offsets of the period and the net closing.
+4. A party offset is one **Contra** line (the same amount as debit and credit), so it does not change the net balance. Print, PDF or Excel as with the other statements.
+
 ## Ageing (who owes what, how old)
 Keywords: ageing, aging, overdue, outstanding by days, receivables, payables, send ageing, share ageing, whatsapp ageing, email ageing
 - Customers: [Customer ageing](/aging-report) and [Ageing summary](/customer-outstanding).
