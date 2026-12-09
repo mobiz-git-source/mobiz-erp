@@ -84779,6 +84779,12 @@ public function production_shiftReopenLegacy(Request $request)
             $prevDate = $this->production_previousShiftDate($current);
             $this->production_moveCurrentShift($current, $prevShift, $prevDate);
 
+            // (2026-12-09) the close being reopened no longer counts as closed (it stayed status 1 next to the reopen row,
+            // e.g. 547 / 550 for Day C 06-Dec, so that day read as closed while it was open again)
+            DB::table('shift_closings')->where('store_id', Auth::user()->store_id)->where('shift_id', $prevShift->id)
+                ->whereDate('shift_date', $prevDate->toDateString())->where('status', 1)
+                ->update(['status' => 0, 'reopened_by' => Auth::id(), 'reopened_at' => now(), 'reopen_reason' => $request->reason, 'updated_at' => now()]);
+
             DB::table('shift_closings')->insert([
                 'store_id' => Auth::user()->store_id, 'shift_id' => $prevShift->id, 'next_shift_id' => $current->id,
                 'shift_date' => $prevDate->toDateString(),
@@ -85022,6 +85028,15 @@ public function production_shiftSkip(Request $request)
             if ($open > 0) {
                 throw new \Exception("{$current->name} has {$open} open production(s) — close the shift with End Shift instead of skipping.");
             }
+            // (2026-12-09) a confirmed production (no shift items) of this work day is a production too: skipping left it
+            // "not closed" for good and without the shift's hours / labour (5 skips "no production" had 11 of them)
+            $doneQ = Production::Store()->where('shift_id', $current->id)->where('production_status', 0)->where('status', '<>', 0)
+                ->whereNull('late_adjustment_id');
+            $this->production_whereWorkDay($doneQ, $date->toDateString());
+            if ($nos = $doneQ->orderBy('id')->pluck('invoice_no')->all()) {
+                throw new \Exception("{$current->name} of " . sys_date($date) . ' has production: ' . implode(', ', array_slice($nos, 0, 6))
+                    . (count($nos) > 6 ? ' and ' . (count($nos) - 6) . ' more' : '') . '. Close it with End Shift instead of skipping, so these get the shift hours and labour.');
+            }
 
             [$next, $nextDate] = $this->production_nextShiftPosition($current, $date);
             $earlyIds = Production::Store()->where('early_pending', 1)->where('early_shift_id', $current->id)->pluck('id')->all();
@@ -85043,12 +85058,6 @@ public function production_shiftSkip(Request $request)
                 'created_at'    => now(),
                 'updated_at'    => now(),
             ]);
-
-            // (2026-12-09) skipping only counted pending productions, so confirmed ones (no shift items) of the skipped shift
-            // stayed "not closed" for good (the Chocolatier productions): with no shift items they are closed here
-            Production::Store()->where('shift_id', $current->id)->where('production_status', 0)->where('status', '<>', 0)
-                ->whereNull('late_adjustment_id')->get()
-                ->each(fn ($p) => $this->production_closeIfLeftOut($p));
 
             return sys_date($date) . " {$current->name} skipped. Current shift: " . sys_date($nextDate) . " {$next->name}.";
         });
