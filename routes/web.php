@@ -1685,6 +1685,10 @@ Route::prefix('debit-note-supplier')->group(function () {
     Route::post('/{id}/destroy-with-reason', [MobizErpController::class, 'partyOffset_destroyWithReason'])->name('party-offset.destroyWithReason');
 });
 Route::post('party-offset/{id}-confirm', [MobizErpController::class, 'partyOffset_confirm'])->name('party-offset.confirm');
+// (2026-12-09) supplier / customer contra statement (a linked supplier and customer on one statement)
+Route::get('soa-contra', [\App\Http\Controllers\ContraStatementController::class, 'index'])->name('soa-contra');
+Route::get('soa-contra/show', [\App\Http\Controllers\ContraStatementController::class, 'show'])->name('soa-contra.show');
+Route::get('soa-contra/excel', [\App\Http\Controllers\ContraStatementController::class, 'excel'])->name('soa-contra.excel');
 Route::get('/party-offset-invoices-for-link/{supplierCustomerId}', [MobizErpController::class, 'partyOffset_invoicesForLink'])->name('party-offset.invoices-for-link');
 
 Route::prefix('payroll-expense')->group(function () {

@@ -7,7 +7,7 @@
 <div class="main-panel mz-panel">
   <div class="content-wrapper">
     <div class="mz mz-skin">
-      <div class="mz-hero"><div><h1>Party Offsets (Supplier / Customer Contra)</h1></div><div class="mz-right"></div></div>
+      <div class="mz-hero"><div><h1>Party Offsets (Supplier / Customer Contra)</h1></div><div class="mz-right"><a class="mz-hb" href="{{ route('soa-contra') }}"><i class="mdi mdi-file-document-outline"></i> Contra statement</a></div></div>
       <div class="mz-card">
         <div class="skin-body">
                     <div class="row">
@@ -72,6 +72,7 @@
                                             @endif
                                             @if($offset->status == 2)
                                                 <a href="{{ route('party-offset.print', $offset->id) }}" target="_blank" class="btn btn-sm btn-info">Print</a>
+                                                <a href="{{ route('soa-contra', ['link_id' => $offset->supplier_customer_id]) }}" class="btn btn-sm btn-light" title="Statement for this customer and supplier">Statement</a>
                                                 <button type="button" class="btn btn-sm btn-danger"
                                                         onclick="document.getElementById('reverse-form-{{ $offset->id }}').style.display='inline-block'">
                                                     Reverse
