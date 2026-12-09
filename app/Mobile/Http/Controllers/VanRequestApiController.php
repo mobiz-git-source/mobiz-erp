@@ -115,6 +115,11 @@ class VanRequestApiController extends Controller
             $results=VanStockRequest::create_van_request($request);
         });
         if($results){
+            // (2026-12-09) tell the people who approve stock requests
+            \App\Mobile\Services\AppAlerts::toApprovers('van_request', (int) $request->store_id, (int) $request->user_id,
+                'New stock request',
+                \App\Mobile\Services\AppAlerts::name((int) $request->user_id) . ' sent stock request ' . ($results->invoice_no ?? '') . '. Approve it on the web.',
+                ['id' => (string) ($results->id ?? ''), 'invoice_no' => (string) ($results->invoice_no ?? '')]);
             return response()->json(['data'=>$results,'success'=>true,'messages'=>['Data Inserted']]);
         }
         else{
