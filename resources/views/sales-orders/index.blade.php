@@ -23,6 +23,9 @@
   .sd-in { height:32px; border:1px solid #e3e7ef; border-radius:9px; padding:0 9px; font-size:.78rem; background:#fff; color:#0f172a; }
   .sd-dates { display:flex; align-items:center; gap:4px; font-size:.75rem; color:var(--muted); }
   .sd-dates.dim { opacity:.5; }
+  .sd-chips { display:inline-flex; gap:6px; flex-wrap:wrap; }
+  .sd-chip { height:30px; border:1px solid #c7cbf6; background:#eef2ff; color:#3730a3; border-radius:999px; padding:0 10px; font-size:.75rem; font-weight:600; display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+  .sd-chip:hover { background:#e0e7ff; }
   .sd-tbl td { vertical-align:middle; }
   .sd-tbl .so a { font-weight:700; color:#3730a3 !important; white-space:nowrap; }
   .sd-tbl .so a:hover { text-decoration:underline; }
@@ -111,6 +114,7 @@
             </span>
           </div>
           <div class="sd-r">
+            <span id="sdChips" class="sd-chips" hidden></span>
             <select class="sd-in" id="sdPer" title="Orders per page"><option>25</option><option>50</option><option>100</option></select>
             <button type="button" class="mz-btn" id="sdRefresh" title="Load again"><i class="mdi mdi-refresh"></i></button>
           </div>
@@ -160,10 +164,15 @@
   var URL_ROWS = @json(route('sales-orders.rows'));
   var BASE = @json(url('sales-orders')) + '/';
   var PRINT = @json(url('van-salesorder')) + '/';
+  var PROFORMA = @json(route('sales-quotes.create', ['kind' => 'proforma'])) + '?order=';
   var STAGES = @json($stages);
   var DEC = {{ (int) $dec }};
   var st = { tab: @json($tab), page: 1, per: 25, q: '', user_id: '', from: @json($from), to: @json($to), sort: 'date', dir: 'desc' };
-  try { var saved = JSON.parse(sessionStorage.getItem('sdState') || 'null'); if (saved && !location.search) { st = Object.assign(st, saved, { page: saved.page || 1 }); } } catch (e) {}
+  // (2026-12-09) a link (the dashboard) brings its filters; otherwise the last filters of this tab are kept
+  var INIT = @json((object) $init);
+  st.customer_id = ''; st.customer = ''; st.aged = '';
+  if (location.search) { st = Object.assign(st, INIT); }
+  else { try { var saved = JSON.parse(sessionStorage.getItem('sdState') || 'null'); if (saved) { st = Object.assign(st, saved, { page: saved.page || 1 }); } } catch (e) {} }
   var seq = 0, timer = null, fresh = 0;
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -178,6 +187,10 @@
     document.querySelectorAll('.sd-tbl th.sortable').forEach(function (th) { th.classList.toggle('on', th.dataset.k === st.sort); });
     var openTab = ['open', 'new', 'picking', 'to_invoice', 'part', 'late'].indexOf(st.tab) >= 0;
     $('#sdDates').classList.toggle('dim', openTab);
+    var chips = '';
+    if (st.customer_id) chips += '<button type="button" class="sd-chip" data-clear="customer">Customer: ' + esc(st.customer || ('#' + st.customer_id)) + ' <i class="mdi mdi-close"></i></button>';
+    if (st.aged) { var a = String(st.aged).split('-'); chips += '<button type="button" class="sd-chip" data-clear="aged">Open ' + (+a[1] >= 100000 ? 'over ' + (a[0] - 1) : a[0] + '–' + a[1]) + ' days <i class="mdi mdi-close"></i></button>'; }
+    $('#sdChips').innerHTML = chips; $('#sdChips').hidden = !chips;
   }
 
   function load() {
@@ -185,7 +198,7 @@
     try { sessionStorage.setItem('sdState', JSON.stringify(st)); } catch (e) {}
     var my = ++seq;
     var p = new URLSearchParams({ tab: st.tab === 'late' ? 'open' : st.tab, late: st.tab === 'late' ? 1 : 0, page: st.page, per: st.per, q: st.q,
-      user_id: st.user_id, from: st.from, to: st.to, sort: st.sort, dir: st.dir });
+      user_id: st.user_id, from: st.from, to: st.to, sort: st.sort, dir: st.dir, customer_id: st.customer_id || '', aged: st.aged || '' });
     if (st.tab === 'all') p.set('tab', 'all');
     if (fresh) { p.set('fresh', 1); fresh = 0; }
     fetch(URL_ROWS + '?' + p.toString(), { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
@@ -211,6 +224,7 @@
         var s = STAGES[r.stage] || ['', 'mute'];
         var more = '';
         more += '<a href="' + @json(route('sales-order.create')) + '?copy=' + r.id + '"><i class="mdi mdi-content-copy"></i> Copy as new order</a>';
+        more += '<a href="' + PROFORMA + r.id + '"><i class="mdi mdi-file-document-arrow-right-outline"></i> Make proforma</a>';
         if (r.can_close) more += '<button type="button" data-act="close" data-id="' + r.id + '" data-no="' + esc(r.no) + '"><i class="mdi mdi-lock-outline"></i> Close order</button>';
         if (r.can_cancel) more += '<button type="button" class="danger" data-act="cancel" data-id="' + r.id + '" data-no="' + esc(r.no) + '"><i class="mdi mdi-close-circle-outline"></i> Cancel order</button>';
         return '<tr>'
@@ -281,6 +295,11 @@
       $('#sdDlgGo').textContent = close ? 'Close the order' : 'Cancel the order';
       $('#sdDlg').showModal();
     }
+  });
+  $('#sdChips').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-clear]'); if (!b) return;
+    if (b.dataset.clear === 'customer') { st.customer_id = ''; st.customer = ''; } else { st.aged = ''; }
+    st.page = 1; if (location.search) history.replaceState(null, '', location.pathname); load();
   });
   $('#sdQ').addEventListener('input', function () { clearTimeout(timer); var v = this.value.trim(); timer = setTimeout(function () { st.q = v; st.page = 1; load(); }, 300); });
   $('#sdUser').addEventListener('change', function () { st.user_id = this.value; st.page = 1; load(); });
