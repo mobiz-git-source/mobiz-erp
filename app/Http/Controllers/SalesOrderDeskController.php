@@ -154,7 +154,12 @@ class SalesOrderDeskController extends Controller
 
         // open orders: any date (same rule and indexes as the SO dashboard). Without a search they are kept a minute
         // (paging, tabs and sorting do not read them again); any save, close or cancel of an order starts afresh.
-        $build = fn () => $flags($openFilter($base())->select($cols))->get();
+        // (2026-12-10) with the is_open index (SQL 61): the open orders come from their open lines and the zero-value
+        // ones from one anti-join, then the flags / sums for just those orders in grouped queries. The single query
+        // checked the lines of all 15,547 header-open orders and ran 7 subqueries per open order (EXPLAIN, SQL 60).
+        $build = \App\Support\OpenOrders::ready()
+            ? fn () => $this->openRows($sid, $base, $cols)
+            : fn () => $flags($openFilter($base())->select($cols))->get();
         if ($q === '' && !$request->boolean('fresh')) {
             $open = Cache::remember('sodesk:' . $sid . ':' . self::version($sid) . ':' . $uid . ':' . $cid, 60, $build);
         } else {
@@ -244,6 +249,52 @@ class SalesOrderDeskController extends Controller
                 'period_n' => (int) (($agg->n ?? 0) - ($agg->c ?? 0)), 'period_v' => round((float) ($agg->v ?? 0), $dec),
             ],
         ]);
+    }
+
+    /** (2026-12-10) the open orders with the same fields as $flags gives them, read without per-order subqueries */
+    private function openRows(int $sid, \Closure $base, array $cols)
+    {
+        $valued = \App\Support\OpenOrders::ids($sid, true);
+        // zero-value orders nothing was invoiced from (SO17323): no line with a value or an invoiced quantity, no invoiced DN
+        $zero = $base()->where('o.status', 1)->where('o.close_status', 0)
+            ->whereNotExists(fn ($x) => $x->select(DB::raw(1))->from('goods_out_order_detail as dz')->whereColumn('dz.goods_out_id', 'o.id')
+                ->whereNull('dz.deleted_at')->where(fn ($v) => $v->where('dz.amount', '>', 0)->orWhere('dz.invoiced_quantity', '>', 0)))
+            ->whereNotExists(fn ($x) => $x->select(DB::raw(1))->from('delivery_note as dnz')->whereColumn('dnz.so_id', 'o.id')
+                ->where('dnz.status', 1)->where('dnz.convert_to_sale', 1)->whereNull('dnz.deleted_at'))
+            ->pluck('o.id')->all();
+        $ids = array_values(array_unique(array_merge($valued, array_map('intval', $zero))));
+        if (!$ids) return collect();
+
+        $rows = collect();
+        foreach (array_chunk($ids, 2000) as $chunk) {
+            $rows = $rows->merge($base()->where('o.status', 1)->where('o.close_status', 0)->whereIn('o.id', $chunk)->select($cols)->get());
+        }
+        $ids = $rows->pluck('id')->all();
+        $sum = collect(); $pl = []; $dnOpen = []; $dnDone = [];
+        foreach (array_chunk($ids, 2000) as $chunk) {
+            $sum = $sum->union(DB::table('goods_out_order_detail as d')->whereIn('d.goods_out_id', $chunk)->whereNull('d.deleted_at')
+                ->groupBy('d.goods_out_id')
+                ->selectRaw('d.goods_out_id id,
+                    SUM(CASE WHEN d.quantity > 0 THEN GREATEST(d.quantity - COALESCE(d.invoiced_quantity,0), 0) / d.quantity * d.amount ELSE 0 END) rem,
+                    COALESCE(SUM(d.quantity),0) q, COALESCE(SUM(LEAST(COALESCE(d.invoiced_quantity,0), d.quantity)),0) iq, COUNT(*) n')
+                ->get()->keyBy('id'));
+            foreach (DB::table('pick_list_detail')->whereIn('so_id', $chunk)->whereNull('deleted_at')->distinct()->pluck('so_id') as $x) $pl[(int) $x] = true;
+            foreach (DB::table('delivery_note')->whereIn('so_id', $chunk)->where('status', 1)->whereNull('deleted_at')
+                ->groupBy('so_id', 'convert_to_sale')->get(['so_id', 'convert_to_sale']) as $x) {
+                if ((int) $x->convert_to_sale === 1) $dnDone[(int) $x->so_id] = true; elseif ((int) $x->convert_to_sale === 0) $dnOpen[(int) $x->so_id] = true;
+            }
+        }
+        foreach ($rows as $o) {
+            $a = $sum[$o->id] ?? null;
+            $o->has_pl = isset($pl[$o->id]) ? 1 : 0;
+            $o->dn_open = isset($dnOpen[$o->id]) ? 1 : 0;
+            $o->dn_done = isset($dnDone[$o->id]) ? 1 : 0;
+            $o->rem = $a ? $a->rem : null;
+            $o->q = $a ? $a->q : 0;
+            $o->iq = $a ? $a->iq : 0;
+            $o->n_lines = $a ? (int) $a->n : 0;
+        }
+        return $rows->sortByDesc('id')->values();
     }
 
     // ------------------------------------------------------------------ builder

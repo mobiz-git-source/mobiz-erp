@@ -63,9 +63,13 @@ class DeliveriesController extends Controller
             // (2026-12-07, 3rd pass) "open" also means something is still not invoiced, as on the Sales orders desk:
             // close_status is only set when an order is closed by hand, so company 16 had 15,000+ finished orders
             // (2025-2026) still counted as open and read on every refresh. Uses index idx_godd_open_cov.
+            // (2026-12-10) the open orders' ids come from the open LINES (OpenOrders, index on is_open): checking the lines
+            // of every order whose header says open was 15,547 lookups for ~3,200 real ones (EXPLAIN, SQL 60)
+            $openIds = \App\Support\OpenOrders::ids($sid);
             $open = fn ($q) => $q->where('o.store_id', $sid)->whereNull('o.deleted_at')->where('o.status', '!=', 0)->where('o.close_status', 0)
-                ->whereExists(fn ($x) => $x->select(DB::raw(1))->from('goods_out_order_detail as ux')->whereColumn('ux.goods_out_id', 'o.id')
-                    ->whereNull('ux.deleted_at')->where('ux.quantity', '>', 0)->whereRaw('COALESCE(ux.invoiced_quantity, 0) < ux.quantity'));
+                ->when($openIds !== null, fn ($x) => $x->whereIn('o.id', $openIds ?: [0]),
+                    fn ($x) => $x->whereExists(fn ($y) => $y->select(DB::raw(1))->from('goods_out_order_detail as ux')->whereColumn('ux.goods_out_id', 'o.id')
+                        ->whereNull('ux.deleted_at')->where('ux.quantity', '>', 0)->whereRaw('COALESCE(ux.invoiced_quantity, 0) < ux.quantity')));
 
             // pick: open orders not on a pick list (as Orders to pick); an order with no lines has nothing to pick
             $pick = $open(DB::table('goods_out_order as o'))->where('o.convert_to_picklist', 0)
