@@ -47387,9 +47387,17 @@ if ($employeeAccruals->count() > 0) {
     public function warehouse_purchaseViewConfirm($id) 
     {
       try {
-        $purchase = Purchase::with('detail')->find($id);
+        // (2026-12-10) the page only shows this purchase's lines, accruals and deductions (its "Add row" is switched
+        // off), so only those products are loaded: every product of the store was loaded with two relations and
+        // written into an unused row template (2.2 s, mostly PHP). Lines eager-load their unit (was one query each).
+        $purchase = Purchase::with(['purchaseDetail.unitData', 'accruals.account'])->find($id);
         $warehouse = Warehouse::where('store_id',Auth::user()->store_id)->get();
-        $products = Product::with(['accrualAccount', 'allowanceMaster'])->where('store_id',Auth::user()->store_id)->orderby('name','ASC')->get();
+        $pageProductIds = $purchase ? $purchase->purchaseDetail->pluck('item_id')
+            ->merge($purchase->accruals->pluck('product_id'))
+            ->merge(\App\Models\PurchasePayrollDeduction::where('purchase_id', $id)->pluck('product_id'))
+            ->filter()->unique()->values() : collect();
+        $products = Product::with(['accrualAccount', 'allowanceMaster'])->where('store_id',Auth::user()->store_id)
+            ->whereIn('id', $pageProductIds)->orderby('name','ASC')->get();
         $supplier = Supplier::where('store_id',Auth::user()->store_id)->get();
         // AMOUNT_FORMAT_FIX: same currencyDecimals pattern used elsewhere in this
         // controller, so grand_total displays as e.g. 2677.50 instead of 2677.5.
@@ -129486,12 +129494,17 @@ public function custOpenList_index()
      */
     private function custOpenList_getSalesmanName($customer)
     {
-        $routeUser = RouteAssign::Store()->where('route_id', $customer->route_id)->first();
-        if ($routeUser) {
-            $user = User::find($routeUser->user_id);
-            return $user->name ?? null;
+        // (2026-12-10) one query for the store's route -> salesman map, not two per customer (836 queries for
+        // POST /customer-opening/show). Same pick as before: the route's first assignment (lowest id).
+        static $byRoute = null;
+        if ($byRoute === null) {
+            $byRoute = RouteAssign::Store()->orderBy('id')->get(['route_id', 'user_id'])
+                ->unique('route_id')
+                ->mapWithKeys(fn ($r) => [(int) $r->route_id => (int) $r->user_id]);
+            $names = User::whereIn('id', $byRoute->values()->unique())->pluck('name', 'id');
+            $byRoute = $byRoute->map(fn ($uid) => $names[$uid] ?? null);
         }
-        return null;
+        return $byRoute[(int) $customer->route_id] ?? null;
     }
 
 private function custOpenList_newSpreadsheet()
