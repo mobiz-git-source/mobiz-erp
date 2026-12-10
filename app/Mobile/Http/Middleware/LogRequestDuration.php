@@ -56,6 +56,7 @@ class LogRequestDuration
                 'exception' => get_class($e),
                 'error'     => $e->getMessage(),
             ]);
+            $this->appLog($request, $start, 'server_error', 500, get_class($e) . ': ' . $e->getMessage());
 
             throw $e; // unchanged: Laravel's handler still renders the error
         }
@@ -65,11 +66,29 @@ class LogRequestDuration
 
         if ($status >= 500) {
             \Log::error('REQUEST ERROR', $context);
+            $this->appLog($request, $start, 'server_error', $status, 'HTTP ' . $status);
         } elseif ($context['duration_seconds'] > self::SLOW_THRESHOLD) {
             \Log::warning('REQUEST SLOW', $context);
+            $this->appLog($request, $start, 'slow', $status, $context['db_queries'] . ' queries, ' . $context['db_ms'] . ' ms in the database; slowest: ' . $context['slowest_query']);
+        }
+        if ($status === 429) {
+            $this->appLog($request, $start, 'throttled', 429, 'too many calls in a minute');
         }
 
         return $response;
+    }
+
+    /** (2026-12-10) the same cases into app_logs (ERP: App connection log) */
+    private function appLog(Request $request, float $start, string $kind, int $status, string $message): void
+    {
+        $u = null;
+        try { $u = \Illuminate\Support\Facades\Auth::guard('api')->user(); } catch (\Throwable $e) {}
+        \App\Mobile\Support\AppLog::record([
+            'source' => 'server', 'kind' => $kind, 'method' => $request->method(), 'path' => $request->path(), 'query' => $request->query(),
+            'store_id' => $u->store_id ?? $request->input('store_id'), 'user_id' => $u->id ?? $request->input('user_id'),
+            'app_version' => $request->header('app-version') ?? $request->input('app_version'),
+            'status' => $status, 'ms' => (int) round((microtime(true) - $start) * 1000), 'message' => $message,
+        ]);
     }
 
     private function context(Request $request, float $start): array

@@ -1685,6 +1685,8 @@ Route::prefix('debit-note-supplier')->group(function () {
     Route::post('/{id}/destroy-with-reason', [MobizErpController::class, 'partyOffset_destroyWithReason'])->name('party-offset.destroyWithReason');
 });
 Route::post('party-offset/{id}-confirm', [MobizErpController::class, 'partyOffset_confirm'])->name('party-offset.confirm');
+// (2026-12-10) app connection log (why an app screen came back empty)
+Route::get('app-logs', [\App\Http\Controllers\AppLogController::class, 'index'])->name('app-logs');
 // (2026-12-09) supplier / customer contra statement (a linked supplier and customer on one statement)
 Route::get('soa-contra', [\App\Http\Controllers\ContraStatementController::class, 'index'])->name('soa-contra');
 Route::get('soa-contra/show', [\App\Http\Controllers\ContraStatementController::class, 'show'])->name('soa-contra.show');

@@ -35162,15 +35162,31 @@ public function sales_customerCreditReject(Request $request, $id)
 
 private function sales_customerCreditDecide(Request $request, $id, bool $approve)
 {
+    try {
+        $msg = $this->sales_customerCreditDecideCore((int) $id, $approve, $request->input('remarks'));
+    } catch (\Throwable $e) {
+        return back()->with('error', $e->getMessage());
+    }
+    return back()->with('success', $msg);
+}
+
+/**
+ * (2026-12-10) the decision itself, shared by the web page and the app (management/credit-requests). Throws with the
+ * message for the user. Management users only; a reason is needed to reject.
+ */
+public function sales_customerCreditDecideCore(int $id, bool $approve, $remarks): string
+{
     $storeId = Auth::user()->store_id;
     if (!$this->sales_isManagementApproverForStore(Auth::id(), $storeId)) {
-        return back()->with('error', 'Only management can approve or reject a bill type / credit change.');
+        throw new \Exception('Only management can approve or reject a bill type / credit change.');
     }
-    if (!$approve && trim((string) $request->input('remarks')) === '') {
-        return back()->with('error', 'Enter a reason to reject.');
+    $remarks = trim((string) $remarks);
+    if (!$approve && $remarks === '') {
+        throw new \Exception('Enter a reason to reject.');
     }
+    $request = new Request(['remarks' => $remarks]);
 
-    try {
+    {
         $msg = DB::transaction(function () use ($request, $id, $approve, $storeId) {
             $row = DB::table('customer_credit_changes')->where('id', $id)->where('store_id', $storeId)->lockForUpdate()->first();
             if (!$row) {
@@ -35218,10 +35234,42 @@ private function sales_customerCreditDecide(Request $request, $id, bool $approve
                 ? "Bill type / credit change for {$name} approved and applied."
                 : "Bill type / credit change for {$name} rejected - the current values stay.";
         });
-    } catch (\Throwable $e) {
-        return back()->with('error', $e->getMessage());
     }
-    return back()->with('success', $msg);
+    return $msg;
+}
+
+/** (2026-12-10) the app's list of pending bill type / credit changes (management/credit-requests) */
+public function sales_customerCreditRequestsApp(): array
+{
+    $storeId = Auth::user()->store_id;
+    $dec = $this->sales_decimalsForCurrency(null, $storeId);
+    $rows = DB::table('customer_credit_changes as cc')
+        ->leftJoin('customers as c', 'c.id', '=', 'cc.customer_id')
+        ->leftJoin('users as rq', 'rq.id', '=', 'cc.requested_by')
+        ->where('cc.store_id', $storeId)->where('cc.status', 0)
+        ->orderBy('cc.id')
+        ->get(['cc.*', 'c.name as customer_name', 'c.code as customer_code', 'rq.name as requested_by_name']);
+    $bal = $rows->isEmpty() ? collect() : DB::table('invoice_outstanding')->where('store_id', $storeId)
+        ->whereIn('customer_id', $rows->pluck('customer_id')->unique()->all())
+        ->where(fn ($w) => $w->whereNull('status')->orWhere('status', '!=', 0))
+        ->groupBy('customer_id')->selectRaw('customer_id, COALESCE(SUM(amount),0) b')->pluck('b', 'customer_id');
+    $terms = fn ($t) => strtoupper(trim((string) $t)) ?: 'CASH';
+    return [
+        'can_approve' => $this->sales_isManagementApproverForStore(Auth::id(), $storeId),
+        'decimals' => $dec,
+        'items' => $rows->map(fn ($r) => [
+            'id' => (int) $r->id,
+            'customer_id' => (int) $r->customer_id,
+            'customer' => html_entity_decode((string) $r->customer_name, ENT_QUOTES),
+            'code' => $r->customer_code,
+            'balance' => round((float) ($bal[$r->customer_id] ?? 0), $dec),
+            'old_terms' => $terms($r->old_payment_terms), 'new_terms' => $terms($r->new_payment_terms ?? $r->old_payment_terms),
+            'old_limit' => (float) $r->old_credit_limit, 'new_limit' => (float) $r->new_credit_limit,
+            'old_days' => (int) $r->old_credit_days, 'new_days' => (int) $r->new_credit_days,
+            'requested_by' => $r->requested_by_name,
+            'requested_at' => $r->requested_at ? Carbon::parse($r->requested_at)->format('d-M-Y H:i') : null,
+        ])->values()->all(),
+    ];
 }
 
 // =====================================================================
@@ -54392,7 +54440,9 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
             ];
         }
 
-        if (!empty($vis['finance_summary']) && $has['profit']) {
+        // (2026-12-10) Net profit is no longer shown (web or app): figured from postings alone it is often not the true
+        // profit (stock, accruals, period-end entries). DASHBOARD_SHOW_PROFIT = true brings the tile back.
+        if (self::DASHBOARD_SHOW_PROFIT && !empty($vis['finance_summary']) && $has['profit']) {
             $pl = $this->dashboard_profit($p['from'], $p['to']);
             $plPrev = $this->dashboard_profit($p['prev_from'], $p['prev_to']);
             $tiles[] = [
@@ -55301,6 +55351,8 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
     // Called by App\Mobile\Http\Controllers\ManagementDashboardApiController with the app user signed in.
     // =====================================================================
 
+    public const DASHBOARD_SHOW_PROFIT = false;   // (2026-12-10) Net profit tile hidden on the web and app dashboards
+
     public const DASHBOARD_APP_PARTS = ['kpis', 'collections', 'attention', 'trend', 'salesmen', 'aging', 'customers', 'cheques'];
 
     /** parts=kpis,collections,... (default: all) for period=today|week|month|last_month|quarter|year|custom (from, to). */
@@ -55352,7 +55404,13 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
                     : (str_contains($t, 'cheques past') ? ['screen' => 'pdc', 'due' => 'overdue']
                     : (str_contains($t, 'cheques due today') ? ['screen' => 'pdc', 'due' => 'today']
                     : (str_contains($t, 'bounced') ? ['screen' => 'pdc', 'due' => 'all']
-                    : (str_contains($t, 'overdue receivables') || str_contains($t, 'credit limit') && !str_contains($t, 'requests') ? ['screen' => 'dues'] : null))));
+                    // (2026-12-10) credit requests open their approvals; drafts and documents open a list in the app
+                    : (str_contains($t, 'credit limit requests') ? ['screen' => 'credit_requests']
+                    : (str_contains($t, 'draft invoices') ? ['screen' => 'list', 'kind' => 'draft_invoices']
+                    : (str_contains($t, 'draft purchases') ? ['screen' => 'list', 'kind' => 'draft_purchases']
+                    : (str_contains($t, 'expired documents') ? ['screen' => 'list', 'kind' => 'docs_expired']
+                    : (str_contains($t, 'documents expiring') ? ['screen' => 'list', 'kind' => 'docs_soon']
+                    : (str_contains($t, 'overdue receivables') || str_contains($t, 'credit limit') && !str_contains($t, 'requests') ? ['screen' => 'dues'] : null)))))))));
             }
             unset($it);
         }
@@ -55364,6 +55422,56 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
         }
         return ['period' => $p, 'currency_decimals' => $this->dashboard_decimals(), 'generated_at' => $at, 'stale' => $stale,
             'parts' => $out];
+    }
+
+    /**
+     * (2026-12-10) The rows behind a "Waiting on you" item that has no screen of its own in the app:
+     * draft_invoices | draft_purchases | docs_expired | docs_soon. Rows: title, sub, amount, date, tone.
+     */
+    public function dashboard_appAttentionList(string $kind): array
+    {
+        $sid = $this->dashboard_sid();
+        $today = Carbon::today()->toDateString();
+        $fmt = fn ($d) => $d ? Carbon::parse($d)->format('d-M-Y') : null;
+        $rows = [];
+        $title = '';
+        if ($kind === 'draft_invoices') {
+            $title = 'Draft invoices from earlier days';
+            $q = DB::table('goods_out as g')->leftJoin('customers as c', 'c.id', '=', 'g.customer_id')->leftJoin('users as u', 'u.id', '=', 'g.user_id')
+                ->where('g.store_id', $sid)->where('g.status', 1)->where('g.in_date', '<', $today);
+            $this->dashboard_live($q, 'goods_out', 'g');
+            foreach ($q->orderBy('g.in_date')->limit(200)->get(['g.id', 'g.invoice_no', 'g.in_date', 'g.grand_total', 'c.name as customer', 'u.name as user']) as $r) {
+                $days = Carbon::parse($r->in_date)->diffInDays(Carbon::today());
+                $rows[] = ['title' => html_entity_decode((string) ($r->customer ?: 'No customer'), ENT_QUOTES), 'sub' => $r->invoice_no . ($r->user ? ' · ' . $r->user : ''),
+                    'amount' => (float) $r->grand_total, 'date' => $fmt($r->in_date), 'badge' => $days . ($days == 1 ? ' day' : ' days'), 'tone' => $days > 7 ? 'serious' : 'info'];
+            }
+        } elseif ($kind === 'draft_purchases') {
+            $title = 'Draft purchases';
+            $q = DB::table('purchase as p')->leftJoin('suppliers as s', 's.id', '=', 'p.supplier_id')->where('p.store_id', $sid)->where('p.status', 1);
+            $this->dashboard_live($q, 'purchase', 'p');
+            foreach ($q->orderBy('p.in_date')->limit(200)->get(['p.id', 'p.invoice_no', 'p.in_date', 'p.grand_total', 's.name as supplier']) as $r) {
+                $rows[] = ['title' => html_entity_decode((string) ($r->supplier ?: 'No supplier'), ENT_QUOTES), 'sub' => (string) $r->invoice_no,
+                    'amount' => (float) $r->grand_total, 'date' => $fmt($r->in_date), 'badge' => null, 'tone' => 'info'];
+            }
+        } elseif (in_array($kind, ['docs_expired', 'docs_soon'], true) && $this->dashboard_hasTable('dms_documents')) {
+            $title = $kind === 'docs_expired' ? 'Expired documents' : 'Documents expiring soon';
+            $q = DB::table('dms_documents as d')->leftJoin('dms_type as t', 't.id', '=', 'd.dms_type_id')
+                ->where('d.store_id', $sid)->where('d.status', 'Active')->whereNull('d.deleted_at')->whereNotNull('d.expired_date');
+            $kind === 'docs_expired'
+                ? $q->where('d.expired_date', '<', $today)
+                : $q->whereBetween('d.expired_date', [$today, Carbon::today()->addDays(self::DMS_EXPIRY_WINDOW)->toDateString()]);
+            foreach ($q->orderBy('d.expired_date')->limit(200)->get(['d.id', 'd.reference_no', 'd.expired_date', 't.name as type']) as $r) {
+                $days = Carbon::today()->diffInDays(Carbon::parse($r->expired_date), false);
+                $rows[] = ['title' => (string) ($r->type ?: 'Document'), 'sub' => (string) $r->reference_no, 'amount' => null,
+                    'date' => $fmt($r->expired_date),
+                    'badge' => $days < 0 ? 'expired ' . abs($days) . ($days == -1 ? ' day ago' : ' days ago') : ($days == 0 ? 'today' : 'in ' . $days . ($days == 1 ? ' day' : ' days')),
+                    'tone' => $days < 0 ? 'critical' : ($days <= 7 ? 'serious' : 'warning')];
+            }
+        } else {
+            throw new \InvalidArgumentException('Unknown list.');
+        }
+        return ['title' => $title, 'decimals' => $this->dashboard_decimals(), 'rows' => $rows,
+            'note' => 'To act on these, open the ERP on a computer.'];
     }
 
     /** Money received in the period (web + app receipts, confirmed), its split by kind, and by salesman. */

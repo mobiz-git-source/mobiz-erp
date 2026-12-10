@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
  */
 class MobileAuthCheck
 {
-    private const OPEN = ['login', 'register', 'refresh', 'logout', 'customer/login', 'customer/register', 'customer/signup'];   // (2026-12-01) + signup (the customer app's form, before any login)
+    private const OPEN = ['login', 'register', 'refresh', 'logout', 'customer/login', 'customer/register', 'customer/signup', 'app-log'];   // (2026-12-10) + app-log (the app's connection log, also when its login has expired)   // (2026-12-01) + signup (the customer app's form, before any login)
 
     public function handle(Request $request, Closure $next)
     {
@@ -56,6 +56,14 @@ class MobileAuthCheck
         }
         if (!$problem) return $next($request);
 
+        // (2026-12-10) also into app_logs (ERP: App connection log), one per user / call / minute
+        \App\Mobile\Support\AppLog::record([
+            'source' => 'server', 'kind' => 'auth', 'method' => $request->method(), 'path' => $path, 'query' => $request->query(),
+            'store_id' => $user->store_id ?? $request->input('store_id'), 'user_id' => $user->id ?? $request->input('user_id'),
+            'app_version' => $request->header('app-version') ?? $request->input('app_version'),
+            'status' => $mode === 'enforce' ? (str_starts_with($problem, 'store_id') ? 403 : 401) : 200,
+            'message' => ($mode === 'enforce' ? 'refused: ' : 'allowed (log mode): ') . $problem,
+        ]);
         // one line per endpoint and problem per hour (log mode would otherwise write one per call)
         $key = 'mauth:' . md5($request->method() . $path . explode(':', $problem)[0]) . ':' . now()->format('YmdH');
         if (Cache::add($key, 1, 3600)) {

@@ -186,6 +186,13 @@ Keywords: management app, manager dashboard, app dashboard, pdc app, cheques app
 1. Give the user the **Management dashboard** program in [User Access](/user-access-list) (App programs tab).
 2. The app shows the same figures as the web [Dashboard](/dashboard) for the period picked at the top (Today, Week, Month, Year or dates): net sales, collection, receivables, cheques in hand, sales orders, what needs attention, salesmen, receivables by age and top customers.
 3. Tap **PDC** for pending cheques by due date (overdue, today, next 7 days, later), received or issued, with search. Clearing or bouncing a cheque is still done on the web [PDC page](/pdc).
+4. **Needs attention** lists only what has items. Tap a line to see them: draft invoices and purchases from earlier days, expired documents and documents expiring soon.
+5. **Credit approvals** (from the attention list or the side menu): new credit customers and changes of bill type, credit limit or credit days waiting for approval. **Approve** applies the change; **Reject** needs a reason. It is the same list as the web [Bill type & credit approvals](/customer-credit-approvals): whichever is used first counts.
+6. Net profit is not shown on the dashboard (web or app), because it depends on entries such as depreciation, accruals and stock valuation that are often not posted yet. Use the [P&L report](/pl-report).
+
+## App problem log (why a phone shows "no products" or "could not load")
+Keywords: app log, app errors, mobile errors, no products found, could not load, network issue, app not loading, slow app, app problem
+[App problem log](/app-logs) lists what went wrong for each phone user: no network or timeout on the phone, a request sent without the store / van / user, sign-in problems (expired or refused session), server errors, slow replies and an old app version. Pick the days, a user or a type, or search. The summary cards show how often each happened, and **By user** shows who is affected most. Phones send their entries in the background with the next build of the app; server-side entries start at once. "Network" and "timeout" mean the phone could not reach the server; "missing store / van / user" means the app lost the user's settings and the user should sign out and in again.
 
 ## POS sale
 Keywords: pos, point of sale, counter, cash sale, shop sale, open counter, close counter

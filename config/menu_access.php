@@ -45,6 +45,8 @@ return [
         'picklists' => ['picklists', 'picklist-report'],
         // (2026-12-05) the order desk replaces SO, Edit SO and Close SO: any one of them opens it (and the old save address)
         // (2026-12-05) quotations & proformas desk: either old list menu opens it
+        // (2026-12-10) app connection log: whoever manages users
+        'app-logs' => ['app-logs', 'user'],
         // (2026-12-09) contra statement: whoever has a statement of account or party offsets
         'soa-contra' => ['soa-contra', 'soa-report', 'soa-report-supplier', 'party-offset'],
         'sales-quotes' => ['sales-quotes', 'sales-quotation/list', 'proforma-invoice/list'],
