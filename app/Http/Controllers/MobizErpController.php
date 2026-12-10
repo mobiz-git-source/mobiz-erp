@@ -55413,6 +55413,10 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
     {
         $sid = $this->dashboard_sid();
         $p = $this->dashboard_period($request);
+        // (2026-12-10) the two receipt tables (and customers / customer_groups) don't share one collation on the live
+        // database, and MySQL refuses to UNION / COALESCE text of different collations ("Illegal mix of collations"),
+        // so the Collections screen always failed: every text column is read in one collation
+        $t = fn (string $col) => "CONVERT($col USING utf8mb4) COLLATE utf8mb4_unicode_ci";
         $kindSql = fn (string $col) => "CASE WHEN LOWER($col) LIKE '%cheque%' OR LOWER($col) LIKE '%pdc%' THEN 'cheque'
                                               WHEN LOWER($col) LIKE '%cash%' THEN 'cash' ELSE 'bank' END";
 
@@ -55421,18 +55425,18 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
             ->leftJoin('customer_groups as wg', fn ($j) => $j->on('wg.id', '=', 'w.customer_group_id')->where(fn ($x) => $x->whereNull('w.payment_type')->orWhere('w.payment_type', '<>', 'Individual')))
             ->leftJoin('users as wu', 'wu.id', '=', 'w.user_id')
             ->where('w.store_id', $sid)->where('w.status', 2)->whereBetween('w.in_date', [$p['from'], $p['to']])
-            ->selectRaw("CONCAT('w', w.id) uid, w.id, 'web' src, w.invoice_no receipt_no, w.in_date date, w.in_time time_,
-                COALESCE(wc.name, wg.name) customer, w.collection_type type_, " . $kindSql('w.collection_type') . " kind,
-                w.amount amount, w.user_id user_id, wu.name user_name, w.cheque_no cheque_no, w.cheque_date cheque_date, w.bank bank");
+            ->selectRaw("CONCAT('w', w.id) uid, w.id, 'web' src, {$t('w.invoice_no')} receipt_no, w.in_date date, {$t('w.in_time')} time_,
+                COALESCE({$t('wc.name')}, {$t('wg.name')}) customer, {$t('w.collection_type')} type_, " . $kindSql('w.collection_type') . " kind,
+                w.amount amount, w.user_id user_id, {$t('wu.name')} user_name, {$t('w.cheque_no')} cheque_no, w.cheque_date cheque_date, {$t('w.bank')} bank");
         $this->dashboard_live($web, 'cheque_collection_group_customer', 'w');
 
         $app = DB::table('payment_collection_master as a')
             ->leftJoin('customers as ac', 'ac.id', '=', 'a.customer_id')
             ->leftJoin('users as au', 'au.id', '=', 'a.user_id')
             ->where('a.store_id', $sid)->where('a.status', 2)->whereBetween('a.in_date', [$p['from'], $p['to']])
-            ->selectRaw("CONCAT('a', a.id) uid, a.id, 'app' src, a.voucher_no receipt_no, a.in_date date, a.in_time time_,
-                ac.name customer, a.collection_type type_, " . $kindSql('a.collection_type') . " kind,
-                a.total_amount amount, a.user_id user_id, au.name user_name, a.cheque_no cheque_no, a.cheque_date cheque_date, a.bank bank");
+            ->selectRaw("CONCAT('a', a.id) uid, a.id, 'app' src, {$t('a.voucher_no')} receipt_no, a.in_date date, {$t('a.in_time')} time_,
+                {$t('ac.name')} customer, {$t('a.collection_type')} type_, " . $kindSql('a.collection_type') . " kind,
+                a.total_amount amount, a.user_id user_id, {$t('au.name')} user_name, {$t('a.cheque_no')} cheque_no, a.cheque_date cheque_date, {$t('a.bank')} bank");
         $this->dashboard_live($app, 'payment_collection_master', 'a');
 
         $all = DB::query()->fromSub($web->unionAll($app), 'r');
