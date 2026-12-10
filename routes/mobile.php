@@ -78,6 +78,9 @@ Route::get('get_product', [MainApiController::class,'get_product']);
 Route::get('get_product_type', [MainApiController::class,'get_product_type']);
 Route::get('get_product_detail', [MainApiController::class,'get_product_detail']);
 
+// (2026-12-10) the app's connection log (calls that failed on the phone), ERP: /app-logs
+Route::post('app-log', [\App\Mobile\Http\Controllers\AppLogApiController::class, 'store']);
+
 Route::get('manager_dashboard', [MainApiController::class,'manager_dashboard']);
 // (2026-12-07) the new management dashboard (same figures as the web dashboard) and its PDC screen. Login token needed.
 Route::get('management/dashboard', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'dashboard']);
@@ -86,6 +89,10 @@ Route::get('management/pdc', [\App\Mobile\Http\Controllers\ManagementDashboardAp
 Route::get('management/collections', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'collections']);
 Route::get('management/receivables', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'receivables']);
 Route::get('management/receivables/{id}', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'receivable'])->whereNumber('id');
+// (2026-12-10) "Waiting on you" lists, and customer credit change approvals
+Route::get('management/attention/{kind}', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'attention'])->where('kind', 'draft_invoices|draft_purchases|docs_expired|docs_soon');
+Route::get('management/credit-requests', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'creditRequests']);
+Route::post('management/credit-requests/{id}/{decision}', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'creditDecide'])->whereNumber('id')->where('decision', 'approve|reject');
 
 Route::get('vanrequest.index', [VanRequestApiController::class,'index']);
 Route::get('vanrequest.index.search', [VanRequestApiController::class,'index_search']);

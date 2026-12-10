@@ -40,6 +40,9 @@ class MobileMinVersion
         // sale-mismatch answer does); any other status shows a generic error. Both shapes the app reads are filled:
         // success / messages (most calls) and status / message (login). data is an object, not a list (see
         // GoodsOutApiController: the app reads data['...'] first).
+        \App\Mobile\Support\AppLog::record(['source' => 'server', 'kind' => 'old_version', 'method' => $request->method(), 'path' => $path,
+            'user_id' => $request->input('user_id'), 'store_id' => $request->input('store_id'), 'app_version' => $sent,
+            'status' => 200, 'message' => 'app ' . ($sent !== '' ? $sent : '(no version)') . ' is below ' . $min . ': refused']);   // (2026-12-10)
         $msg = 'This version of the Mobiz app is no longer supported. Please update the app to version ' . $min . ' or later.';
         return response()->json([
             'data' => new \stdClass(),

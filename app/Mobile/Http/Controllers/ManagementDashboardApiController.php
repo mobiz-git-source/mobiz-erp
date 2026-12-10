@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\Log;
  *   GET management/collections?period=...&kind=all|cash|cheque|bank&user_id=&q=&page=&per=
  *   GET management/receivables?filter=all|overdue|over_limit|credit&sort=balance|overdue|days|name&q=&page=&per=
  *   GET management/receivables/{customer id}
+ *   GET management/attention/{kind}                 (2026-12-10) draft_invoices | draft_purchases | docs_expired | docs_soon
+ *   GET management/credit-requests                  (2026-12-10) pending bill type / credit limit changes
+ *   POST management/credit-requests/{id}/approve | reject   (remarks)
  *
  * Replies: { "success": bool, "data": ..., "messages": [ ... ] } like the rest of the app API.
  */
@@ -51,6 +54,33 @@ class ManagementDashboardApiController extends Controller
     public function receivable(Request $request, $id)
     {
         return $this->run($request, 'Could not load the customer', fn ($erp) => $erp->receivable_app($request, (int) $id));
+    }
+
+    /** (2026-12-10) rows behind a "Waiting on you" item: GET management/attention/{kind} (draft_invoices | draft_purchases | docs_expired | docs_soon) */
+    public function attention(Request $request, string $kind)
+    {
+        return $this->run($request, 'Could not load the list', fn ($erp) => $erp->dashboard_appAttentionList($kind));
+    }
+
+    /** (2026-12-10) pending bill type / credit limit changes: GET management/credit-requests */
+    public function creditRequests(Request $request)
+    {
+        return $this->run($request, 'Could not load credit requests', fn ($erp) => $erp->sales_customerCreditRequestsApp());
+    }
+
+    /** (2026-12-10) POST management/credit-requests/{id}/approve | reject (remarks: needed to reject) */
+    public function creditDecide(Request $request, $id, string $decision)
+    {
+        $out = null;
+        $res = $this->run($request, 'Could not save the decision', function ($erp) use ($request, $id, $decision, &$out) {
+            try {
+                return ['message' => $erp->sales_customerCreditDecideCore((int) $id, $decision === 'approve', $request->input('remarks'))];
+            } catch (\Throwable $e) {
+                $out = $e->getMessage();   // the reason for the user (not management, no reason, already decided ...)
+                return null;
+            }
+        });
+        return $out !== null ? $this->no($out, 422) : $res;
     }
 
     private function run(Request $request, string $what, \Closure $build)
