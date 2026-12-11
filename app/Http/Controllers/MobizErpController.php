@@ -57592,6 +57592,12 @@ public function payroll_create(Request $request)
                 PayrollCalcDetail::insert($componentDetails);
             }
 
+            // (2026-12-11) each employee's net rounded to the nearest 25 fils right when it is calculated
+            [$roundWps, $roundNonWps] = $this->payroll_roundOffSummary((int) $payrollCalculation->id,
+                $this->payroll_addRoundOffLines((int) $payrollCalculation->id));
+            $wpsTotal += $roundWps;
+            $nonWpsTotal += $roundNonWps;
+
             // Update net totals in main payroll calculation
             $payrollCalculation->update([
                 'net_total' => $wpsTotal + $nonWpsTotal,
@@ -58609,11 +58615,14 @@ public function payroll_remit($id)
             $roundOff = round(self::payroll_roundUp25($net, $currencyDecimals) - $net, $currencyDecimals);
         }
         $t['round_off'] = $roundOff;
-        $t['total_amount'] = round($net + $roundOff, $currencyDecimals);
+        $t['net'] = round($net + $roundOff, $currencyDecimals);   // net salary after round off
+        $t['paid_before'] = 0;
+        $t['total_amount'] = $t['net'];
         if (!$t['is_wps']) {
             $row = $salaryRows->get($employeeId);
             $due = $row ? round(abs((float) $row->amount) - abs((float) $row->paid) + $roundOff, $currencyDecimals) : 0;
             $t['total_amount'] = round(min($t['total_amount'], max(0, $due)), $currencyDecimals);
+            $t['paid_before'] = round(max(0, $t['net'] - $t['total_amount']), $currencyDecimals);
         }
         if ($t['total_amount'] <= 0) unset($employeeTotals[$employeeId]);   // nothing to pay (or already paid)
     }
@@ -58648,6 +58657,8 @@ public function payroll_remit($id)
             'name' => $empData['employee']->name,
             'amount' => $empData['total_amount'],
             'round_off' => $empData['round_off'],
+            'net' => $empData['net'],
+            'paid_before' => $empData['paid_before'],
         ];
 
         $groupedEmployees[$key]['total_amount'] = round($groupedEmployees[$key]['total_amount'] + $empData['total_amount'], $currencyDecimals);
@@ -59449,6 +59460,8 @@ foreach ($groupedByGL as $glId => $items) {
     // Determine debit or credit based on allowance type
     $debit  = $allowanceType === 'Deduction' ? null : $glAmount;
     $credit = $allowanceType === 'Deduction' ? $glAmount : null;
+    // (2026-12-11) a negative total (Round Off when rounded down) goes on the other side
+    if ($glAmount < 0) { $isDed = $allowanceType === 'Deduction'; $debit = $isDed ? -$glAmount : null; $credit = $isDed ? null : -$glAmount; }
 
     AccountTransactions::saveaccount(
         $group_no,
@@ -59774,7 +59787,7 @@ public function payroll_destroy($id)
 
     /**
      * (2026-12-11) Salary round-off to 25 fils (the smallest AED coin). Each employee's net pay on a payroll,
-     * leave settlement or final settlement is rounded UP to the next 0.25 (6,133.33 -> 6,133.50), so what is
+     * leave settlement or final settlement is rounded to the NEAREST 0.25 (6,133.33 -> 6,133.25; the line can be negative), so what is
      * posted, owed and remitted is an amount that can actually be paid. The difference is a payroll line under
      * the company's "Round Off" allowance (type Allowance, with its GL) - it shows on the payslip and posts to
      * that GL like any other allowance. A company without a "Round Off" allowance in Allowance Master is not
@@ -59791,12 +59804,12 @@ public function payroll_destroy($id)
             ->first();
     }
 
-    /** net rounded up to the next 0.25; zero or negative nets are not rounded */
+    /** net rounded to the NEAREST 0.25 (2026-12-11: was rounded up); zero or negative nets are not rounded */
     public static function payroll_roundUp25(float $net, int $dec = 2): float
     {
         $net = round($net, $dec);
         if ($net <= 0) return $net;
-        return round(ceil(round($net * 4, 6)) / 4, $dec);
+        return round(round(round($net * 4, 6)) / 4, $dec);
     }
 
     /**
@@ -59830,7 +59843,7 @@ public function payroll_destroy($id)
         $added = [];
         foreach ($nets as $n) {
             $diff = round(self::payroll_roundUp25((float) $n->net, $dec) - round((float) $n->net, $dec), $dec);
-            if ($diff <= 0) continue;
+            if ($diff == 0) continue;
             $line = new PayrollCalcDetail();
             $line->payroll_calculation_id = $calculationId;
             $line->employee_id = $n->employee_id;
@@ -59843,6 +59856,28 @@ public function payroll_destroy($id)
             $added[(int) $n->employee_id] = $diff;
         }
         return $added;
+    }
+
+    /**
+     * Carries the round-off lines into the per-employee summary rows (allowance / total) shown on the payroll
+     * screens. Returns [WPS total change, non-WPS total change].
+     */
+    private function payroll_roundOffSummary(int $calculationId, array $added): array
+    {
+        if (empty($added)) return [0, 0];
+        $dec = $this->payroll_currencyDecimals();
+        $wps = Payroll::whereIn('id', array_keys($added))->pluck('wps', 'id');
+        $w = 0; $n = 0;
+        foreach ($added as $empId => $diff) {
+            $row = PayrollCalculationDetail::where('payroll_calculation_id', $calculationId)->where('employee_id', $empId)->orderBy('id')->first();
+            if ($row) {
+                $row->allowance = round((float) $row->allowance + $diff, $dec);
+                $row->total = round((float) $row->total + $diff, $dec);
+                $row->save();
+            }
+            if (($wps[$empId] ?? 'No') === 'Yes') $w += $diff; else $n += $diff;
+        }
+        return [round($w, $dec), round($n, $dec)];
     }
 
     /**
@@ -59883,15 +59918,20 @@ public function payroll_destroy($id)
         }
         $wpsSum = round($wpsSum, $dec); $nonSum = round($nonSum, $dec);
         $narr = 'Salary round off to 25 fils - ' . $calculation->invoice_no;
+        $total = round($wpsSum + $nonSum, $dec);
+        if ($wpsSum == 0 && $nonSum == 0) return;
         $group_no = $this->payroll_nextGroupNo();
-        AccountTransactions::saveaccount($group_no, $calculation->invoice_no, $calculation->in_date, $glHead->id, $calculation->id,
-            $narr, 'Salary', round($wpsSum + $nonSum, $dec), null, $narr);
+        // rounded up: Dr Round Off GL / Cr payable; rounded down: the other way round
+        if ($total != 0) {
+            AccountTransactions::saveaccount($group_no, $calculation->invoice_no, $calculation->in_date, $glHead->id, $calculation->id,
+                $narr, 'Salary', $total > 0 ? $total : null, $total < 0 ? -$total : null, $narr);
+        }
         foreach ([[$wpsSum, $payrollSetup->wps_payble_gl, 'WPS payable'], [$nonSum, $payrollSetup->non_wps_payble_gl, 'Non-WPS payable']] as [$amt, $gl, $label]) {
-            if ($amt <= 0) continue;
+            if ($amt == 0) continue;
             $head = $gl ? AccountHead::Store()->find($gl) : null;
             if (!$head) throw new \Exception('Missing GL link: ' . $label . '. Nothing was posted.');
             AccountTransactions::saveaccount($group_no, $calculation->invoice_no, $calculation->in_date, $head->id, $calculation->id,
-                $narr, 'Salary', null, $amt, $narr);
+                $narr, 'Salary', $amt < 0 ? -$amt : null, $amt > 0 ? $amt : null, $narr);
         }
     }
 
@@ -60620,6 +60660,8 @@ public function payroll_finalconfirmAnnual(Request $request, $id)
             // Determine debit or credit based on allowance type
             $debit = $allowanceType === 'Deduction' ? null : $glAmount;
             $credit = $allowanceType === 'Deduction' ? $glAmount : null;
+            // (2026-12-11) a negative total (Round Off when rounded down) goes on the other side
+            if ($glAmount < 0) { $isDed = $allowanceType === 'Deduction'; $debit = $isDed ? -$glAmount : null; $credit = $isDed ? null : -$glAmount; }
 
             AccountTransactions::saveaccount(
                 $group_no,
@@ -64376,6 +64418,11 @@ if (!empty($selectedPayrollIds)) {
         $rowNormalAmounts = array_map(fn($r) => $r['normal'], $serverRows);
         $rowOtAmounts     = array_map(fn($r) => $r['ot'], $serverRows);
         $rowNetSalaries   = array_map(fn($r) => $r['net'], $serverRows);
+        // (2026-12-11) each leased employee's net rounded to the nearest 25 fils (company has a Round Off allowance);
+        // the expense posted at confirm is the rounded total, so the voucher still balances
+        if ($this->payroll_roundOffComponent()) {
+            $rowNetSalaries = array_map(fn($v) => self::payroll_roundUp25((float) $v, (int) $currencyDecimals), $rowNetSalaries);
+        }
         $rowDeductions    = array_map(fn($r) => $r['deduction'], $serverRows);
         $rowAllowances    = array_map(fn($r) => $r['allowance'], $serverRows);
         // Comma-separated payroll_deduction.id / payroll_one_time_allowances.id
@@ -156187,6 +156234,8 @@ foreach ($groupedByGL as $glId => $items) {
     // Determine debit or credit based on allowance type
     $debit  = $allowanceType === 'Deduction' ? null : $glAmount;
     $credit = $allowanceType === 'Deduction' ? $glAmount : null;
+    // (2026-12-11) a negative total (Round Off when rounded down) goes on the other side
+    if ($glAmount < 0) { $isDed = $allowanceType === 'Deduction'; $debit = $isDed ? -$glAmount : null; $credit = $isDed ? null : -$glAmount; }
 
      AccountTransactions::saveaccount(
         $group_no,

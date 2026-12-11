@@ -87,7 +87,7 @@
                   <td class="n" style="width:120px">{{ $m($group['total_amount']) }}<input type="hidden" class="group-cash" data-group="{{ $key }}" value="{{ $group['total_amount'] }}"></td>
                   <td class="n" style="width:130px">—</td>
                   <td class="n" style="width:120px">—<input type="hidden" name="groups[{{ $key }}][wps_charge]" value="0"></td>
-                  <td></td>
+                  <td><button type="button" class="rm-det show-nonwps" data-group="{{ $key }}"><i class="mdi mdi-account-details"></i> Detail</button></td>
                   @endif
                 </tr>
                 <input type="hidden" name="groups[{{ $key }}][employee_ids]" value="{{ implode(',', array_column($group['employees'], 'id')) }}">
@@ -107,7 +107,7 @@
         <div class="rm-foot">
           <button type="submit" class="mz-btn pri" id="submitBtn" style="height:38px;padding:0 20px"><i class="mdi mdi-bank-transfer"></i> Post remits</button>
           <a href="{{ route('payroll-calculation.index') }}" class="mz-btn" style="height:38px">Cancel</a>
-          <span class="mz-sub">Posts Dr WPS payable (WPS) or Dr non-WPS payable (non-WPS) / Cr payment source per group, and the WPS charge.@if($roundTotal > 0) Amounts are rounded up to 25 fils.@endif</span>
+          <span class="mz-sub">Posts Dr WPS payable (WPS) or Dr non-WPS payable (non-WPS) / Cr payment source per group, and the WPS charge.@if($roundTotal > 0) Amounts are rounded to the nearest 25 fils.@endif</span>
         </div>
       </form>
       @endif
@@ -179,6 +179,31 @@ readonly>
 
     html += '</table>';
 
+    $('#detailModal .modal-title').text('Employee split — cash / WPS');
+    $('#detailContent').html(html);
+    $('#detailModal').modal('show');
+});
+
+/* ---------- NON-WPS DETAIL (read only) ---------- */
+
+const fmt = v => (Math.round((parseFloat(v) || 0) * Math.pow(10, currencyDecimals)) / Math.pow(10, currencyDecimals))
+    .toLocaleString(undefined, {minimumFractionDigits: currencyDecimals, maximumFractionDigits: currencyDecimals});
+
+$('.show-nonwps').click(function(){
+    const g = groupedEmployees[$(this).data('group')];
+    let html = '<table class="table table-bordered"><tr><th>Employee</th><th>Net salary</th><th>Round off</th><th>Already paid</th><th>To pay now</th></tr>';
+    let t = {net:0, ro:0, pb:0, amt:0};
+    g.employees.forEach(e => {
+        t.net += +e.net || 0; t.ro += +e.round_off || 0; t.pb += +e.paid_before || 0; t.amt += +e.amount || 0;
+        html += `<tr><td>${$('<div>').text(e.name).html()}</td><td style="text-align:right">${fmt(e.net)}</td>`
+              + `<td style="text-align:right">${(+e.round_off) ? fmt(e.round_off) : ''}</td>`
+              + `<td style="text-align:right">${(+e.paid_before) ? fmt(e.paid_before) : ''}</td>`
+              + `<td style="text-align:right"><b>${fmt(e.amount)}</b></td></tr>`;
+    });
+    html += `<tr style="font-weight:700;background:#f6f7fb"><td>Total (${g.employees.length})</td><td style="text-align:right">${fmt(t.net)}</td>`
+          + `<td style="text-align:right">${fmt(t.ro)}</td><td style="text-align:right">${fmt(t.pb)}</td><td style="text-align:right">${fmt(t.amt)}</td></tr></table>`
+          + '<div style="font-size:.78rem;color:#6b7280">Already paid = paid earlier from Employee payments; only the rest is paid by this remit.</div>';
+    $('#detailModal .modal-title').text('Non-WPS · ' + (g.payment_source || ''));
     $('#detailContent').html(html);
     $('#detailModal').modal('show');
 });
