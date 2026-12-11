@@ -5,6 +5,7 @@
   $dec = (int) ($currencyDecimals ?? 2);
   $m = fn ($v) => number_format((float) $v, $dec);
   $empCount = collect($groupedEmployees)->sum(fn ($g) => count($g['employees']));
+  $roundTotal = collect($groupedEmployees)->sum('round_off');
 @endphp
 <style>
   .rm-tbl td { vertical-align:middle; }
@@ -25,8 +26,8 @@
     <div class="mz">
       <div class="mz-hero">
         <div>
-          <h1>WPS remit · {{ $calculation->invoice_no }}</h1>
-          <p>{{ $calculation->type === 'Leave Approval' ? 'Leave settlement' : 'Payroll' }} {{ $calculation->month }} {{ $calculation->year }} — one remit per WPS entity and payment source. Use <b>Detail</b> to pay part of an employee's salary in cash.</p>
+          <h1>Salary remit · {{ $calculation->invoice_no }}</h1>
+          <p>{{ $calculation->type === 'Leave Approval' ? 'Leave settlement' : 'Payroll' }} {{ $calculation->month }} {{ $calculation->year }} — one remit per WPS entity and payment source; non-WPS employees are paid from their payment source and posted from the non-WPS payable. Use <b>Detail</b> to pay part of a WPS employee's salary in cash.</p>
         </div>
         <div class="mz-right">@include('partials.back-link', ['url' => route('payroll-calculation.index')])</div>
       </div>
@@ -44,11 +45,11 @@
       <div class="mz-kpis">
         <div class="mz-kpi"><span>Payroll</span><b>{{ $calculation->invoice_no }}</b><small>{{ $calculation->month }} {{ $calculation->year }}</small></div>
         <div class="mz-kpi"><span>Groups</span><b>{{ count($groupedEmployees) }}</b><small>{{ $empCount }} employee(s)</small></div>
-        <div class="mz-kpi good"><span>Net to remit</span><b>{{ $m(collect($groupedEmployees)->sum('total_amount')) }}</b></div>
+        <div class="mz-kpi good"><span>Net to remit</span><b>{{ $m(collect($groupedEmployees)->sum('total_amount')) }}</b>@if($roundTotal > 0)<small>incl. round off {{ $m($roundTotal) }}</small>@endif</div>
       </div>
 
       @if(empty($groupedEmployees))
-        <div class="mz-card mz-empty" style="padding:30px;text-align:center">Nothing to remit — no WPS employees on this payroll, or all of them are already remitted.</div>
+        <div class="mz-card mz-empty" style="padding:30px;text-align:center">Nothing to remit — every employee on this payroll is already remitted or paid.</div>
       @else
       <form action="{{ route('payroll-calculation.remit-post') }}" method="POST" id="remitForm">
         @csrf
@@ -67,20 +68,27 @@
                     <input type="date" class="fc remit-date" name="groups[{{ $key }}][remit_date]" data-group="{{ $key }}" value="{{ date('Y-m-d') }}" required>
                     <div class="invalid-feedback" style="display:none;color:#d92d20;font-size:.7rem">Remit date is required</div>
                   </td>
-                  <td><b>{{ $group['entity_name'] }}</b>
+                  <td><b>{{ $group['entity_name'] }}</b>@if(!$group['is_wps'])<div class="mz-sub" style="font-size:.7rem">Dr non-WPS payable</div>@endif
                     <input type="hidden" name="groups[{{ $key }}][entity_id]" value="{{ $group['entity_id'] }}">
                     <input type="hidden" name="groups[{{ $key }}][entity_name]" value="{{ $group['entity_name'] }}"></td>
                   <td>{{ $group['payment_source'] }}
                     <input type="hidden" name="groups[{{ $key }}][payment_source_id]" value="{{ $group['payment_source_id'] }}">
                     <input type="hidden" name="groups[{{ $key }}][payment_source]" value="{{ $group['payment_source'] }}"></td>
                   <td class="n">{{ count($group['employees']) }}</td>
-                  <td class="n"><b>{{ $m(round($group['total_amount'], $dec)) }}</b>
+                  <td class="n"><b>{{ $m(round($group['total_amount'], $dec)) }}</b>@if(($group['round_off'] ?? 0) > 0)<div class="mz-sub" style="font-size:.7rem">round off {{ $m($group['round_off']) }}</div>@endif
                     <input type="hidden" class="group-net" data-group="{{ $key }}" value="{{ $group['total_amount'] }}">
                     <input type="hidden" name="groups[{{ $key }}][total_amount]" value="{{ $group['total_amount'] }}"></td>
+                  @if($group['is_wps'])
                   <td style="width:120px"><input type="number" class="fc group-cash" name="groups[{{ $key }}][cash_amount]" data-group="{{ $key }}" value="0" step="{{ pow(10, -$dec) }}" readonly></td>
                   <td style="width:130px"><input type="text" class="fc group-wps" name="groups[{{ $key }}][wps_amount]" data-group="{{ $key }}" value="{{ $group['total_amount'] }}" readonly></td>
                   <td style="width:120px"><input type="number" class="fc wps-charge" name="groups[{{ $key }}][wps_charge]" value="0" step="{{ pow(10, -$dec) }}"></td>
                   <td><button type="button" class="rm-det show-details" data-group="{{ $key }}"><i class="mdi mdi-account-cash"></i> Detail</button></td>
+                  @else
+                  <td class="n" style="width:120px">{{ $m($group['total_amount']) }}<input type="hidden" class="group-cash" data-group="{{ $key }}" value="{{ $group['total_amount'] }}"></td>
+                  <td class="n" style="width:130px">—</td>
+                  <td class="n" style="width:120px">—<input type="hidden" name="groups[{{ $key }}][wps_charge]" value="0"></td>
+                  <td></td>
+                  @endif
                 </tr>
                 <input type="hidden" name="groups[{{ $key }}][employee_ids]" value="{{ implode(',', array_column($group['employees'], 'id')) }}">
               @endforeach
@@ -99,7 +107,7 @@
         <div class="rm-foot">
           <button type="submit" class="mz-btn pri" id="submitBtn" style="height:38px;padding:0 20px"><i class="mdi mdi-bank-transfer"></i> Post remits</button>
           <a href="{{ route('payroll-calculation.index') }}" class="mz-btn" style="height:38px">Cancel</a>
-          <span class="mz-sub">Posts Dr WPS payable / Cr payment source per group, and the WPS charge.</span>
+          <span class="mz-sub">Posts Dr WPS payable (WPS) or Dr non-WPS payable (non-WPS) / Cr payment source per group, and the WPS charge.@if($roundTotal > 0) Amounts are rounded up to 25 fils.@endif</span>
         </div>
       </form>
       @endif
