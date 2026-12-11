@@ -57896,7 +57896,7 @@ public function payroll_dashboardDetail(Request $request)
                 $rm = $remitBy->get($e['id']);
                 $e['cash'] = $rm ? round((float) $rm->sum('cash_amount'), $dec) : 0;
                 $e['wpsAmt'] = $rm ? round((float) $rm->sum('wps_amount'), $dec) : 0;
-                $e['status'] = $type === 'wps' ? ($rm ? 'Remitted' : 'Not remitted') : 'Cash / other';
+                $e['status'] = $type === 'wps' ? ($rm ? 'Remitted' : 'Not remitted') : ($rm ? 'Paid (remit)' : 'Not paid by remit');   // (2026-12-11) non-WPS can be remitted too
                 return $e;
             })->sortByDesc('net');
             $columns = [$cols['emp'], $cols['dept']];
@@ -58541,6 +58541,20 @@ public function payroll_remit($id)
         'details.employee.bankMaster'
     ])->findOrFail($id);
 
+    $currencyDecimals = \App\Models\Currancy::Store()
+        ->where('is_default', 1)
+        ->whereNull('deleted_at')
+        ->value('no_of_decimals') ?? 2;
+
+    // (2026-12-11) employees already remitted on this payroll are left out (posting them again is refused anyway)
+    $remitted = RemitEmployeeDetail::where('payroll_calculation_id', $calculation->id)->pluck('employee_id')->map(fn ($v) => (int) $v)->flip();
+    // (2026-12-11) a confirmed payroll without round-off lines is rounded when it is remitted (payroll_roundOffAtRemit)
+    $roundOffOn = (bool) $this->payroll_roundOffComponent($storeId);
+    $roundedAlready = $calculation->details->where('source_type', 'round_off')->pluck('employee_id')->map(fn ($v) => (int) $v)->flip();
+    // (2026-12-11) non-WPS employees: only what is still owed on their Salary row (some may already be paid from Employee payments)
+    $salaryRows = EmpOutstanding::where('master_id', $calculation->id)->where('invoice_type', 'Salary')
+        ->where('store_id', $storeId)->get()->keyBy('customer_id');
+
     $employeeTotals = [];
     $missingEntityEmployees = [];
     $invalidPaymentEmployees = [];
@@ -58549,20 +58563,20 @@ public function payroll_remit($id)
         $emp = $detail->employee;
         if (!$emp) continue;
 
-        // Only WPS = Yes employees in the logged-in user's store
-        if ($emp->store_id != $storeId || $emp->wps != 'Yes') continue;
+        // (2026-12-11) WPS and non-WPS employees of the logged-in user's store (was WPS = Yes only)
+        if ($emp->store_id != $storeId || isset($remitted[(int) $emp->id])) continue;
+        $isWps = $emp->wps === 'Yes';
 
         $employeeId = $emp->id;
+        $bank = $emp->bankMaster; // relation via payment_source
 
-        // Collect missing WPS Entity (only once per employee)
-        if (is_null($emp->wps_entity_id) && !isset($missingEntityEmployees[$employeeId])) {
-            $missingEntityEmployees[$employeeId] = $emp->name;
-        }
-
-        // Collect invalid Payment Source = Cash (only once per employee)
-        if (!isset($invalidPaymentEmployees[$employeeId])) {
-            $bank = $emp->bankMaster; // relation via payment_source
-            if ($bank && strtoupper($bank->type) === 'CASH') {
+        if ($isWps) {
+            // Collect missing WPS Entity (only once per employee)
+            if (is_null($emp->wps_entity_id) && !isset($missingEntityEmployees[$employeeId])) {
+                $missingEntityEmployees[$employeeId] = $emp->name;
+            }
+            // Payment Source = Cash is not valid for a WPS transfer (fine for non-WPS)
+            if (!isset($invalidPaymentEmployees[$employeeId]) && $bank && strtoupper($bank->type) === 'CASH') {
                 $invalidPaymentEmployees[$employeeId] = $emp->name;
             }
         }
@@ -58571,9 +58585,10 @@ public function payroll_remit($id)
         if (!isset($employeeTotals[$employeeId])) {
             $employeeTotals[$employeeId] = [
                 'employee' => $emp,
+                'is_wps' => $isWps,
                 'total_amount' => 0,
-                'wps_entity_id' => $emp->wps_entity_id,
-                'wps_entity_name' => $emp->wpsEntity ? $emp->wpsEntity->name : 'No Entity',
+                'wps_entity_id' => $isWps ? $emp->wps_entity_id : 'nonwps',
+                'wps_entity_name' => $isWps ? ($emp->wpsEntity ? $emp->wpsEntity->name : 'No Entity') : 'Non-WPS',
                 'payment_source_id' => $emp->payment_source,
                 'payment_source' => $bank ? $bank->bank_name : 'Not Set'
             ];
@@ -58581,17 +58596,34 @@ public function payroll_remit($id)
 
         $type = $detail->allowanceMaster->allowance_type ?? null;
         if (in_array($type, ['Basic','Allowance'])) {
-            $employeeTotals[$employeeId]['total_amount'] += $detail->amount;
+            $employeeTotals[$employeeId]['total_amount'] += round((float) $detail->amount, $currencyDecimals);
         } elseif ($type === 'Deduction') {
-            $employeeTotals[$employeeId]['total_amount'] -= $detail->amount;
+            $employeeTotals[$employeeId]['total_amount'] -= round((float) $detail->amount, $currencyDecimals);
         }
     }
+
+    foreach ($employeeTotals as $employeeId => &$t) {
+        $net = round($t['total_amount'], $currencyDecimals);
+        $roundOff = 0;
+        if ($roundOffOn && !isset($roundedAlready[(int) $employeeId])) {
+            $roundOff = round(self::payroll_roundUp25($net, $currencyDecimals) - $net, $currencyDecimals);
+        }
+        $t['round_off'] = $roundOff;
+        $t['total_amount'] = round($net + $roundOff, $currencyDecimals);
+        if (!$t['is_wps']) {
+            $row = $salaryRows->get($employeeId);
+            $due = $row ? round(abs((float) $row->amount) - abs((float) $row->paid) + $roundOff, $currencyDecimals) : 0;
+            $t['total_amount'] = round(min($t['total_amount'], max(0, $due)), $currencyDecimals);
+        }
+        if ($t['total_amount'] <= 0) unset($employeeTotals[$employeeId]);   // nothing to pay (or already paid)
+    }
+    unset($t);
 
     // Remove duplicate names for alerts
     $missingEntityEmployees = array_values($missingEntityEmployees);
     $invalidPaymentEmployees = array_values($invalidPaymentEmployees);
 
-    // Group employees by WPS Entity & Payment Source
+    // Group employees by WPS Entity (non-WPS together) & Payment Source
     $groupedEmployees = [];
     foreach ($employeeTotals as $employeeId => $empData) {
         $entityId = $empData['wps_entity_id'] ?? 'no_entity';
@@ -58602,36 +58634,28 @@ public function payroll_remit($id)
             $groupedEmployees[$key] = [
                 'entity_id' => $entityId,
                 'entity_name' => $empData['wps_entity_name'],
+                'is_wps' => $empData['is_wps'],
                 'payment_source_id' => $paymentSourceId,
                 'payment_source' => $empData['payment_source'],
                 'employees' => [],
-                'total_amount' => 0
+                'total_amount' => 0,
+                'round_off' => 0,
             ];
         }
 
         $groupedEmployees[$key]['employees'][] = [
             'id' => $employeeId,
             'name' => $empData['employee']->name,
-            'amount' => $empData['total_amount']
+            'amount' => $empData['total_amount'],
+            'round_off' => $empData['round_off'],
         ];
 
-        $groupedEmployees[$key]['total_amount'] += $empData['total_amount'];
+        $groupedEmployees[$key]['total_amount'] = round($groupedEmployees[$key]['total_amount'] + $empData['total_amount'], $currencyDecimals);
+        $groupedEmployees[$key]['round_off'] = round($groupedEmployees[$key]['round_off'] + $empData['round_off'], $currencyDecimals);
     }
- $currencyDecimals = \App\Models\Currancy::Store()
-        ->where('is_default', 1)
-        ->whereNull('deleted_at')
-        ->value('no_of_decimals') ?? 2;
+    // WPS groups first, non-WPS after
+    uasort($groupedEmployees, fn ($a, $b) => ($b['is_wps'] <=> $a['is_wps']));
 
-    // Employee and group amounts follow the store's currency decimals, so the
-    // screen, the posted remit and the WPS file all carry the same 2-decimal values.
-    foreach ($groupedEmployees as $gk => $g) {
-        $groupSum = 0;
-        foreach ($g['employees'] as $ek => $e) {
-            $groupedEmployees[$gk]['employees'][$ek]['amount'] = round($e['amount'], $currencyDecimals);
-            $groupSum += $groupedEmployees[$gk]['employees'][$ek]['amount'];
-        }
-        $groupedEmployees[$gk]['total_amount'] = round($groupSum, $currencyDecimals);
-    }
     return view('payroll-calculation.remit', compact(
         'calculation',
         'groupedEmployees',
@@ -58682,7 +58706,8 @@ public function payroll_remit_store(Request $request)
     // Account group numbers are claimed from the counter BEFORE the transaction opens
     // (same pattern as the other postings) - max(group_no)+1 let two simultaneous
     // remits share a number. One per submitted group; unused ones are simply skipped.
-    $this->payroll_claimGroupNos(count($request->groups));
+    // +1: the round-off adjustment of a payroll confirmed before rounding (payroll_roundOffAtRemit)
+    $this->payroll_claimGroupNos(count($request->groups) + 1);
 
     try {
         DB::transaction(function () use ($request, $payrollSetup, $storeSettings, $currencyDecimals) {
@@ -58705,6 +58730,9 @@ public function payroll_remit_store(Request $request)
                 $names = Payroll::whereIn('id', $alreadyRemitted)->pluck('name')->implode(', ');
                 throw new \Exception('Already remitted for payroll ' . $calculation->invoice_no . ': ' . $names . '. Nothing was posted.');
             }
+
+            // (2026-12-11) round each employee's net up to 25 fils if this payroll was confirmed without it
+            $this->payroll_roundOffAtRemit($calculation, $requestedEmployeeIds->all(), $storeSettings, $payrollSetup, (int) $currencyDecimals);
             
             
             $remitInvoiceNos = [];
@@ -58726,7 +58754,7 @@ public function payroll_remit_store(Request $request)
                 $employeeIds = explode(',', $groupData['employee_ids']);
                 
                 $employees = Payroll::whereIn('id', $employeeIds)
-                    ->select('id', 'name', 'wps_entity_id')
+                    ->select('id', 'name', 'wps_entity_id', 'wps')
                     ->get()
                     ->keyBy('id');
                 
@@ -58750,13 +58778,15 @@ public function payroll_remit_store(Request $request)
                 $groupWpsTotal = 0;
                 $groupCashTotal = 0;
                 $wpsEmployeesInGroup = [];
+                $nonWpsEmployeesInGroup = [];   // (2026-12-11) non-WPS employees: paid from the payment source, Dr non-WPS payable
                 
                 foreach ($employeeIds as $empId) {
                     $empIdInt = (int)$empId;
                     $empIdStr = (string)$empId;
                     
                     $employee = $employees->get($empIdInt);
-                    $hasWpsEntity = $employee && !empty($employee->wps_entity_id);
+                    $isNonWps = $employee && $employee->wps !== 'Yes';
+                    $hasWpsEntity = $employee && !$isNonWps && !empty($employee->wps_entity_id);
                     
                     $netRow = $netSalaries->firstWhere('employee_id', $empIdInt);
                     $netSalary = round($netRow->net_amount ?? 0, $currencyDecimals); // FIXED: Added rounding
@@ -58851,6 +58881,24 @@ public function payroll_remit_store(Request $request)
                         }
                     }
                     
+                    // (2026-12-11) non-WPS: what is still owed on the Salary row (part may already be paid from Employee payments)
+                    if ($isNonWps) {
+                        $salaryRow = EmpOutstanding::where('master_id', $calculation->id)->where('customer_id', $empIdInt)
+                            ->where('invoice_type', 'Salary')->where('store_id', Auth::user()->store_id)->lockForUpdate()->first();
+                        $due = $salaryRow ? round(abs((float) $salaryRow->amount) - abs((float) $salaryRow->paid), $currencyDecimals) : 0;
+                        $payAmount = round(min($netSalary, $due), $currencyDecimals);
+                        if ($payAmount <= 0) {
+                            throw new \Exception(($employee->name ?? ('Employee ' . $empIdInt)) . ' has nothing left to pay on payroll ' . $calculation->invoice_no . ' (already paid). Nothing was posted.');
+                        }
+                        $cashAmount = $payAmount;
+                        $wpsAmount = 0;
+                        $nonWpsEmployeesInGroup[] = [
+                            'employee_id' => $empIdInt,
+                            'employee_name' => $employee->name,
+                            'amount' => $payAmount,
+                        ];
+                    }
+
                     $groupWpsTotal += $wpsAmount;
                     $groupCashTotal += $cashAmount;
                     
@@ -58938,14 +58986,45 @@ public function payroll_remit_store(Request $request)
                     }
                 }
 
-                $nonWpsCount = count($employeeIds) - count($wpsEmployeesInGroup);
-                if ($nonWpsCount > 0) {
+                // (2026-12-11) non-WPS employees: their Salary row is paid and a Remit row recorded, same as WPS
+                foreach ($nonWpsEmployeesInGroup as $nw) {
+                    $Invoice = EmpOutstanding::where('master_id', $calculation->id)->where('customer_id', $nw['employee_id'])
+                        ->where('invoice_type', 'Salary')->where('store_id', Auth::user()->store_id)->lockForUpdate()->first();
+                    if ($Invoice) {
+                        $Invoice->paid = round($Invoice->paid + (-1 * $nw['amount']), $currencyDecimals);
+                        $Invoice->save();
+                    }
+                    EmpOutstanding::create([
+                        'customer_id' => $nw['employee_id'],
+                        'master_id' => $calculation->id,
+                        'invoice_type' => 'Remit',
+                        'invoice_no' => $invoice_no,
+                        'invoice_date' => $remitDate,
+                        'amount' => round($nw['amount'], $currencyDecimals),
+                        'paid' => round($nw['amount'], $currencyDecimals),
+                        'store_id' => Auth::user()->store_id,
+                        'user_id' => Auth::user()->id,
+                        'transaction_status' => 0,
+                    ]);
                 }
                 
                 // POST ACCOUNTING
                 $bankId = $groupData['payment_source_id'] ?? null;
+                $hasPayable = !empty($wpsEmployeesInGroup) || !empty($nonWpsEmployeesInGroup);
+
+                // (2026-12-11) money marked paid must also be posted: no silent skip when the payment source is missing
+                if ($storeSettings->account_posting == 'Yes' && $hasPayable) {
+                    $bankCheck = $bankId ? BankMaster::Store()->where('id', $bankId)->first() : null;
+                    if (!$bankCheck || !$bankCheck->gl || !AccountHead::Store()->find($bankCheck->gl)) {
+                        $names = implode(', ', array_merge(array_column($wpsEmployeesInGroup, 'employee_name'), array_column($nonWpsEmployeesInGroup, 'employee_name')));
+                        throw new \Exception('Payment source (with its GL) is not set for: ' . $names . '. Set it on the employee and try again. Nothing was posted.');
+                    }
+                    if (!empty($nonWpsEmployeesInGroup) && !AccountHead::Store()->find($payrollSetup->non_wps_payble_gl)) {
+                        throw new \Exception('Missing GL Link: Non-WPS Payable (Payroll setup). Nothing was posted.');
+                    }
+                }
                 
-                if ($storeSettings->account_posting == 'Yes' && !empty($wpsEmployeesInGroup) && $bankId) {
+                if ($storeSettings->account_posting == 'Yes' && $hasPayable && $bankId) {
                     $bank = BankMaster::Store()->where('id', $bankId)->first();
                     
                     if ($bank && $bank->gl) {
@@ -58955,8 +59034,9 @@ public function payroll_remit_store(Request $request)
                             $group_no = $this->payroll_nextGroupNo();
                             
                             $totalWpsAmountForGroup = array_sum(array_column($wpsEmployeesInGroup, 'wps_amount'));
-                            $totalWpsChargeForGroup = $groupData['wps_charge'] ?? 0;
-                            $totalBankAmount = $totalWpsAmountForGroup + $totalWpsChargeForGroup;
+                            $totalNonWpsForGroup = round(array_sum(array_column($nonWpsEmployeesInGroup, 'amount')), $currencyDecimals);
+                            $totalWpsChargeForGroup = empty($wpsEmployeesInGroup) ? 0 : ($groupData['wps_charge'] ?? 0);   // a WPS charge only on a WPS transfer
+                            $totalBankAmount = $totalWpsAmountForGroup + $totalNonWpsForGroup + $totalWpsChargeForGroup;
 
                             $totalWpsAmountForGroup = round($totalWpsAmountForGroup, $currencyDecimals);
                             $totalWpsChargeForGroup = round($totalWpsChargeForGroup, $currencyDecimals);
@@ -59025,17 +59105,36 @@ public function payroll_remit_store(Request $request)
                                 }
                             }
                             
+                            // (2026-12-11) non-WPS employees: Dr non-WPS payable
+                            $nonWpsPayableHead = empty($nonWpsEmployeesInGroup) ? null : AccountHead::Store()->find($payrollSetup->non_wps_payble_gl);
+                            foreach ($nonWpsEmployeesInGroup as $nw) {
+                                $empNarration = 'Salary Payment (non-WPS) - ' . $nw['employee_name'] . ' (Invoice: ' . $invoice_no . ')';
+                                AccountTransactions::saveaccount(
+                                    $group_no,
+                                    $invoice_no,
+                                    $remitDate,
+                                    $nonWpsPayableHead->id,
+                                    $calculation->id,
+                                    $empNarration,
+                                    'Salary Remit',
+                                    round($nw['amount'], $currencyDecimals),
+                                    null,
+                                    $empNarration
+                                );
+                            }
+
+                            $bankNarration = 'Salary Remit - ' . $calculation->invoice_no . ' (Invoice: ' . $invoice_no . ')';
                             AccountTransactions::saveaccount(
                                 $group_no,
                                 $invoice_no,
                                 $remitDate,
                                 $bankAccountHead->id,
                                 $calculation->id,
-                                $empNarration,
+                                $bankNarration,
                                 'Salary Remit',
                                 null,
                                 round($totalBankAmount, $currencyDecimals), // FIXED: Added rounding
-                                $empNarration 
+                                $bankNarration 
                             );
                             
                             // FIXED: Use currency decimals in array_reduce
@@ -59057,7 +59156,7 @@ public function payroll_remit_store(Request $request)
                             $allAccountingGroups[] = [
                                 'group_no' => $group_no,
                                 'invoice_no' => $invoice_no,
-                                'employee_count' => count($wpsEmployeesInGroup),
+                                'employee_count' => count($wpsEmployeesInGroup) + count($nonWpsEmployeesInGroup),
                                 'total_amount' => $totalBankAmount,
                                 'remit_date' => $remitDate
                             ];
@@ -59177,6 +59276,8 @@ public function payroll_confirm($id)
      {
          return  'Already Confirmed'; 
      }
+    // (2026-12-11) each employee's net rounded up to 25 fils (Round Off allowance) before anything is checked or posted
+    $this->payroll_addRoundOffLines((int) $id);
     $payrollSetup=PayrollSetup::where('store_id',Auth::user()->store_id)->first();
 
     $storeSettings = StoreSettings::where('store_id', Auth::user()->store_id)->first();
@@ -59671,7 +59772,130 @@ public function payroll_destroy($id)
             ->value('no_of_decimals') ?? 2);
     }
 
- 
+    /**
+     * (2026-12-11) Salary round-off to 25 fils (the smallest AED coin). Each employee's net pay on a payroll,
+     * leave settlement or final settlement is rounded UP to the next 0.25 (6,133.33 -> 6,133.50), so what is
+     * posted, owed and remitted is an amount that can actually be paid. The difference is a payroll line under
+     * the company's "Round Off" allowance (type Allowance, with its GL) - it shows on the payslip and posts to
+     * that GL like any other allowance. A company without a "Round Off" allowance in Allowance Master is not
+     * rounded (nothing changes for it).
+     */
+    private function payroll_roundOffComponent($storeId = null): ?AllowanceMaster
+    {
+        $storeId = $storeId ?? Auth::user()->store_id;
+        return AllowanceMaster::where('store_id', $storeId)
+            ->whereNull('deleted_at')
+            ->where('allowance_type', 'Allowance')
+            ->whereRaw("REPLACE(REPLACE(LOWER(TRIM(name)), '-', ''), ' ', '') = 'roundoff'")
+            ->orderBy('id')
+            ->first();
+    }
+
+    /** net rounded up to the next 0.25; zero or negative nets are not rounded */
+    public static function payroll_roundUp25(float $net, int $dec = 2): float
+    {
+        $net = round($net, $dec);
+        if ($net <= 0) return $net;
+        return round(ceil(round($net * 4, 6)) / 4, $dec);
+    }
+
+    /**
+     * Adds (or refreshes) the round-off line of each employee of a payroll calculation. Earlier round-off lines
+     * of those employees are removed first, so it can run again after an edit. Returns [employee_id => amount].
+     */
+    private function payroll_addRoundOffLines(int $calculationId, ?array $employeeIds = null): array
+    {
+        $storeId = Auth::user()->store_id;
+        $comp = $this->payroll_roundOffComponent($storeId);
+        if (!$comp) return [];
+        $dec = $this->payroll_currencyDecimals($storeId);
+
+        // computed lines: removed outright (the net queries read payroll_calc_details without a deleted_at filter)
+        DB::table('payroll_calc_details')
+            ->where('payroll_calculation_id', $calculationId)
+            ->where('source_type', 'round_off')
+            ->when($employeeIds !== null, fn ($q) => $q->whereIn('employee_id', $employeeIds))
+            ->delete();
+
+        $nets = DB::table('payroll_calc_details as pcd')
+            ->join('allowance_master as am', 'pcd.component', '=', 'am.id')
+            ->where('pcd.payroll_calculation_id', $calculationId)
+            ->whereNull('pcd.deleted_at')
+            ->when($employeeIds !== null, fn ($q) => $q->whereIn('pcd.employee_id', $employeeIds))
+            ->groupBy('pcd.employee_id')
+            ->selectRaw("pcd.employee_id, SUM(CASE WHEN am.allowance_type IN ('Basic','Allowance') THEN ROUND(pcd.amount, {$dec})
+                                                   WHEN am.allowance_type = 'Deduction' THEN -ROUND(pcd.amount, {$dec}) ELSE 0 END) AS net")
+            ->get();
+
+        $added = [];
+        foreach ($nets as $n) {
+            $diff = round(self::payroll_roundUp25((float) $n->net, $dec) - round((float) $n->net, $dec), $dec);
+            if ($diff <= 0) continue;
+            $line = new PayrollCalcDetail();
+            $line->payroll_calculation_id = $calculationId;
+            $line->employee_id = $n->employee_id;
+            $line->component = $comp->id;
+            $line->amount = $diff;
+            $line->source_type = 'round_off';
+            $line->store_id = $storeId;
+            $line->user_id = Auth::id();
+            $line->save();
+            $added[(int) $n->employee_id] = $diff;
+        }
+        return $added;
+    }
+
+    /**
+     * A payroll confirmed before rounding existed (or before the company added its Round Off allowance) is
+     * rounded when it is remitted: the round-off lines are added, the employees' Salary outstanding grows by the
+     * same amount, and Dr Round Off GL / Cr WPS or non-WPS payable is posted. Needs one claimed group number.
+     */
+    private function payroll_roundOffAtRemit(PayrollCalculation $calculation, array $employeeIds, $storeSettings, $payrollSetup, int $dec): void
+    {
+        $comp = $this->payroll_roundOffComponent();
+        if (!$comp || (int) $calculation->status !== 2 || empty($employeeIds)) return;
+
+        $alreadyRounded = DB::table('payroll_calc_details')->where('payroll_calculation_id', $calculation->id)
+            ->where('source_type', 'round_off')->pluck('employee_id')->map(fn ($v) => (int) $v)->all();
+        $todo = array_values(array_diff(array_map('intval', $employeeIds), $alreadyRounded));
+        if (empty($todo)) return;
+
+        $added = $this->payroll_addRoundOffLines($calculation->id, $todo);
+        if (empty($added)) return;
+
+        foreach ($added as $empId => $diff) {
+            $row = EmpOutstanding::where('master_id', $calculation->id)->where('customer_id', $empId)
+                ->where('invoice_type', 'Salary')->where('store_id', Auth::user()->store_id)->lockForUpdate()->first();
+            if ($row) {
+                $row->amount = round((float) $row->amount - $diff, $dec);   // Salary rows are negative (owed to the employee)
+                $row->save();
+            }
+        }
+
+        if (($storeSettings->account_posting ?? 'No') !== 'Yes') return;
+
+        $glHead = $comp->gl_id ? AccountHead::Store()->find($comp->gl_id) : null;
+        if (!$glHead) throw new \Exception('The "' . $comp->name . '" allowance has no GL in Allowance Master. Nothing was posted.');
+        $wpsFlags = Payroll::whereIn('id', array_keys($added))->pluck('wps', 'id');
+        $wpsSum = 0; $nonSum = 0;
+        foreach ($added as $empId => $diff) {
+            if (($wpsFlags[$empId] ?? 'No') === 'Yes') $wpsSum += $diff; else $nonSum += $diff;
+        }
+        $wpsSum = round($wpsSum, $dec); $nonSum = round($nonSum, $dec);
+        $narr = 'Salary round off to 25 fils - ' . $calculation->invoice_no;
+        $group_no = $this->payroll_nextGroupNo();
+        AccountTransactions::saveaccount($group_no, $calculation->invoice_no, $calculation->in_date, $glHead->id, $calculation->id,
+            $narr, 'Salary', round($wpsSum + $nonSum, $dec), null, $narr);
+        foreach ([[$wpsSum, $payrollSetup->wps_payble_gl, 'WPS payable'], [$nonSum, $payrollSetup->non_wps_payble_gl, 'Non-WPS payable']] as [$amt, $gl, $label]) {
+            if ($amt <= 0) continue;
+            $head = $gl ? AccountHead::Store()->find($gl) : null;
+            if (!$head) throw new \Exception('Missing GL link: ' . $label . '. Nothing was posted.');
+            AccountTransactions::saveaccount($group_no, $calculation->invoice_no, $calculation->in_date, $head->id, $calculation->id,
+                $narr, 'Salary', null, $amt, $narr);
+        }
+    }
+
+
 
 public function payroll_leaveApplication(Request $request)
 {
@@ -60331,6 +60555,8 @@ public function payroll_finalconfirmAnnual(Request $request, $id)
             $payrollCalcDetail->user_id = auth()->id();
             $payrollCalcDetail->save();
         }
+        // (2026-12-11) net rounded up to 25 fils (Round Off allowance)
+        $this->payroll_addRoundOffLines((int) $payrollCalculation->id);
 
         $calculation = PayrollCalculation::with('details')->findOrFail($payrollCalculation->id);
         
@@ -155890,6 +156116,8 @@ $calculation = PayrollCalculation::with('details')->findOrFail($payrollCalculati
      {
          return  'Already Confirmed'; 
      }
+    // (2026-12-11) net rounded up to 25 fils (Round Off allowance) before anything is checked or posted
+    $this->payroll_addRoundOffLines((int) $payrollCalculation->id);
     $payrollSetup=PayrollSetup::where('store_id',Auth::user()->store_id)->first();
 
 $storeSettings = StoreSettings::where('store_id', Auth::user()->store_id)->first();
