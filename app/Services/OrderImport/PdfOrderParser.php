@@ -68,10 +68,10 @@ class PdfOrderParser
             'customer_key'  => $customerKey,
             'trns'          => $this->trns($text),
             'po_no'         => $this->poNumber($text),
-            'po_date'       => $this->date($text, '(?:Order|PO|LPO)\s*Date'),
+            'po_date'       => $this->date($text, '(?:Order|PO|LPO)\s*Date') ?? $this->date($text, '(?<![A-Za-z])Date'),
             'delivery_date' => $this->date($text, '(?:Delivery|Due|Deliver\s+By|Expected)\s*Date'),
             'delivery_location' => $this->deliveryLocation($text, $chain),
-            'lines'         => $this->lines($text),
+            'lines'         => $this->lines($text) ?: $this->tableLines($text),
         ];
     }
 
@@ -96,6 +96,14 @@ class PdfOrderParser
             $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
             if (checkdate((int) $m[2], (int) $m[1], (int) $y)) {
                 return sprintf('%04d-%02d-%02d', $y, $m[2], $m[1]);
+            }
+        }
+        // (2026-12-11) "Date : 01 Dec 2026" / "01-Dec-2026" (Zoho, QuickBooks, Tally POs)
+        if (preg_match('/' . $label . '\s*[:.]?\s*(\d{1,2})[\s\-\/.]+([A-Za-z]{3,9})[\s\-\/.,]+(\d{2,4})/i', $text, $m)) {
+            $mon = date_parse($m[2] . ' 1 2000')['month'] ?? false;
+            $y = strlen($m[3]) === 2 ? '20' . $m[3] : $m[3];
+            if ($mon && checkdate((int) $mon, (int) $m[1], (int) $y)) {
+                return sprintf('%04d-%02d-%02d', $y, $mon, $m[1]);
             }
         }
         return null;
@@ -176,6 +184,15 @@ class PdfOrderParser
                     break;
                 }
             }
+            // (2026-12-11) label alone on its line, the name on the next one ("Deliver To" / "Bill To" blocks)
+            if (!$name) {
+                foreach (['Bill\s+To', 'Ship\s+To', 'Deliver(?:y)?\s+To', 'Buyer', 'Customer(?:\s+Name)?'] as $lbl) {
+                    if (preg_match('/^\s*' . $lbl . '\s*:?\s*$\R+\s*(.+?)(?:\s{2,}|$)/mi', $text, $m) && preg_match('/[A-Za-z]{3,}/', $m[1])) {
+                        $name = trim($m[1]);
+                        break;
+                    }
+                }
+            }
         }
 
         $parts = array_filter([$name, $addr]);
@@ -224,5 +241,68 @@ class PdfOrderParser
             ];
         }
         return $lines;
+    }
+
+    /**
+     * (2026-12-11) POs without barcodes - a plain item table (Zoho Books, QuickBooks, Tally, Excel exports):
+     *   #  Item & Description                  Qty    Rate   Tax %    Tax    Amount
+     *   1  LOCALI KUNAFA 195G BAR NO.7        50.00   13.50   5.00   33.75   675.00
+     *      SPECIAL EDITION                      pcs
+     * An item row is text followed by numbers where quantity x rate gives one of the later numbers (the amount,
+     * before or after tax) - that check keeps totals, phone numbers and dates out. Wrapped description lines
+     * under it are joined; a unit word under the quantity ("pcs") becomes the unit.
+     */
+    protected function tableLines(string $text): array
+    {
+        $units = $this->config['qty_units'] ?? [];
+        $num = '-?\d{1,3}(?:,\d{3})*(?:\.\d+)?|-?\d+(?:\.\d+)?';
+        $rows = preg_split('/\n/', str_replace(["\t", "\f"], ['  ', "\n"], $text));
+        $out = [];
+        $cur = null;
+        $stop = '/^\s*(?:Sub\s*Total|Total|Grand\s+Total|Net\s+Total|VAT|Tax|Discount|Amount\s+in\s+words|Terms|Notes?|Remarks?|Authori[sz]ed|Signature|Page\b)/i';
+        foreach ($rows as $row) {
+            $line = rtrim($row);
+            if (preg_match('/^(?<desc>.*?[A-Za-z]{3,}.*?)\s{2,}(?<nums>(?:(?:' . $num . ')%?\s+){1,7}(?:' . $num . '))\s*$/', $line, $m)
+                && !preg_match('/\b(?:Qty|Quantity)\b.*\b(?:Rate|Price|Amount)\b/i', $line)) {
+                $n = array_map(fn ($v) => (float) str_replace(',', '', rtrim($v, '%')), preg_split('/\s+/', trim($m['nums'])));
+                $hit = null;
+                for ($a = 0; $a < count($n) - 2 && $hit === null; $a++) {
+                    $q = $n[$a]; $r = $n[$a + 1];
+                    if ($q <= 0 || $r <= 0 || $q > 100000) continue;
+                    for ($b = $a + 2; $b < count($n); $b++) {
+                        if (abs($q * $r - $n[$b]) <= max(0.05, 0.01 * $n[$b])) { $hit = [$q, $r]; break; }
+                    }
+                }
+                if ($hit && !preg_match($stop, $m['desc'])) {
+                    if ($cur) $out[] = $cur;
+                    $desc = preg_replace('/^\s*\d{1,4}[.)]?\s{1,}/', '', $m['desc']);          // serial number
+                    $desc = preg_replace('/^(?:[A-Z0-9.\-]*\d[A-Z0-9.\-]*\s{2,})+/', '', trim($desc)); // item code column
+                    $cur = ['raw' => trim(preg_replace('/\s{2,}/', '  ', $line)), 'text' => trim(preg_replace('/\s{2,}/', ' ', $desc)),
+                            'barcode' => null, 'qty' => $hit[0], 'uom' => null, 'uom_text' => null, 'po_price' => $hit[1],
+                            '_col' => strpos($line, trim($m['desc']))];
+                    continue;
+                }
+            }
+            if (!$cur) continue;
+            if (trim($line) === '' || preg_match($stop, $line) || preg_match('/^\s*\d+\s*$/', $line)) {   // blank, totals, page number
+                $out[] = $cur; $cur = null;
+                continue;
+            }
+            // continuation: more description and / or the unit under the quantity
+            $parts = preg_split('/\s{2,}/', trim($line));
+            $last = strtolower(end($parts));
+            if (isset($units[$last])) {
+                $cur['uom'] = $cur['uom'] ?? $units[$last];
+                $cur['uom_text'] = $cur['uom_text'] ?? end($parts);
+                array_pop($parts);
+            }
+            $more = trim(implode(' ', $parts));
+            if ($more !== '' && preg_match('/[A-Za-z]/', $more) && strlen($cur['text']) < 160) {
+                $cur['text'] .= ' ' . $more;
+                $cur['raw'] .= '  ' . $more;
+            }
+        }
+        if ($cur) $out[] = $cur;
+        return array_map(function ($l) { unset($l['_col']); return $l; }, $out);
     }
 }

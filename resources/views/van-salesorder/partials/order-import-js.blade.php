@@ -89,6 +89,7 @@
             OI.files.push(f);
         });
         renderFiles();
+        readNow();   // (2026-12-11) read as soon as a file is added - no Read button
     }
     function renderFiles() {
         $('#oi-files').html(OI.files.map(function (f, i) {
@@ -105,29 +106,48 @@
     // screenshot pasted into the text box becomes a file
     $('#oi-text').on('paste', function (e) {
         var cd = e.originalEvent.clipboardData;
-        if (cd && cd.files && cd.files.length) { e.preventDefault(); addFiles(cd.files); }
+        if (cd && cd.files && cd.files.length) { e.preventDefault(); addFiles(cd.files); return; }
+        setTimeout(readNow, 50);   // pasted text: read right away
     });
+    // typed text: read when typing stops (or the box is left)
+    var oiTypeTimer = null;
+    $('#oi-text').on('input', function () { clearTimeout(oiTypeTimer); oiTypeTimer = setTimeout(readNow, 1500); })
+        .on('blur', function () { clearTimeout(oiTypeTimer); readNow(); });
 
     $('#oi-clear').on('click', function () {
-        $('#oi-text').val(''); OI.files = []; OI.orders = []; renderFiles(); render(); status(''); savePending();
+        $('#oi-text').val(''); OI.files = []; OI.orders = []; OI.readFiles = []; OI.readText = ''; renderFiles(); render(); status(''); savePending();
     });
 
     /* ---------------- read ---------------- */
-    $('#oi-read').on('click', function () {
-        var text = $('#oi-text').val();
-        if (!$.trim(text) && !OI.files.length) { status('Paste an order or drop a PO file first.', true); return; }
+    // (2026-12-11) reads automatically: only files not read yet, and the text only when it changed since the last read
+    OI.readFiles = []; OI.readText = ''; OI.reading = false; OI.again = false;
+    function readNow() {
+        if (OI.reading) { OI.again = true; return; }
+        var text = $.trim($('#oi-text').val() || '');
+        var newFiles = OI.files.filter(function (f) { return OI.readFiles.indexOf(f) < 0; });
+        var sendText = text !== '' && text !== OI.readText;
+        if (!sendText && !newFiles.length) { return; }
 
         var fd = new FormData();
         fd.append('_token', OI.csrf);
-        fd.append('text', text);
-        OI.files.forEach(function (f) { fd.append('files[]', f); });
+        fd.append('text', sendText ? text : '');
+        newFiles.forEach(function (f) { fd.append('files[]', f); });
 
-        var $btn = $(this).prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Reading…');
+        OI.reading = true;
         status('');
+        $('#oi-status').html('<i class="fas fa-spinner fa-spin"></i> Reading…');
         $.ajax({ url: OI.routes.parse, method: 'POST', data: fd, processData: false, contentType: false, dataType: 'json' })
             .done(function (res) {
-                var fresh = (res.orders || []).map(prepareOrder);
+                newFiles.forEach(function (f) { OI.readFiles.push(f); });
+                if (sendText) { OI.readText = text; }
+                var fresh = (res.orders || []).map(function (o) {
+                    // file_index is the position in this request's files: point it at the file itself
+                    if (o.file_index != null) { o.file = newFiles[o.file_index] || null; o.file_index = o.file ? OI.files.indexOf(o.file) : null; }
+                    return prepareOrder(o);
+                });
                 if (!fresh.length) { status('Nothing found. Check the text or file.', true); return; }
+                // text read again: its earlier orders (not yet loaded) are replaced
+                if (sendText) { OI.orders = OI.orders.filter(function (o) { return o._done || o.source === 'pdf' || o.source === 'scan' || o.file; }); }
                 OI.orders = OI.orders.filter(function (o) { return !o._done; }).concat(fresh);
                 OI.active = OI.orders.length - fresh.length;
                 render();
@@ -138,11 +158,14 @@
                 var msg = (xhr.responseJSON && (xhr.responseJSON.message || JSON.stringify(xhr.responseJSON.errors || ''))) || 'Could not read the order.';
                 status(msg, true);
             })
-            .always(function () { $btn.prop('disabled', false).html('<i class="fas fa-search"></i> Read order'); });
-    });
+            .always(function () {
+                OI.reading = false;
+                if (OI.again) { OI.again = false; readNow(); }
+            });
+    }
 
     function prepareOrder(o) {
-        o.file = (o.file_index != null && OI.files[o.file_index]) ? OI.files[o.file_index] : null;
+        if (o.file === undefined) { o.file = (o.file_index != null && OI.files[o.file_index]) ? OI.files[o.file_index] : null; }
         o.customer = o.customer || {};
         o.customer_id = o.customer.customer_id || '';
         o.lines = (o.lines || []).map(function (l) { l.use = !!l.product_id; return l; });
