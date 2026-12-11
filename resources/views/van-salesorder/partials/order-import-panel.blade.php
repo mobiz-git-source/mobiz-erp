@@ -117,7 +117,7 @@
     <div class="oi-head" id="oi-toggle" role="button" title="Close import">
         <span class="oi-ico"><i class="fas fa-magic"></i></span>
         <div>
-            <h6>Import order</h6><small>Paste a WhatsApp / typed order or drop PO files – customers and products are matched for you</small>
+            <h6>Import order</h6><small>Paste a WhatsApp / typed order or drop PO files – read straight away, customers and products matched for you</small>
         </div>
         <i class="fas fa-times oi-chev" title="Close"></i>
     </div>
@@ -144,7 +144,6 @@ Leave a blank line, then the next customer's name, to paste several orders."></t
             </div>
         </div>
         <div class="oi-actions">
-            <button type="button" class="so-btn so-btn-primary" id="oi-read"><i class="fas fa-search"></i> Read order</button>
             <button type="button" class="so-btn so-btn-ghost" id="oi-clear">Clear</button>
             <label class="oi-check"><input type="checkbox" id="oi-use-po-price"> Use the customer's PO price when given</label>
             <span id="oi-status" class="text-muted"></span>
