@@ -4,14 +4,42 @@
      Uses the --so-* colour tokens defined on .so-page.
      ================================================================ --}}
 <style>
+    /* (2026-12-11) the panel's own colour tokens: the new Sales order page (sales-orders/builder) has no --so-* tokens,
+       so borders, buttons and badges lost their styling there. The old page's .so-page values still win on that page. */
+    :root {
+        --so-border: #e6e8ef; --so-radius: 14px; --so-shadow: 0 1px 2px rgba(16,24,40,.05);
+        --so-primary: #5a4ff0; --so-primary-50: #f4f3ff; --so-primary-100: #e9e7fe; --so-primary-600: #4b40d8;
+        --so-ink: #1c1b2e; --so-text: #344054; --so-muted: #6b7280; --so-faint: #98a2b3; --so-bg: #f6f7fb;
+        --so-danger: #d92d20; --so-danger-50: #fef3f2; --so-warn: #f59e0b; --so-warn-50: #fffbeb; --so-success: #12a594;
+    }
+    .oi-card .so-btn {
+        display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 9px;
+        font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; white-space: nowrap;
+        border: 1px solid var(--so-border); background: #fff; color: var(--so-text); box-shadow: none; transition: background .15s, border-color .15s, color .15s;
+    }
+    .oi-card .so-btn:hover { border-color: #c9c5fb; color: var(--so-primary-600); background: var(--so-primary-50); }
+    .oi-card .so-btn-primary { background: var(--so-primary); border-color: var(--so-primary); color: #fff; }
+    .oi-card .so-btn-primary:hover { background: var(--so-primary-600); border-color: var(--so-primary-600); color: #fff; }
+    .oi-card .so-btn-ghost { background: #fff; }
+    .oi-card .so-btn.oi-remove:hover { border-color: #fecaca; color: var(--so-danger); background: var(--so-danger-50); }
+    .oi-card .so-btn i { font-size: 12px; }
+    .oi-card .form-control {
+        height: 34px; border: 1px solid var(--so-border); border-radius: 8px; font-size: 13px; color: var(--so-ink);
+        background: #fff; box-shadow: none; padding: 4px 10px;
+    }
+    .oi-card textarea.form-control { height: auto; padding: 8px 10px; }
+    .oi-card .form-control:focus { border-color: var(--so-primary); box-shadow: 0 0 0 3px rgba(90,79,240,.12); outline: 0; }
+    .oi-card .select2-container .select2-selection--single { height: 34px; border: 1px solid var(--so-border); border-radius: 8px; }
+    .oi-card .select2-container .select2-selection--single .select2-selection__rendered { line-height: 32px; font-size: 13px; color: var(--so-ink); }
+    .oi-card .select2-container .select2-selection--single .select2-selection__arrow { height: 32px; }
     .oi-card { display: none; border: 1px solid var(--so-border); border-radius: var(--so-radius); background: #fff; box-shadow: var(--so-shadow); margin-bottom: 10px; overflow: hidden; }
     .oi-card.open { display: block; border-color: #c7d2fe; }
     .oi-head {
         display: flex; align-items: center; gap: 10px; padding: 7px 12px; cursor: pointer; user-select: none;
-        background: linear-gradient(90deg, var(--so-primary-50), #fff 70%);
+        background: #fff;
     }
     .oi-head .oi-ico {
-        width: 28px; height: 28px; border-radius: 7px; background: var(--so-primary); color: #fff;
+        width: 30px; height: 30px; border-radius: 9px; background: var(--so-primary-50); color: var(--so-primary);
         display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex: 0 0 auto;
     }
     .oi-head h6 { margin: 0; font-size: 13px; font-weight: 700; color: var(--so-ink); display: inline; }
@@ -26,7 +54,7 @@
     .oi-label { font-size: 11px; font-weight: 600; color: var(--so-muted); margin-bottom: 3px; display: block; }
     #oi-text { height: 110px !important; min-height: 110px; font-size: 13px; line-height: 1.5; resize: vertical; }
     .oi-drop {
-        min-height: 110px; border: 2px dashed #c7d2fe; border-radius: 12px; background: #fafaff;
+        min-height: 110px; border: 1.5px dashed #c9c5fb; border-radius: 12px; background: #fbfbff;
         display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
         color: var(--so-muted); padding: 8px; cursor: pointer; transition: background .15s, border-color .15s;
     }
@@ -41,7 +69,7 @@
     .oi-file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
     .oi-file-chip b { cursor: pointer; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--so-muted); }
     .oi-file-chip b:hover { background: var(--so-danger-50); color: var(--so-danger); }
-    .oi-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+    .oi-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--so-border); }
     .oi-check { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; color: var(--so-text); cursor: pointer; }
     .oi-check input { accent-color: var(--so-primary); width: 15px; height: 15px; }
     #oi-status { font-size: 13px; margin-left: auto; }
@@ -100,7 +128,7 @@
     .oi-preview { margin: 10px 0 14px; border: 1px solid var(--so-border); border-radius: 10px; overflow: auto; max-height: 540px; background: var(--so-bg); }
     .oi-preview img { max-width: 100%; display: block; margin: 0 auto; }
     .oi-preview iframe { width: 100%; height: 540px; border: 0; }
-    .oi-pane-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; justify-content: flex-end; }
+    .oi-pane-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--so-border); justify-content: flex-end; }
     .oi-pending { background: var(--so-primary-50); color: var(--so-primary-600); border-radius: 7px; padding: 5px 10px; font-size: 12.5px; margin-top: 8px; }
     .oi-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--so-muted); margin: 0 0 5px; }
     .oi-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
@@ -127,8 +155,8 @@
                 <label class="oi-label" for="oi-text">Paste order text</label>
                 <textarea class="form-control" id="oi-text" placeholder="Deira Al shams MALABAR SUPERMARKET
 Mixed pickle 1kg 2ctn
-Mixed pickle 330g 1ctn
-Green chilli + tamarind sauce 1 ctn
+Mixed pickle 330g 1 ctn rate 45
+Kunafa chocolate 95g 84 pcs 15.50
 
 Leave a blank line, then the next customer's name, to paste several orders."></textarea>
             </div>
