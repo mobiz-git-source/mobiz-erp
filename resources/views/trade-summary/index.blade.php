@@ -131,7 +131,7 @@
           <div><b id="tsTitle">{{ $views[$f['view']] }}</b> <span class="mz-sub" id="tsCount"></span></div>
           <div class="ts-tools">
             <div class="ts-seg" id="tsMeasure">
-              <button type="button" data-m="0" class="on">Amount</button><button type="button" data-m="1">Taxable</button><button type="button" data-m="2">VAT</button><button type="button" data-m="3">Quantity</button>
+              <button type="button" data-m="0" class="on">Amount</button><button type="button" data-m="1">Taxable</button><button type="button" data-m="2">VAT</button><button type="button" data-m="3">Quantity</button><button type="button" data-m="4" title="Quantity, taxable, VAT and amount together">All</button>
             </div>
             <label class="ts-chk" id="tsColsWrap"><input type="checkbox" id="tsCols" checked> Period columns</label>
             <input type="search" class="mz-search" id="tsQ" placeholder="Search…">
@@ -164,6 +164,9 @@
   if (VIEW === 'detail') { sortCol = 'date'; sortDir = 1; }
   try { const p = JSON.parse(localStorage.getItem('ts_prefs') || '{}'); if (p.m >= 0) measure = p.m; if (p.cols === false) showCols = false; } catch (e) {}
   const save = () => { try { localStorage.setItem('ts_prefs', JSON.stringify({ m: measure, cols: showCols })); } catch (e) {} };
+  // (2026-12-11) measure 4 = All: quantity, taxable, VAT and amount side by side; sorting and share then go by amount
+  const ALL = [3, 1, 2, 0];
+  const mi = () => measure === 4 ? 0 : measure;
   const fm = (v, m) => (m ?? measure) === 3 ? (Math.abs(v) < 1e-9 ? '–' : qf.format(v)) : (Math.abs(v || 0) < eps ? '–' : nf.format(v));
 
   // filters: select2 for the long lists, "more filters"
@@ -238,7 +241,7 @@
     const q = ($('#tsQ').value || '').trim().toLowerCase();
     let rows = data.rows;
     if (q) rows = rows.filter((r) => ((r.label || '') + ' ' + (r.sub || '') + ' ' + (r.code || '') + ' ' + (r.unit || '') + ' ' + (r.party || '') + ' ' + (r.doc || '') + ' ' + (r.date || '')).toLowerCase().indexOf(q) >= 0);
-    const key = (r) => sortCol === 'label' ? (r.label || '').toLowerCase() : sortCol === 'date' ? r.iso + (r.doc || '') : sortCol === 'total' ? r.t[measure] : (r.c ? r.c[+sortCol][measure] : 0);
+    const key = (r) => sortCol === 'label' ? (r.label || '').toLowerCase() : sortCol === 'date' ? r.iso + (r.doc || '') : sortCol === 'total' ? r.t[mi()] : (r.c ? r.c[+sortCol][mi()] : 0);
     return rows.slice().sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
   }
 
@@ -253,7 +256,7 @@
     let h;
     if (detail) {
       h = '<thead><tr><th class="l" data-s="date">Date' + arrow('date') + '</th><th class="l">' + (KIND === 'sales' ? 'Invoice' : 'Document') + '</th><th class="l">' + esc(PARTY) + '</th><th class="l" data-s="label">Product' + arrow('label') + '</th><th class="l">Unit</th>'
-        + MEAS.map((m, i) => '<th data-s="total" ' + (i === measure ? '' : '') + '>' + m + (i === measure ? arrow('total') : '') + '</th>').join('') + '</tr></thead><tbody>';
+        + MEAS.map((m, i) => '<th data-s="total">' + m + (i === mi() ? arrow('total') : '') + '</th>').join('') + '</tr></thead><tbody>';
       const tot = [0, 0, 0, 0];
       rows.forEach((r) => {
         r.t.forEach((v, i) => tot[i] += v);
@@ -265,8 +268,32 @@
     } else {
       const B = data.buckets, cols = showCols && B.length > 1;
       const name = { product: 'Product', party: PARTY, salesman: 'Sales executive', route: 'Route', province: 'Emirate / province', category: 'Category' }[data.view];
-      const grand = rows.reduce((s, r) => s + r.t[measure], 0);
-      const max = rows.reduce((m, r) => Math.max(m, Math.abs(r.t[measure])), 0) || 1;
+      const M = mi();
+      const grand = rows.reduce((s, r) => s + r.t[M], 0);
+      const max = rows.reduce((m, r) => Math.max(m, Math.abs(r.t[M])), 0) || 1;
+      if (measure === 4) {
+        // (2026-12-11) All: a Quantity / Taxable / VAT / Amount column each, per period and in total
+        const sub = ALL.map((k) => '<th>' + MEAS[k] + '</th>').join('');
+        const two = cols ? ' rowspan="2"' : '';
+        h = '<thead><tr><th class="l st" data-s="label"' + two + '>' + name + arrow('label') + '</th>' + (data.view === 'product' ? '<th class="l"' + two + '>Unit</th>' : '')
+          + (cols ? B.map((b, i) => '<th colspan="4" data-s="' + i + '" title="' + esc(b.title || (b.start + ' – ' + b.end)) + '" style="text-align:center;border-left:1px solid var(--line)">' + esc(b.label) + (b.partial ? '*' : '') + arrow(String(i)) + '</th>').join('')
+                  + '<th colspan="4" data-s="total" style="text-align:center;border-left:1px solid var(--line)">Total' + arrow('total') + '</th><th rowspan="2">Share</th></tr><tr>' + B.map(() => sub).join('') + sub
+                  : ALL.map((k) => '<th data-s="total">' + MEAS[k] + (k === 0 ? arrow('total') : '') + '</th>').join('') + '<th>Share</th>')
+          + '</tr></thead><tbody>';
+        const colTot = B.map(() => [0, 0, 0, 0]), tot = [0, 0, 0, 0];
+        const cells = (v, strong) => ALL.map((k, n) => '<td class="' + (strong && k === 0 ? 'tt' : (Math.abs(v[k]) < 1e-9 ? 'z' : '')) + '"' + (n === 0 ? ' style="border-left:1px solid var(--line)"' : '') + '>' + fm(v[k], k) + '</td>').join('');
+        rows.forEach((r) => {
+          if (cols) r.c.forEach((c, i) => c.forEach((v, k) => colTot[i][k] += v));
+          r.t.forEach((v, k) => tot[k] += v);
+          const share = Math.abs(grand) > eps ? r.t[0] / grand * 100 : 0;
+          h += '<tr' + (r.drill ? ' class="ts-drill" data-drill="' + esc(r.drill) + '"' + (r.drill_key ? ' data-key="' + esc(r.drill_key) + '"' : '') + '' : '') + '><td class="l nm st">' + (r.drill ? '<a href="#">' + esc(r.label) + '</a>' : esc(r.label)) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</td>' + (data.view === 'product' ? '<td class="l">' + esc(r.unit) + '</td>' : '')
+            + (cols ? r.c.map((c) => cells(c, false)).join('') : '') + cells(r.t, true) + '<td>' + share.toFixed(1) + '%</td></tr>';
+        });
+        h += '</tbody><tfoot><tr><td class="l st">Total · ' + rows.length.toLocaleString() + '</td>' + (data.view === 'product' ? '<td></td>' : '')
+          + (cols ? colTot.map((v) => cells(v, false)).join('') : '') + cells(tot, false) + '<td>100%</td></tr></tfoot>';
+        $('#tsTable').innerHTML = h;
+        return;
+      }
       h = '<thead><tr><th class="l st" data-s="label">' + name + arrow('label') + '</th>' + (data.view === 'product' ? '<th class="l">Unit</th>' : '')
         + (cols ? B.map((b, i) => '<th data-s="' + i + '" title="' + esc(b.title || (b.start + ' – ' + b.end)) + '">' + esc(b.label) + (b.partial ? '*' : '') + arrow(String(i)) + '</th>').join('') : '')
         + '<th data-s="total">Total ' + MEAS[measure].toLowerCase() + arrow('total') + '</th><th>Share</th></tr></thead><tbody>';
@@ -288,7 +315,7 @@
     if (!data || !window.XLSX) return;
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.table_to_sheet($('#tsTable'), { raw: false });
-    XLSX.utils.sheet_add_aoa(ws, [[TITLE + ' · ' + @json(sys_date($f['from']) . ' to ' . sys_date($f['to'])) + ' · ' + MEAS[measure]]], { origin: -1 });
+    XLSX.utils.sheet_add_aoa(ws, [[TITLE + ' · ' + @json(sys_date($f['from']) . ' to ' . sys_date($f['to'])) + ' · ' + (MEAS[measure] || 'All')]], { origin: -1 });
     XLSX.utils.book_append_sheet(wb, ws, 'Summary');
     const per = [['Period', 'From', 'To', 'Amount', 'Taxable', 'VAT', 'Documents', PARTY + 's']].concat(data.buckets.map((b) => [b.label, b.start, b.end, b.v.amount, b.v.taxable, b.v.vat, b.v.docs, b.v.parties]));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(per), 'By period');
