@@ -85,6 +85,12 @@ class PasteParser
         }
         $line = trim(preg_replace('/\s+/', ' ', $line), " ,;:-");
 
+        // (2026-12-11) "... 84 pcs 15.50" / "... 84 pcs x 15.50": a bare number after the quantity and its unit is the rate
+        if ($price === null && preg_match('/^(.*?[a-z].*?)\s+(\d+(?:[.,]\d+)?)\s*(' . $u . ')\.?\s*(?:x|\*|@)?\s*(\d+(?:[.,]\d{1,3})?)$/iu', $line, $pm)) {
+            $price = (float) str_replace(',', '.', $pm[4]);
+            $line = $pm[1] . ' ' . $pm[2] . ' ' . $pm[3];
+        }
+
         $r = $this->parseQty($line);
         $r['price'] = $price;
         return $r;

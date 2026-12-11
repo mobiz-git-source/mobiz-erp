@@ -40,10 +40,16 @@ class OrderResolver
         $orders = [];
         $cur = null;
         $sawBlank = false;
+        // (2026-12-11) a product name wrapped onto two lines ("LOCALI KUNAFA 195G BAR NO.7" / "SPECIAL EDITION 50 pcs"):
+        // the line without a quantity right above a quantity line is joined to it when the joined name matches a
+        // product better. $prev = where that quantity-less line went; $split = the order it started (if it did).
+        $prev = null;
+        $split = null;
 
         foreach ($this->paste->parse($text) as $l) {
             if ($l['type'] === 'blank') {
                 $sawBlank = true;
+                $prev = null;
                 continue;
             }
             $line = ['raw' => $l['raw'], 'text' => $l['text'], 'qty' => $l['qty'], 'uom' => $l['uom'],
@@ -51,8 +57,21 @@ class OrderResolver
                      'po_price' => $l['price'] ?? null, 'price_typed' => isset($l['price'])];
 
             if ($l['qty'] !== null) {
+                if ($prev && $cur && $this->joinsWith($prev['text'], $line['text'])) {
+                    if ($prev['where'] === 'line') {
+                        array_pop($cur['lines']);
+                    } else {
+                        array_pop($cur['header']);
+                        if ($prev['split'] && !$cur['header'] && !$cur['lines']) {
+                            $cur = array_pop($orders);          // it did not start a new customer after all
+                        }
+                    }
+                    $line['text'] = $prev['text'] . ' ' . $line['text'];
+                    $line['raw'] = $prev['raw'] . ' ' . $line['raw'];
+                }
                 $cur ??= $this->newPasteOrder();
                 $cur['lines'][] = $line;
+                $prev = null;
             } elseif ($cur === null || !$cur['lines']) {
                 // still in the header area
                 $cur ??= $this->newPasteOrder();
@@ -61,15 +80,19 @@ class OrderResolver
                 $isHeader = !$cur['header'] ? $this->looksLikeHeader($l['text'], true) : $this->looksLikeHeader($l['text'], false);
                 if (!$isHeader) {
                     $cur['lines'][] = $line;          // an item with the quantity missing
+                    $prev = ['where' => 'line', 'text' => $l['text'], 'raw' => $l['raw'], 'split' => false];
                 } else {
                     $cur['header'][] = $l['text'];
+                    $prev = ['where' => 'header', 'text' => $l['text'], 'raw' => $l['raw'], 'split' => false];
                 }
             } elseif ($this->looksLikeHeader($l['text'], $sawBlank)) {
                 $orders[] = $cur;                      // next customer's order starts
                 $cur = $this->newPasteOrder();
                 $cur['header'][] = $l['text'];
+                $prev = ['where' => 'header', 'text' => $l['text'], 'raw' => $l['raw'], 'split' => true];
             } else {
                 $cur['lines'][] = $line;              // item without quantity
+                $prev = ['where' => 'line', 'text' => $l['text'], 'raw' => $l['raw'], 'split' => false];
             }
             $sawBlank = false;
         }
@@ -82,6 +105,14 @@ class OrderResolver
             unset($o['header']);
         }
         return array_values(array_filter($orders, fn ($o) => $o['lines'] || $o['customer_text']));
+    }
+
+    /** (2026-12-11) the line above is the first half of this product's name: the two together match a product better */
+    protected function joinsWith(string $above, string $text): bool
+    {
+        $alone = $this->products->search($text, 1)[0]['score'] ?? 0;
+        $joined = $this->products->search($above . ' ' . $text, 1)[0]['score'] ?? 0;
+        return $joined >= 0.5 && $joined > $alone + 0.05;
     }
 
     protected function newPasteOrder(): array
