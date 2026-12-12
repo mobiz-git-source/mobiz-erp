@@ -159980,7 +159980,11 @@ public function empMapping_destroy($id)
     public function unifiedNotif_getUserNotifications(Request $request)
     {
         $userId = auth()->id();
-        $limit = $request->get('limit', 20);
+        // (2026-12-12) every open ERP tab asks for this every 30 s; it used to load ALL of the user's
+        // notifications (thousands for approvers) to show 15, which held the PHP workers long enough to
+        // lock everyone out at busy times (server reached max_children / MaxRequestWorkers). Now only the
+        // newest $limit of each kind are read; the counts below are unchanged.
+        $limit = max(1, min(50, (int) $request->get('limit', 20)));
         
         // Get HR notifications
         $hrNotifications = HRNotificationRecipient::with('notification')
@@ -159988,6 +159992,8 @@ public function empMapping_destroy($id)
             ->whereHas('notification', function($query) {
                 $query->whereNull('deleted_at');
             })
+            ->orderByDesc('created_at')->orderByDesc('id')
+            ->limit($limit)
             ->get()
             ->map(function($item) {
                 return [
@@ -160020,6 +160026,7 @@ public function empMapping_destroy($id)
    $generalNotifications = Notification::where('user_id', $userId)
     ->whereNull('deleted_at')
     ->orderBy('created_at', 'desc')
+    ->limit($limit)
     ->get()
     ->map(function($item) {
         // Extract data from JSON
@@ -160057,6 +160064,7 @@ public function empMapping_destroy($id)
 
             $leadReminders = LeadReminder::where('user_id', $userId)
     ->latest()
+    ->limit($limit)
     ->get()
     ->map(function($item) {
         return [

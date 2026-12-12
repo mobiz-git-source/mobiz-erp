@@ -1005,8 +1005,20 @@ $(document).on('click', '.notification-item', function(e) {
     // Initial load
     loadNotifications();
     
-    // Refresh every 30 seconds
-    setInterval(loadNotifications, 30000);
+    // (2026-12-12) refresh every 60 seconds, only while this tab is on screen (tabs left open in the
+    // background used to ask every 30 s each and kept the server busy); a tab that comes back refreshes at once
+    var notifLast = Date.now();
+    setInterval(function () {
+        if (document.hidden) return;
+        notifLast = Date.now();
+        loadNotifications();
+    }, 60000);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && Date.now() - notifLast > 60000) {
+            notifLast = Date.now();
+            loadNotifications();
+        }
+    });
 });
 
 
