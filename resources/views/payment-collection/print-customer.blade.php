@@ -443,6 +443,17 @@
                             <td class="amount">{{ number_format($grandTotal, $currencyDecimals) }}</td>
                         </tr>
                     @endif
+                    @if(($advanceKept['kept'] ?? 0) > 0)
+                        {{-- (2026-12-12) what was paid over the invoices, kept on the customer's account --}}
+                        <tr>
+                            <td class="label">Invoices settled</td>
+                            <td class="amount">{{ number_format((float) $report_view->amount - (float) $roundOff - $advanceKept['kept'], $currencyDecimals) }}</td>
+                        </tr>
+                        <tr>
+                            <td class="label">Kept as advance (excess)</td>
+                            <td class="amount">{{ number_format($advanceKept['kept'], $currencyDecimals) }}</td>
+                        </tr>
+                    @endif
                 </table>
             </div>
         @endif

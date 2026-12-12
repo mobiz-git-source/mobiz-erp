@@ -634,16 +634,28 @@
               </div>
             </div>
 
-            <!-- Checkboxes — modern pill style -->
-            <div class="d-flex align-items-center mb-3" style="gap:12px;">
-              <label style="display:flex;align-items:center;gap:8px;padding:7px 14px;border:2px solid #dee2e6;border-radius:6px;cursor:pointer;margin:0;font-weight:500;font-size:.875rem;color:#6c757d;">
-                <input type="checkbox" value="1" id="advance_amount" name="advance_amount" style="width:15px;height:15px;margin:0;flex-shrink:0;cursor:pointer;" {{ old('advance_amount') ? 'checked' : '' }}>
-                Advance Amount
+            <!-- (2026-12-12) switches; only for a receipt from one customer (a group cannot keep an advance / excess) -->
+            <style>
+              .rc-sw { display:inline-flex; align-items:center; gap:10px; padding:7px 14px 7px 10px; border:1px solid #e5e7eb; border-radius:999px; cursor:pointer; margin:0; font-weight:600; font-size:.84rem; color:#1e1b4b; background:#fff; user-select:none; }
+              .rc-sw input { position:absolute; opacity:0; width:0; height:0; }
+              .rc-sw .tr { position:relative; width:36px; height:20px; border-radius:999px; background:#d1d5db; transition:background .15s; flex-shrink:0; }
+              .rc-sw .tr::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .15s; }
+              .rc-sw input:checked + .tr { background:#4f46e5; }
+              .rc-sw input:checked + .tr::after { transform:translateX(16px); }
+              .rc-sw input:focus-visible + .tr { outline:2px solid #a5a0ff; outline-offset:2px; }
+              .rc-sw.off { opacity:.45; cursor:not-allowed; }
+              .rc-sw small { font-weight:500; color:#6b7280; }
+            </style>
+            <div class="d-flex align-items-center flex-wrap mb-3" style="gap:10px;">
+              <label class="rc-sw" id="advanceSw" title="The whole receipt is kept as the customer's advance">
+                <input type="checkbox" value="1" id="advance_amount" name="advance_amount" {{ old('advance_amount') ? 'checked' : '' }}><span class="tr"></span>
+                Advance <small>whole amount</small>
               </label>
-              <label style="display:flex;align-items:center;gap:8px;padding:7px 14px;border:2px solid #dee2e6;border-radius:6px;cursor:pointer;margin:0;font-weight:500;font-size:.875rem;color:#6c757d;">
-                <input type="checkbox" value="1" id="excess_amount" name="excess_amount" style="width:15px;height:15px;margin:0;flex-shrink:0;cursor:pointer;" {{ old('excess_amount') ? 'checked' : '' }}>
-                Excess Amount
+              <label class="rc-sw" id="excessSw" title="What is left after every invoice is paid in full is kept as the customer's advance">
+                <input type="checkbox" value="1" id="excess_amount" name="excess_amount" {{ old('excess_amount') ? 'checked' : '' }}><span class="tr"></span>
+                Keep excess <small>as advance</small>
               </label>
+              <span id="groupNoExcess" style="display:none;font-size:.8rem;color:#6b7280">A customer group cannot keep an advance or excess: allocate the whole amount.</span>
             </div>
             {{-- (2026-12-06) excess only after every invoice is paid in full --}}
             <div id="excessHint" style="display:none;margin:-6px 0 12px;font-size:.8rem;color:#b45309;">Excess is kept only when the customer pays more than the total outstanding: collect every invoice in full first.</div>
@@ -1053,7 +1065,7 @@ $(document).ready(function () {
   $('#filter_customer_id').on('change', function () { $('#main_customer_id').val($(this).val()); autoSubmitFilterIfReady(); });
   $('#filter_group_id').on('change',    function () { $('#main_group_id').val($(this).val()); autoSubmitFilterIfReady(); });
   $('#filter_supplier_id').on('change', function () { autoSubmitFilterIfReady(); });
-  $('#filter_customer_type').on('change', function () { $('#main_customer_type').val($(this).val()); });
+  $('#filter_customer_type').on('change', function () { $('#main_customer_type').val($(this).val()); updateCheckboxState(); checkSubmitButtonStatus(); });
 
   // ── Payment fields toggle ───────────────────────────────────────
   function togglePaymentFields() {
@@ -1130,6 +1142,9 @@ $(document).ready(function () {
       $('#advance_amount').prop('disabled', true).prop('checked', false);
       $('#excess_amount').prop('disabled', true).prop('checked', false);
     }
+    $('#advanceSw').toggleClass('off', $('#advance_amount').prop('disabled'));
+    $('#excessSw').toggleClass('off', $('#excess_amount').prop('disabled'));
+    $('#groupNoExcess').toggle(type === 'Group');
   }
 
   updateCheckboxState();
@@ -1184,7 +1199,10 @@ $(document).ready(function () {
     if (paymentType === 'Card' && !paymentChannel) { $('#submitBtn').prop('disabled', true); return; }
 
     if (customerType === 'Group') {
-      $('#submitBtn').prop('disabled', false);
+      // (2026-12-12) a group receipt must be allocated in full (no excess / advance for a group); it used to be
+      // savable with any balance left (GR0893). The server checks the same.
+      if ($('#excess_amount').is(':checked') || $('#advance_amount').is(':checked')) updateCheckboxState();
+      $('#submitBtn').prop('disabled', Math.abs(balanceAmount) > Math.pow(10, -currencyDecimals) / 2);
     } else if (customerType === 'Individual') {
       // (2026-12-06) Excess only when every open invoice is collected in full (the server checks it too)
       let invoiceLeftOpen = false;
