@@ -176,7 +176,7 @@
       @else
         <div class="ie-note warn">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          <div>Only the narration can be edited.</div>
+          <div>Only the narration and bill mode can be edited.</div>
         </div>
       @endif
 
@@ -211,6 +211,25 @@
                 <select class="form-control" name="vat_toggle" id="vat_toggle" @if($locked) disabled @endif>
                   <option value="1" @selected($vansale->if_vat == 1)>VAT</option>
                   <option value="0" @selected($vansale->if_vat != 1)>No VAT</option>
+                </select>
+              </div>
+              {{-- (2026-12-11) bill mode: only the label on the invoice (cash / credit invoice), amounts and ledger are not
+                   touched, so it stays editable like the narration even when the rest is locked --}}
+              @php
+                $bmNow = strtoupper(trim((string) $vansale->bill_mode));
+                $bmOptions = ['CASH' => 'Cash', 'CREDIT' => 'Credit', 'BILLTOBILL' => 'Bill to bill'];
+              @endphp
+              <div class="ie-field" style="margin:0">
+                <label for="bill_mode">Bill mode</label>
+                <select class="form-control" name="bill_mode" id="bill_mode">
+                  @if($bmNow !== '' && !isset($bmOptions[$bmNow]))
+                    <option value="{{ $vansale->bill_mode }}" selected>{{ $vansale->bill_mode }}</option>
+                  @elseif($bmNow === '')
+                    <option value="" selected>—</option>
+                  @endif
+                  @foreach($bmOptions as $v => $label)
+                    <option value="{{ $v }}" @selected($bmNow === $v)>{{ $label }}</option>
+                  @endforeach
                 </select>
               </div>
             </div>
@@ -348,7 +367,7 @@
         </div>
         {{-- submit is never disabled: a locked invoice can still save a narration change --}}
         <div class="ie-bar">
-          <span class="hint">{{ $locked ? 'Only the narration will be saved.' : 'Totals are recalculated as you type.' }}</span>
+          <span class="hint">{{ $locked ? 'Only the narration and bill mode will be saved.' : 'Totals are recalculated as you type.' }}</span>
           <button type="submit" class="ie-save submit">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12l5 5 9-10"/></svg>
             Save changes

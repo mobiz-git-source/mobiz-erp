@@ -25151,6 +25151,20 @@ public function sales_invoice_list(Request $request)
                 $narrationOnlyReason = 'invoice_edit_allowed = No';
             }
 
+            // (2026-12-11) bill mode (cash / credit / bill to bill) is only the invoice's label - no amount, ledger or
+            // outstanding depends on it - so it is saved on every path, like the narration, even on a locked invoice
+            if ($request->has('bill_mode')) {
+                $bmNew = strtoupper(trim((string) $request->input('bill_mode')));
+                $bmInvoice = GoodsOut::findOrFail($id);
+                $bmOld = strtoupper(trim((string) $bmInvoice->bill_mode));
+                if ($bmNew !== '' && $bmNew !== $bmOld
+                    && (in_array($bmNew, ['CASH', 'CREDIT', 'BILLTOBILL'], true) || $bmNew === strtoupper((string) $bmInvoice->bill_mode))) {
+                    GoodsOut::where('id', $id)->update(['bill_mode' => $bmNew]);
+                    AuditLog::saveaccount($bmInvoice->invoice_no, $bmInvoice->id,
+                        'Bill mode: ' . ($bmOld ?: '-') . ' -> ' . $bmNew, 'Invoice Edited (Bill Mode)', 'Invoice', $bmInvoice->in_date);
+                }
+            }
+
             if ($narrationOnlyReason !== null) {
                 $vansaleNarrationOnly = GoodsOut::findOrFail($id);
                 $vansaleNarrationOnly->narration = $request->narration;
