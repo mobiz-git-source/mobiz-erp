@@ -2342,9 +2342,18 @@ $tolerance = pow(10, -$currencyDecimals);
                     return redirect()->back()->with('error', 'Missing Gl Link: Round Off')->withInput();
                 }
             }
+            // (2026-12-12) the rows and their customers read once for the whole receipt (was 2 queries per open
+            // invoice of the group, including the ones left at 0), and only this company's rows
+            $preIds = array_keys(array_filter((array) $request->collected_amount, fn ($v) => (float) $v != 0));
+            $preRows = InvoiceOutstanding::whereIn('id', $preIds ?: [0])->where('store_id', Auth::user()->store_id)->get()->keyBy('id');
+            $preCustomers = Customer::whereIn('id', $preRows->pluck('customer_id')->unique()->all() ?: [0])->get()->keyBy('id');
             foreach ($request->collected_amount as $val=> $detail) {
-                $invoiceOutstanding=InvoiceOutstanding::find($val);
-                $customer=Customer::find($invoiceOutstanding->customer_id);
+                if ((float) $detail == 0) continue;
+                $invoiceOutstanding = $preRows[$val] ?? null;
+                if (!$invoiceOutstanding) {
+                    return redirect()->back()->with('error', 'An invoice in this receipt was not found (it may have been cancelled). Reload the page and try again.')->withInput();
+                }
+                $customer = $preCustomers[$invoiceOutstanding->customer_id] ?? null;
 if (!$customer || $customer->receivable_gl_id === null || $customer->receivable_gl_id == 0) {
     return redirect()->back()->with('error', 'Missing Gl Link: Customer GL')->withInput();
 }
@@ -2446,10 +2455,21 @@ AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $
         }
         // Add detail data to ChequeCollectionDetail
         $outstandingCreatedForReceipt = false;
+        // (2026-12-12) a receipt paying many invoices made ~19 queries per invoice (2,900 for one receipt of company
+        // 18, 6 s): the invoice rows (locked) and their customers are now read once, the per-customer ledger
+        // allocation is summed in memory and written once per customer, and paid is recalculated for all the rows
+        // together at the end (CustomerOutstandingPaid::invoiceRows, same formula as the per-row one).
+        $lineIds = array_keys(array_filter((array) $request->collected_amount, fn ($v) => (float) $v != 0));
+        $ioRows = InvoiceOutstanding::whereIn('id', $lineIds ?: [0])->where('store_id', Auth::user()->store_id)->lockForUpdate()->get()->keyBy('id');
+        if (count($lineIds) !== $ioRows->count()) {
+            throw new \Exception('An invoice in this receipt was not found (it may have been cancelled). Reload the page and try again.');
+        }
+        $ioCustomers = Customer::whereIn('id', $ioRows->pluck('customer_id')->unique()->all() ?: [0])->get()->keyBy('id');
+        $ledgerSums = [];
         foreach ($request->collected_amount as $val=> $detail) {
             if ($detail != 0) {
 
-            $invoiceOutstanding=InvoiceOutstanding::find($val);
+            $invoiceOutstanding = $ioRows[$val];
             // ✅ CONFIRMED FIX (2026-08-01): paid is no longer incremented here.
             // It's recalculated below, AFTER the ChequeCollectionDetail row for
             // this specific allocation is saved, as the sum of every confirmed
@@ -2460,19 +2480,7 @@ AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $
                 $amount=$detail;
             }
              
-            $ledgerAllocation = ChequeLedgerAllocationIntegration::where('receipt_id',$receipt->id)->where('ledger_id',$invoiceOutstanding->customer_id)->first();
-            if($ledgerAllocation){
-                $ledgerAllocation->amount=$ledgerAllocation->amount+$amount;
-                $ledgerAllocation->save();
-            }else{
-            $ledgerAllocation = new ChequeLedgerAllocationIntegration();
-            $ledgerAllocation->receipt_id = $receipt->id;
-            $ledgerAllocation->ledger_id = $invoiceOutstanding->customer_id;
-            $ledgerAllocation->amount = $amount;
-            $ledgerAllocation->store_id = Auth::user()->store_id;
-            $ledgerAllocation->user_id = Auth::user()->id;
-            $ledgerAllocation->save();
-            }
+            $ledgerSums[$invoiceOutstanding->customer_id] = ($ledgerSums[$invoiceOutstanding->customer_id] ?? 0) + $amount;
         }
 
          
@@ -2492,8 +2500,7 @@ AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $
 
             // ✅ CONFIRMED FIX (2026-08-01): recalculate paid now that this
             // allocation's detail row exists, so the sum includes it.
-            $invoiceOutstanding->paid = $this->recalculateInvoicePaidFromAllocations($invoiceOutstanding->id);
-            $invoiceOutstanding->save();
+            // (2026-12-12) done for all the rows together after this loop
 
             // ✅ FIX (2026-09-11): this function never created a new
             // InvoiceOutstanding "Receipt" row for the collection itself —
@@ -2535,7 +2542,7 @@ AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $
 
             // CR
             if ($storeSettings->account_posting == 'Yes') {
-$customer=Customer::find($invoiceOutstanding->customer_id);
+$customer = $ioCustomers[$invoiceOutstanding->customer_id] ?? null;
 if ($customer && !is_null($customer->receivable_gl_id)) {
 AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $groupChequeCollection->in_date, $customer->receivable_gl_id, $groupChequeCollection->id, null, 'ChequeCollection', null,abs($amount),$groupChequeCollection->narration);  
 
@@ -2544,6 +2551,25 @@ AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $
             }
       
              }
+        }
+
+        // (2026-12-12) one ledger allocation per customer (the receipt is new, so there were none before)
+        foreach ($ledgerSums as $ledgerId => $ledgerAmount) {
+            $ledgerAllocation = new ChequeLedgerAllocationIntegration();
+            $ledgerAllocation->receipt_id = $receipt->id;
+            $ledgerAllocation->ledger_id = $ledgerId;
+            $ledgerAllocation->amount = $ledgerAmount;
+            $ledgerAllocation->store_id = Auth::user()->store_id;
+            $ledgerAllocation->user_id = Auth::user()->id;
+            $ledgerAllocation->save();
+        }
+        // paid of every invoice row this receipt touched, from all its allocations (now including these)
+        if ($lineIds) {
+            foreach (CustomerOutstandingPaid::invoiceRows($lineIds, $this->currencyDecimals()) as $ioId => $paid) {
+                $io = $ioRows[$ioId];
+                $io->paid = $paid;
+                $io->save();
+            }
         }
 
         // ✅ FIX (2026-09-11): if collected_amount had no non-zero entries at
