@@ -158,6 +158,7 @@ Keywords: sales, sale, invoice, sales order, quotation, proforma, sell, billing 
 2. Sales order: [New sales order](/sales-orders/new) - customer, items, quantities. All orders and where they stand: [Sales Orders](/sales-orders).
 3. The order goes through the sales flow (schedule / confirm / deliver) and becomes the tax invoice. Pending steps are under the Sales menus (for example Sales order pending, Sale to confirm).
 4. Other income invoices (services, rent): [New Invoice](/other-invoice/create).
+5. Edit an invoice from [Invoice list](/invoice-list) > Edit. **Bill mode** (Cash, Credit, Bill to bill) can always be changed, even on an invoice that is paid or locked: it is only the label on the invoice and does not change amounts, the ledger or the outstanding. The change is kept in the invoice's history.
 Invoices whose cost is above the selling price wait in [Invoice Approvals](/invoice/approvals).
 
 ## Export invoice / invoice in another currency (USD)
