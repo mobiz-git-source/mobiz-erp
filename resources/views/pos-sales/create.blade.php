@@ -765,6 +765,31 @@
 @endsection
 
 @section('script')
+<script>
+// (2026-12-12) a line at rate 0 whose Type expects revenue (Normal) cannot be approved or posted: stop before saving,
+// ahead of every other submit handler (capture on window). The server checks the same.
+(function () {
+  const revenueTypes = @json(\Illuminate\Support\Facades\DB::table('product_type')->where(fn ($q) => $q->where('cogs_applicable', 1)->orWhereNull('cogs_applicable'))->pluck('id')->map(fn ($v) => (string) $v));
+  window.addEventListener('submit', function (e) {
+    const form = e.target;
+    if (!form || form.id !== 'posSalesForm') return;
+    let bad = null;
+    form.querySelectorAll('#stocks-container tr').forEach(function (tr) {
+      if (bad) return;
+      const q = parseFloat(String(tr.querySelector('.quantity')?.value || '0').replace(/,/g, '')) || 0;
+      const r = parseFloat(String(tr.querySelector('.rate')?.value || '0').replace(/,/g, '')) || 0;
+      const t = tr.querySelector('.product_type');
+      if (!t || q <= 0 || q * r > 0 || !revenueTypes.includes(String(t.value))) return;
+      bad = { tr, type: t.options[t.selectedIndex]?.text || 'Normal', name: (tr.querySelector('.product_id option:checked, select[name*="[product_id]"] option:checked')?.text || 'An item').trim() };
+    });
+    if (!bad) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    alert(bad.name + ': the rate is 0 but its Type is ' + bad.type + '.\n\nFor a free item choose Type FOC or Sample; otherwise enter the rate.');
+    bad.tr.querySelector('.product_type')?.focus();
+  }, true);
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>
     const stockCheckEnabled = @json($stockCheckEnabled === 'yes');

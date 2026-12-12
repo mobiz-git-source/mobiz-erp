@@ -626,6 +626,7 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       Route::get('invoice/approvals', [MobizErpController::class, 'sales_approvalList'])->name('invoice.approval-list');
       Route::get('invoice/approvals/{id}/view', [MobizErpController::class, 'sales_approvalView'])->name('invoice.approval-view');
       Route::post('invoice/approvals/{id}/approve', [MobizErpController::class, 'sales_approveInvoice'])->name('invoice.approve');
+      Route::post('invoice/approvals/{id}/line-type', [MobizErpController::class, 'sales_approvalLineType'])->whereNumber('id')->name('invoice.approval-line-type');   // (2026-12-12) rate-0 line -> FOC / Sample
       Route::post('invoice/approvals/{id}/reject', [MobizErpController::class, 'sales_rejectInvoice'])->name('invoice.reject');
 
       Route::delete('invoice/{id}', [MobizErpController::class, 'sales_destroy'])->name('invoice.destroy');
