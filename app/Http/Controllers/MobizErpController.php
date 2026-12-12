@@ -1246,11 +1246,13 @@ private function linkPriceGroupToCustomerProcess(Request $request)
      */
     private function receiptAdvanceKept($groupCollection): array
     {
-        if (!$groupCollection) return ['kept' => 0.0, 'available' => 0.0];
-        $r = DB::table('invoice_outstanding')->where('store_id', $groupCollection->store_id)->where('invoice_type', 'Receipt')
-            ->where('master_id', $groupCollection->id)->where('invoice_no', $groupCollection->invoice_no)->where('reference', 'advance')
-            ->whereNull('deleted_at')->selectRaw('COALESCE(SUM(-amount), 0) AS kept, COALESCE(SUM(paid - amount), 0) AS available')->first();
-        return ['kept' => round((float) ($r->kept ?? 0), 3), 'available' => round((float) ($r->available ?? 0), 3)];
+        if (!$groupCollection) return ['kept' => 0.0, 'available' => 0.0, 'lines' => []];
+        $rows = DB::table('invoice_outstanding as io')->leftJoin('customers as c', 'c.id', '=', 'io.customer_id')
+            ->where('io.store_id', $groupCollection->store_id)->where('io.invoice_type', 'Receipt')
+            ->where('io.master_id', $groupCollection->id)->where('io.invoice_no', $groupCollection->invoice_no)->where('io.reference', 'advance')
+            ->whereNull('io.deleted_at')->get(['c.name', 'io.amount', 'io.paid']);
+        return ['kept' => round((float) $rows->sum(fn ($r) => -$r->amount), 3), 'available' => round((float) $rows->sum(fn ($r) => $r->paid - $r->amount), 3),
+            'lines' => $rows->map(fn ($r) => ['name' => $r->name, 'kept' => -(float) $r->amount, 'available' => (float) $r->paid - (float) $r->amount])->all()];
     }
 
     public function cheque_report_view($id)
@@ -3280,23 +3282,56 @@ $tolerance = pow(10, -$currencyDecimals);
     // non-advance receipts, matching the excess-amount logic's own scope
     // -- Group receipts have no excess-amount concept in this function at
     // all, so there's no "total" to validate against for them here.
-    // (2026-12-12) GROUP receipts: there is no excess or advance for a customer group (nobody to hold the credit), so
-    // the collected amounts (less a rebate) must use the whole receipt. Nothing checked this: the page let a group
-    // receipt be saved with money left over (GR0893, company 18: 3,477.72 received, 2,755.04 allocated) and the
-    // left-over went nowhere -- not in any customer's outstanding, not shown as excess on the receipt.
+    // (2026-12-12) GROUP receipts: the collected amounts (less a rebate) must use the whole receipt, unless the
+    // left-over is kept as advance of customers of the group ("Keep excess", excess_split[customer] = amount). A group
+    // is not a customer and cannot hold credit itself. Nothing checked this before: GR0893 (company 18) was saved
+    // with 3,477.72 received and 2,755.04 allocated, and the left-over went nowhere.
+    // A customer can keep excess only when every open invoice of that customer is paid in full by this receipt
+    // (same rule as an individual receipt's excess); other customers of the group may still owe.
+    $groupExcess = [];
     if ($request->customer_type === 'Group' && !$request->advance_amount) {
-        if ($request->excess_amount) {
-            return redirect()->back()->with('error', 'Excess Amount can be kept only on a receipt from one customer, not a customer group. Allocate the whole amount to the group\'s invoices, or receive the extra on a separate receipt for the customer who keeps it.')->withInput();
-        }
         $gScale = (int) pow(10, $currencyDecimals);
         $gAllocated = 0.0;
         foreach ((array) $request->input('collected_amount', []) as $gv) { $gAllocated += (float) $gv; }
         $gAllocated -= (float) ($request->rebet_amount ?? 0);
         $gExpected = (float) $request->amount - (float) ($request->round_off ?? 0);
-        if ((int) round($gAllocated * $gScale) !== (int) round($gExpected * $gScale)) {
+        $gLeft = round($gExpected - $gAllocated, $currencyDecimals);
+        if ($request->excess_amount) {
+            foreach ((array) $request->input('excess_split', []) as $cid => $amt) {
+                $amt = round((float) $amt, $currencyDecimals);
+                if ($amt > 0) $groupExcess[(int) $cid] = $amt;
+            }
+            if (!$groupExcess) {
+                return redirect()->back()->with('error', 'Choose the customer(s) of the group who keep the excess, with the amount for each.')->withInput();
+            }
+            $inGroup = CustomerGroupCustomer::where('customer_group_id', $request->group_id ?? $request->customer_group_id)
+                ->whereIn('customer_id', array_keys($groupExcess))->pluck('customer_id')->map(fn ($v) => (int) $v)->all();
+            $outside = array_diff(array_keys($groupExcess), $inGroup);
+            if ($outside) {
+                return redirect()->back()->with('error', 'The excess can be kept only by customers of this group.')->withInput();
+            }
+            if ((int) round(array_sum($groupExcess) * $gScale) !== (int) round($gLeft * $gScale)) {
+                return redirect()->back()->with('error', 'The excess split (' . number_format(array_sum($groupExcess), $currencyDecimals)
+                    . ') must equal what is left after the invoices (' . number_format($gLeft, $currencyDecimals) . ').')->withInput();
+            }
+            $stillOpen = InvoiceOutstanding::whereIn('customer_id', array_keys($groupExcess))
+                ->where('store_id', Auth::user()->store_id)->where('status', 1)
+                ->whereRaw('(amount - paid) > 0')->get(['id', 'invoice_no', 'amount', 'paid'])
+                ->filter(fn ($io) => (int) round(((float) $io->amount - (float) $io->paid) * $gScale)
+                    > (int) round((float) ($request->collected_amount[$io->id] ?? 0) * $gScale));
+            if ($stillOpen->isNotEmpty()) {
+                return redirect()->back()->with('error', 'A customer can keep excess only when all their invoices are paid in full. Still open: '
+                    . $stillOpen->pluck('invoice_no')->take(5)->implode(', ') . ($stillOpen->count() > 5 ? ' and ' . ($stillOpen->count() - 5) . ' more' : '')
+                    . '. Collect those first, or keep the excess for another customer of the group.')->withInput();
+            }
+            if ($storeSettings->account_posting == 'Yes') {
+                $noGl = Customer::whereIn('id', array_keys($groupExcess))->where(fn ($q) => $q->whereNull('receivable_gl_id')->orWhere('receivable_gl_id', 0))->pluck('name');
+                if ($noGl->isNotEmpty()) return redirect()->back()->with('error', 'Missing Gl Link: Customer GL (' . $noGl->implode(', ') . ')')->withInput();
+            }
+        } elseif ((int) round($gLeft * $gScale) !== 0) {
             return redirect()->back()->with('error', 'For a customer group the collected amounts must use the whole receipt: allocated '
                 . number_format($gAllocated, $currencyDecimals) . ', receipt ' . number_format($gExpected, $currencyDecimals)
-                . ' (after round off). Correct the amounts; a group cannot keep an excess.')->withInput();
+                . ' (after round off). Correct the amounts, or switch on Keep excess and choose who keeps the rest.')->withInput();
         }
     }
 
@@ -3888,6 +3923,32 @@ $tolerance = pow(10, -$currencyDecimals);
         // everything below it -- Group fallback, Individual block, rebate
         // insert -- run unconditionally, exactly as those comments already
         // claimed.
+        }
+
+        // (2026-12-12) Group "Keep excess": one advance line per chosen customer (same line an individual receipt's
+        // excess makes: Receipt, reference 'advance', paid 0), credited to that customer's receivable when posting
+        foreach ($groupExcess as $exCustomerId => $exAmount) {
+            $exRow = new InvoiceOutstanding;
+            $exRow->customer_id = $exCustomerId;
+            $exRow->master_id = $newCollection->id;
+            $exRow->invoice_no = $invoice_no;
+            $exRow->invoice_date = $request->in_date;
+            $exRow->invoice_type = 'Receipt';
+            $exRow->amount = -1 * $exAmount;
+            $exRow->paid = 0;
+            $exRow->van_id = 0;
+            $exRow->store_id = Auth::user()->store_id;
+            $exRow->user_id = Auth::user()->id;
+            $exRow->narration = trim('Advance ' . ($request->narration ?? ''));
+            $exRow->reference = 'advance';
+            $exRow->transaction_status = 0;
+            $exRow->save();
+            $outstandingCreatedForReceipt = true;
+            if ($storeSettings->account_posting == 'Yes' && $groupChequeCollection) {
+                $exCustomer = Customer::find($exCustomerId);
+                AccountTransactions::saveaccount($group_no, $groupChequeCollection->invoice_no, $groupChequeCollection->in_date, $exCustomer->receivable_gl_id, $groupChequeCollection->id, null, 'ChequeCollection', null, $exAmount, trim('Advance ' . ($groupChequeCollection->narration ?? '')));
+                $crTotal += $exAmount;
+            }
         }
 
         // ✅ FIX: For Group receipts with no invoice allocations (advance/unallocated),
@@ -17315,6 +17376,7 @@ public function receiptReport_searchReceiptNo(Request $request)
                 $currencyDecimals = $this->currencyDecimals();
             return view('payment-collection.print-group', [
                 'report_view' => $report_view,
+                'advanceKept' => $this->receiptAdvanceKept($report_view),   // (2026-12-12) excess kept by customers of the group
                  'detail'=>$detail,
                  'groupedDetail'=>$groupedDetail,
                  'chequeCollectionMaster'=>$chequeCollectionMaster,
