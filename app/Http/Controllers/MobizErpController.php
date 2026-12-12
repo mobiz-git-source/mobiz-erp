@@ -19342,6 +19342,8 @@ private function sales_sendInvoiceApprovalNotification($userId, $type, $title, $
             $hasZeroRevenueLine = $hasZeroRevenueLine || $zeroRevenue;
 
             $lines[] = [
+                'id' => $line->id,
+                'type_id' => (int) $line->product_type,
                 'name' => $productNames[$line->item_id] ?? ('Product #' . $line->item_id),
                 'description' => (string) ($line->product_description ?? ''),   // (2026-12-12) the line's own description
                 'type' => $lineTypeNames[$line->product_type] ?? '-',
@@ -19396,6 +19398,8 @@ private function sales_sendInvoiceApprovalNotification($userId, $type, $title, $
             'totalMargin' => $totalMargin,
             'approvalReason' => $approvalReason,
             'hasZeroRevenueLine' => $hasZeroRevenueLine,
+            // (2026-12-12) line types without revenue (FOC, Sample ...): the approver can switch a rate-0 line to one
+            'freeLineTypes' => DB::table('product_type')->where('cogs_applicable', 0)->orderBy('id')->pluck('name', 'id'),
             'currencyDecimals' => $dec,
             // Always passed now (margin depends on it regardless of
             // approval reason); the blade only shows the dedicated
@@ -19440,6 +19444,44 @@ private function sales_sendInvoiceApprovalNotification($userId, $type, $title, $
      * is the app's login on the mobile API). Throws with the reason when it cannot be approved.
      * Same checks and posting as before: only the invoice's approver, who must be a management approver of the company.
      */
+    /**
+     * (2026-12-12) POST invoice/approvals/{id}/line-type: on an invoice awaiting approval, the approver changes a line
+     * that has rate 0 and a revenue Type (Normal) to a free Type (FOC / Sample), so it can be approved instead of
+     * rejected and entered again. Only rate-0 lines, only to a type without revenue (product_type.cogs_applicable = 0);
+     * nothing is posted until approval, which posts with the new Type.
+     */
+    public function sales_approvalLineType(Request $request, $id)
+    {
+        $request->validate(['line_id' => 'required|integer', 'product_type' => 'required|integer']);
+        $master = GoodsOut::findOrFail($id);
+        $me = Auth::user();
+        if ((int) $master->store_id !== (int) $me->store_id
+            || ((int) $master->approver_id !== (int) $me->id && (int) ($me->is_shop_admin ?? 0) !== 1)) {
+            abort(403, 'Only the approver of this invoice can change it.');
+        }
+        if ((int) $master->status !== 5) {
+            return back()->with('error', 'This invoice is no longer awaiting approval.');
+        }
+        $line = GoodsOutDetail::where('goods_out_id', $master->id)->whereKey((int) $request->line_id)->first();
+        if (!$line) return back()->with('error', 'Line not found on this invoice.');
+        if ((float) $line->mrp * (float) $line->quantity > 0) {
+            return back()->with('error', 'Only a line with rate 0 can be changed to a free Type here.');
+        }
+        $newType = (int) $request->product_type;
+        if ((int) DB::table('product_type')->where('id', $newType)->value('cogs_applicable') !== 0
+            || !DB::table('product_type')->where('id', $newType)->exists()) {
+            return back()->with('error', 'Choose a free Type (FOC / Sample).');
+        }
+        $old = (int) $line->product_type;
+        DB::table('goods_out_detail')->where('id', $line->id)->update(['product_type' => $newType, 'updated_at' => now()]);
+        $from = DB::table('product_type')->where('id', $old)->value('name') ?? $old;
+        $to = DB::table('product_type')->where('id', $newType)->value('name') ?? $newType;
+        $pn = Product::whereKey($line->item_id)->value('name') ?? ('#' . $line->item_id);
+        \App\Models\AuditLog::saveaccount($master->invoice_no, $master->id, "Line type changed at approval: {$pn} {$from} -> {$to}", '', 'Invoice approval');
+        $name = DB::table('product_type')->where('id', $newType)->value('name');
+        return back()->with('success', "Line changed to {$name}. The invoice can be approved now if nothing else blocks it.");
+    }
+
     public function sales_approveInvoiceCore(GoodsOut $master, string $remarks): string
     {
         if ((int) $master->approver_id !== (int) Auth::user()->id
@@ -26699,6 +26741,19 @@ public function sales_posStore(Request $request)
         }
     }
     
+    // (2026-12-12) a line at rate 0 whose Type expects revenue (Normal) can never be approved or posted: stop it here,
+    // before anything is saved (it used to reach the approval list, where it could only be rejected). Same rule as
+    // sales_approvalData(): quantity > 0, rate x quantity = 0, line type with cogs_applicable = 1.
+    foreach ((array) $request->input('stocks', []) as $stock) {
+        $q = (float) str_replace(',', '', $stock['quantity'] ?? 0);
+        $r = (float) str_replace(',', '', $stock['rate'] ?? 0);
+        if ($q > 0 && $q * $r <= 0 && $this->sales_isCogsApplicableForLineType($stock['product_type'] ?? 1)) {
+            $pn = Product::whereKey($stock['product_id'] ?? 0)->value('name') ?? 'a line';
+            $tn = ProductType::whereKey($stock['product_type'] ?? 1)->value('name') ?? 'Normal';
+            return redirect()->back()->with('error', "{$pn}: the rate is 0 but its Type is {$tn}. For a free item choose Type FOC or Sample; otherwise enter the rate.")->withInput();
+        }
+    }
+
     // ============================================
     // VALIDATION PHASE - BEFORE TRANSACTION
     // ============================================

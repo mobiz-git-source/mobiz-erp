@@ -143,6 +143,9 @@
                         </p>
                     @endif
 
+                    @if (session('success'))
+                        <div class="alert alert-success">{{ session('success') }}</div>
+                    @endif
                     @if (session('error'))
                         <div class="alert alert-danger"><strong>Error:</strong> {{ session('error') }}</div>
                     @endif
@@ -233,6 +236,17 @@
                                             <span class="type-badge">{{ $line['type'] }}</span>
                                             @if ($line['zero_revenue'])
                                                 <span class="zero-badge">RATE 0</span>
+                                                {{-- (2026-12-12) fix it here instead of rejecting: a free item -> FOC / Sample --}}
+                                                @if (count($freeLineTypes ?? []))
+                                                    <form method="POST" action="{{ route('invoice.approval-line-type', $master->id) }}" style="display:flex;gap:4px;margin-top:6px;align-items:center">
+                                                        @csrf
+                                                        <input type="hidden" name="line_id" value="{{ $line['id'] }}">
+                                                        <select name="product_type" class="form-control form-control-sm" style="height:28px;padding:0 6px;font-size:.78rem;width:auto">
+                                                            @foreach ($freeLineTypes as $tid => $tname)<option value="{{ $tid }}">{{ $tname }}</option>@endforeach
+                                                        </select>
+                                                        <button type="submit" class="btn btn-sm btn-primary" style="height:28px;padding:0 10px;font-size:.76rem;white-space:nowrap">Make free</button>
+                                                    </form>
+                                                @endif
                                             @endif
                                         </td>
                                         <td class="text-end text-right">{{ $line['quantity'] }}</td>
@@ -276,9 +290,9 @@
                          approver is told to Reject instead. --}}
                     @if ($hasZeroRevenueLine ?? false)
                         <div class="alert alert-warning mt-3 mb-0">
-                            <strong>Cannot be approved:</strong> a line has rate 0 but its Type is a revenue type
-                            (e.g. Normal). Reject this invoice and recreate it with Type <strong>FOC / Sample</strong>
-                            for the free item.
+                            <strong>Cannot be approved yet:</strong> a line has rate 0 but its Type is a revenue type
+                            (e.g. Normal). If the item was given free, change that line to <strong>FOC / Sample</strong>
+                            with <strong>Make free</strong> on the line, then approve. If it should have had a price, reject the invoice.
                         </div>
                     @endif
 
