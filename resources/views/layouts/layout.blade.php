@@ -390,6 +390,10 @@
   <script src="{{ url('admin/vendors/datatables.net-bs4/dataTables.bootstrap4.js') }}"></script>
   <script src="{{ url('admin/js/dataTables.select.min.js') }}"></script>
   <script>
+    // (2026-12-12) every server-side table searches once typing stops (was one request per key, each a full search)
+    if (window.jQuery && $.fn.dataTable) { $.extend(true, $.fn.dataTable.defaults, { searchDelay: 500 }); }
+  </script>
+  <script>
     // (2026-11-16) tables size to the page, not to fixed pixel widths measured when the table was built
     if (window.jQuery && jQuery.fn.dataTable) jQuery.extend(true, jQuery.fn.dataTable.defaults, { autoWidth: false });
   </script>
