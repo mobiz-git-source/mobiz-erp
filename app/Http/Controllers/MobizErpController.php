@@ -39228,7 +39228,7 @@ $accountGroupNo = SystemCounter::next('account_transactions_group');
         if (now()->greaterThan($link->expires_at)) {
             return response()->view('errors.share-expired', [], 410);
         }
-        if (str_starts_with((string) $link->doc, 'soa-') || $link->doc === 'aging-customer') {   // (2026-11-18) statement / (2026-11-19) customer ageing: the snapshot made when it was shared
+        if (str_starts_with((string) $link->doc, 'soa-') || $link->doc === 'aging-customer' || $link->doc === 'production-schedule') {   // (2026-12-12) + the production schedule report   // (2026-11-18) statement / (2026-11-19) customer ageing: the snapshot made when it was shared
             $file = storage_path('app/share-snapshots/' . basename($link->code) . '.html');
             if (!is_file($file)) return $missing();
             DB::table('share_links')->where('id', $link->id)->update(['hits' => DB::raw('hits + 1'), 'last_opened_at' => now()]);
@@ -81825,40 +81825,388 @@ public function production_confirmAllShifts(Request $request)
 
 public function production_productionPlanIndex(Request $request)
 {
-    $query = ProductionOrderItem::with([
-        'goodsOutOrderDetail.productt',
-        'goodsOutOrderDetail.unitData',
-        'warehouse',
-        'user',
-        'goodsOutOrderDetail.goodsOutOrderr.customerr'
-    ])->store();
+    // (2026-12-12) the production planner (calendar / timeline / list / history); data from production-plan/board
+    return view('production-plan.index', [
+        'ready' => \App\Services\ProductionScheduler::ready(),
+        'locations' => Warehouse::Store()->where('location', 'Production')->orderBy('name')->get(['id', 'name']),
+    ]);
+}
 
-    // Status filter
-    if ($request->filled('status')) {
-        $query->where('status', $request->status);
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+ * (2026-12-12) Production planner: Production > Production Plan. Schedule of the open production orders on the
+ * days and lines of each production location (App\Services\ProductionScheduler), priorities, clubbing of the same
+ * product, insights, and a schedule report to share with management. The old plan list is the "History" tab.
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+private function productionPlanner_scheduler(): \App\Services\ProductionScheduler
+{
+    return new \App\Services\ProductionScheduler((int) Auth::user()->store_id);
+}
+
+/** the board: orders as planned, load per day, insights, counts */
+private function productionPlanner_board(\App\Services\ProductionScheduler $s, array $plan, string $from, string $to): array
+{
+    $orders = collect($plan['orders']);
+    $util = \App\Services\ProductionScheduler::utilization($plan, $from, $to);
+    $week = \App\Services\ProductionScheduler::utilization($plan, $s->today(), Carbon::parse($s->today())->addDays(6)->toDateString());
+    $wk = [];
+    foreach ($week as $days) foreach ($days as $v) if ($v !== null) $wk[] = min(1, $v);
+
+    // materials of the orders starting in the next 3 days
+    $soon = $orders->filter(fn ($o) => $o['start'] <= Carbon::parse($s->today())->addDays(3)->toDateString());
+    $mat = [];
+    try {
+        $mat = $soon->isNotEmpty() ? $this->materialRequest_orderSummaries($soon->pluck('id')->all()) : [];
+    } catch (\Throwable $e) {   // the plan is still shown without the materials hint
+        Log::warning('Production planner: material status failed', ['error' => $e->getMessage()]);
+    }
+    $orders = $orders->map(function ($o) use ($mat) {
+        $o['material'] = $mat[$o['id']]['status'] ?? null;
+        return $o;
+    });
+
+    $waiting = 0;
+    try {
+        $waiting = GoodsOutOrderDetail::wherePlannedLessThanInvoiced()->where('goods_out_order_detail.status', 1)->Store()->count();
+    } catch (\Throwable $e) {
     }
 
-    // From - To date filter
-    if ($request->filled('from_date') && $request->filled('to_date')) {
-        $query->whereBetween('created_at', [
-            $request->from_date . ' 00:00:00',
-            $request->to_date . ' 23:59:59'
+    $insights = $this->productionPlanner_insights($s, $plan, $orders, $util, $waiting);
+    $batches = $orders->whereNotNull('batch')->groupBy('batch');
+    return [
+        'ready' => \App\Services\ProductionScheduler::ready(),
+        'today' => $s->today(), 'from' => $from, 'to' => $to,
+        'locations' => array_values(array_map(fn ($l) => $l, $plan['locations'])),
+        'orders' => $orders->sortBy([['start', 'asc'], ['line', 'asc']])->values(),
+        'util' => $util,
+        'insights' => $insights,
+        'changes' => \App\Services\ProductionScheduler::changes($plan),
+        'kpi' => [
+            'open' => $orders->count(),
+            'week_load' => $wk ? (int) round(array_sum($wk) / count($wk) * 100) : 0,
+            'late' => $orders->where('late', true)->count(),
+            'urgent' => $orders->where('priority', 2)->count(),
+            'waiting' => $waiting,
+            'batches' => $batches->count(),
+            'saved_setups' => $batches->sum(fn ($b) => $b->count() - 1),
+            'finish' => $orders->max('end'),
+        ],
+        'priorities' => \App\Services\ProductionScheduler::PRIORITY,
+    ];
+}
+
+/** what the planner noticed, most important first */
+private function productionPlanner_insights(\App\Services\ProductionScheduler $s, array $plan, $orders, array $util, int $waiting): array
+{
+    $out = [];
+    $fmt = fn ($d) => $d ? Carbon::parse($d)->format('d M') : '';
+    $n = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ','), '0'), '.');
+
+    $late = $orders->where('late', true)->sortByDesc('late_days');
+    if ($late->isNotEmpty()) {
+        $first = $late->first();
+        $out[] = ['type' => 'late', 'level' => 'bad', 'ids' => $late->pluck('id')->values(),
+            'title' => $late->count() . ' order' . ($late->count() > 1 ? 's' : '') . ' will finish after the needed-by date',
+            'text' => "{$first['no']} ({$first['product']}) is needed {$fmt($first['due'])} but finishes {$fmt($first['end'])}. Mark it urgent, add a line, or move the date with the customer."];
+    }
+
+    $noMat = $orders->filter(fn ($o) => in_array($o['material'] ?? null, ['none', 'partly'], true));
+    if ($noMat->isNotEmpty()) {
+        $out[] = ['type' => 'material', 'level' => 'warn', 'ids' => $noMat->pluck('id')->values(), 'link' => url('material-request/orders'),
+            'title' => $noMat->count() . ' order' . ($noMat->count() > 1 ? 's start' : ' starts') . ' within 3 days without all materials requested',
+            'text' => 'Request the raw materials now so the store can issue them before the line starts: ' . $noMat->take(4)->pluck('no')->implode(', ') . ($noMat->count() > 4 ? '…' : '') . '.'];
+    }
+
+    // same product in separate runs at one location
+    foreach ($orders->groupBy(fn ($o) => $o['loc'] . '|' . $o['product_id']) as $g) {
+        if ($g->count() < 2) continue;
+        $runs = $g->map(fn ($o) => $o['batch'] ?: 'o' . $o['id'])->unique();
+        $o = $g->first();
+        if ($runs->count() === 1) {
+            $out[] = ['type' => 'club', 'level' => 'good', 'ids' => $g->pluck('id')->values(),
+                'title' => 'Clubbed: ' . $g->count() . " orders of {$o['product']} run together",
+                'text' => $n($g->sum('remaining')) . " {$o['unit']} in one run at {$o['loc_name']} — " . ($g->count() - 1) . ' changeover' . ($g->count() > 2 ? 's' : '') . ' saved.'];
+        } else {
+            $out[] = ['type' => 'club', 'level' => 'info', 'ids' => $g->pluck('id')->values(),
+                'title' => "{$o['product']} is made in {$runs->count()} separate runs",
+                'text' => 'They have different priorities or needed-by dates more than ' . \App\Services\ProductionScheduler::CLUB_WINDOW_DAYS . ' days apart. To make them in one run, give them the same priority or keep them on the same day (' . $g->pluck('no')->implode(', ') . ').'];
+        }
+    }
+
+    // overbooked and free days in the next 2 weeks
+    $two = Carbon::parse($s->today())->addDays(13)->toDateString();
+    foreach ($util as $locId => $days) {
+        $name = $plan['locations'][$locId]['name'] ?? 'Location';
+        $over = collect($days)->filter(fn ($v, $d) => $v !== null && $v > 1.001 && $d <= $two);
+        if ($over->isNotEmpty()) {
+            $out[] = ['type' => 'overload', 'level' => 'bad', 'loc' => $locId,
+                'title' => "{$name} is overbooked on " . $over->keys()->map($fmt)->take(3)->implode(', '),
+                'text' => 'Orders kept on their day need more than the lines can make. Unpin one, or add a line in Settings.'];
+        }
+        $free = collect($days)->filter(fn ($v, $d) => $v !== null && $v < 0.05 && $d >= $s->today() && $d <= $two);
+        $busy = collect($days)->filter(fn ($v, $d) => $v !== null && $v >= 0.05 && $d >= $s->today() && $d <= $two);
+        if ($free->isNotEmpty() && $busy->isNotEmpty()) {
+            $out[] = ['type' => 'idle', 'level' => 'info', 'loc' => $locId,
+                'title' => "{$name} has " . $free->count() . ' free day' . ($free->count() > 1 ? 's' : '') . ' in the next 2 weeks',
+                'text' => 'From ' . $fmt($free->keys()->first()) . '. Plan waiting sales orders, stock items, or maintenance.'];
+        }
+    }
+
+    if ($waiting > 0) {
+        $out[] = ['type' => 'waiting', 'level' => 'warn', 'link' => route('production-plan.create'),
+            'title' => "{$waiting} sales order line" . ($waiting > 1 ? 's are' : ' is') . ' waiting to be planned',
+            'text' => 'Create their production orders: lines of the same product can be made as one order.'];
+    }
+
+    $noRate = $orders->where('rate_src', 'none')->unique('product_id');
+    if ($noRate->isNotEmpty()) {
+        $out[] = ['type' => 'rate', 'level' => 'info', 'ids' => $orders->where('rate_src', 'none')->pluck('id')->values(),
+            'title' => 'Daily output unknown for ' . $noRate->count() . ' product' . ($noRate->count() > 1 ? 's' : ''),
+            'text' => 'No past productions to learn from, so each order counts as one day (' . $noRate->take(3)->pluck('product')->implode(', ') . '). Set the daily output on the order for an exact plan.'];
+    }
+
+    $rank = ['bad' => 0, 'warn' => 1, 'good' => 2, 'info' => 3];
+    usort($out, fn ($a, $b) => $rank[$a['level']] <=> $rank[$b['level']]);
+    return $out;
+}
+
+private function productionPlanner_range(Request $request): array
+{
+    $today = now()->toDateString();
+    $from = $request->filled('from') ? Carbon::parse($request->from)->toDateString() : Carbon::parse($today)->startOfWeek(Carbon::MONDAY)->toDateString();
+    $to = $request->filled('to') ? Carbon::parse($request->to)->toDateString() : Carbon::parse($from)->addDays(27)->toDateString();
+    if ($to < $from) $to = $from;
+    if (Carbon::parse($from)->diffInDays(Carbon::parse($to)) > 92) $to = Carbon::parse($from)->addDays(92)->toDateString();
+    return [$from, $to];
+}
+
+/** GET production-plan/board?from=&to= */
+public function productionPlanner_boardJson(Request $request)
+{
+    try {
+        [$from, $to] = $this->productionPlanner_range($request);
+        $s = $this->productionPlanner_scheduler();
+        return response()->json(['success' => true] + $this->productionPlanner_board($s, $s->plan(), $from, $to));
+    } catch (\Throwable $e) {
+        Log::error('Production planner board failed', ['error' => $e->getMessage(), 'at' => $e->getFile() . ':' . $e->getLine()]);
+        return response()->json(['success' => false, 'message' => 'The plan could not be made: ' . Str::limit($e->getMessage(), 200)], 500);
+    }
+}
+
+/** POST production-plan/preview: what changing one order would move (nothing saved) */
+public function productionPlanner_preview(Request $request)
+{
+    try {
+        $id = (int) $request->input('id');
+        $over = [$id => array_filter([
+            'priority' => $request->has('priority') ? (int) $request->priority : null,
+            'locked' => $request->has('locked') ? (bool) $request->boolean('locked') : null,
+            'start' => $request->filled('start') ? Carbon::parse($request->start)->toDateString() : null,
+            'due' => $request->has('due') ? ($request->filled('due') ? Carbon::parse($request->due)->toDateString() : '') : null,
+        ], fn ($v) => $v !== null)];
+        $s = $this->productionPlanner_scheduler();
+        $before = $s->plan();
+        $after = $s->plan($over);
+        $moved = [];
+        foreach ($after['orders'] as $oid => $o) {
+            $b = $before['orders'][$oid] ?? null;
+            if ($b && $oid !== $id && ($b['start'] !== $o['start'] || $b['end'] !== $o['end'])) {
+                $moved[] = ['id' => $oid, 'no' => $o['no'], 'product' => $o['product'], 'from' => $b['start'], 'to' => $o['start'],
+                    'end_from' => $b['end'], 'end_to' => $o['end'], 'late' => $o['late'], 'was_late' => $b['late']];
+            }
+        }
+        return response()->json(['success' => true, 'order' => $after['orders'][$id] ?? null, 'was' => $before['orders'][$id] ?? null, 'moved' => $moved]);
+    } catch (\Throwable $e) {
+        Log::error('Production planner preview failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
+        return response()->json(['success' => false, 'message' => Str::limit($e->getMessage(), 200)], 500);
+    }
+}
+
+/** POST production-plan/order/{id}: priority, needed-by, pinned day, note; then the plan is made again and saved */
+public function productionPlanner_updateOrder(Request $request, $id)
+{
+    if (!\App\Services\ProductionScheduler::ready()) {
+        return response()->json(['success' => false, 'message' => 'Run SQL 68 first (the planner columns are missing).'], 422);
+    }
+    $request->validate([
+        'priority' => 'nullable|integer|min:0|max:2', 'due' => 'nullable|date', 'start' => 'nullable|date',
+        'locked' => 'nullable|boolean', 'note' => 'nullable|string|max:255', 'per_day' => 'nullable|numeric|min:0',
+    ]);
+    try {
+        $sid = (int) Auth::user()->store_id;
+        $o = DB::table('production_order_master')->where('store_id', $sid)->whereNull('deleted_at')->where('id', (int) $id)->first();
+        if (!$o) return response()->json(['success' => false, 'message' => 'Production order not found.'], 404);
+        $set = [];
+        if ($request->has('priority')) $set['plan_priority'] = (int) $request->priority;
+        if ($request->has('due')) $set['plan_due'] = $request->filled('due') ? Carbon::parse($request->due)->toDateString() : null;
+        if ($request->has('note')) $set['plan_note'] = trim((string) $request->note) ?: null;
+        if ($request->has('locked')) $set['plan_locked'] = $request->boolean('locked') ? 1 : 0;
+        if ($request->filled('start')) { $set['plan_date'] = Carbon::parse($request->start)->toDateString(); $set['plan_locked'] = 1; }
+        if ($set) DB::table('production_order_master')->where('id', $o->id)->update($set);
+        if ($request->filled('per_day') && (float) $request->per_day > 0) {
+            DB::table('production_plan_rates')->updateOrInsert(
+                ['store_id' => $sid, 'production_store' => (int) $o->production_store, 'product_id' => (int) $o->product_id],
+                ['per_day' => round((float) $request->per_day, 3), 'updated_by' => Auth::id(), 'updated_at' => now(), 'created_at' => now()]);
+        }
+        $s = $this->productionPlanner_scheduler();
+        $moved = $s->save($s->plan());
+        $this->productionPlanner_audit('order', (int) $o->id, $set + ($request->filled('per_day') ? ['per_day' => (float) $request->per_day] : []));
+        return response()->json(['success' => true, 'moved' => array_values(array_filter($moved, fn ($m) => $m['id'] !== (int) $o->id))]);
+    } catch (\Throwable $e) {
+        Log::error('Production planner update failed', ['id' => $id, 'error' => $e->getMessage(), 'at' => $e->getLine()]);
+        return response()->json(['success' => false, 'message' => Str::limit($e->getMessage(), 200)], 500);
+    }
+}
+
+/** POST production-plan/save: make the plan again and save it */
+public function productionPlanner_save()
+{
+    if (!\App\Services\ProductionScheduler::ready()) {
+        return response()->json(['success' => false, 'message' => 'Run SQL 68 first (the planner columns are missing).'], 422);
+    }
+    try {
+        $s = $this->productionPlanner_scheduler();
+        $plan = $s->plan();
+        $moved = $s->save($plan);
+        return response()->json(['success' => true, 'planned' => count($plan['orders']), 'moved' => $moved]);
+    } catch (\Throwable $e) {
+        Log::error('Production planner save failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
+        return response()->json(['success' => false, 'message' => Str::limit($e->getMessage(), 200)], 500);
+    }
+}
+
+/** POST production-plan/settings: lines and working days of one production location */
+public function productionPlanner_settings(Request $request)
+{
+    if (!\App\Services\ProductionScheduler::ready()) {
+        return response()->json(['success' => false, 'message' => 'Run SQL 68 first (the planner tables are missing).'], 422);
+    }
+    $request->validate(['loc' => 'required|integer', 'lines' => 'required|integer|min:1|max:20', 'days' => 'required|array|min:1', 'days.*' => 'integer|min:1|max:7']);
+    $sid = (int) Auth::user()->store_id;
+    if (!Warehouse::where('store_id', $sid)->whereKey((int) $request->loc)->exists()) {
+        return response()->json(['success' => false, 'message' => 'Production location not found.'], 404);
+    }
+    $days = \App\Services\ProductionScheduler::parseDays(implode(',', $request->days));
+    DB::table('production_plan_lines')->updateOrInsert(['store_id' => $sid, 'production_store' => (int) $request->loc],
+        ['line_count' => (int) $request->lines, 'work_days' => implode(',', $days), 'updated_by' => Auth::id(), 'updated_at' => now(), 'created_at' => now()]);
+    $this->productionPlanner_audit('settings', (int) $request->loc, ['lines' => (int) $request->lines, 'days' => implode(',', $days)]);
+    $s = $this->productionPlanner_scheduler();
+    $moved = $s->save($s->plan());
+    return response()->json(['success' => true, 'moved' => $moved]);
+}
+
+private function productionPlanner_audit(string $what, int $id, array $data): bool
+{
+    try {
+        Log::info('Production planner change', ['store' => Auth::user()->store_id, 'user' => Auth::id(), 'what' => $what, 'id' => $id, 'data' => $data]);
+    } catch (\Throwable $e) {
+    }
+    return true;
+}
+
+/** GET production-plan/history: production plan lines (sales order → production order) with their real status */
+public function productionPlanner_history(Request $request)
+{
+    $from = $request->filled('from') ? Carbon::parse($request->from)->toDateString() : now()->subDays(30)->toDateString();
+    $to = $request->filled('to') ? Carbon::parse($request->to)->toDateString() : now()->toDateString();
+    $hasLink = \Illuminate\Support\Facades\Schema::hasColumn('production_order_items', 'production_order_id');
+    $rows = DB::table('production_order_items as i')
+        ->leftJoin('goods_out_order_detail as d', 'd.id', '=', 'i.goods_out_order_detail_id')
+        ->leftJoin('goods_out_order as g', 'g.id', '=', 'd.goods_out_id')
+        ->leftJoin('customers as c', 'c.id', '=', 'g.customer_id')
+        ->leftJoin('products as p', 'p.id', '=', 'd.item_id')
+        ->leftJoin('units as u', 'u.id', '=', 'd.unit')
+        ->leftJoin('warehouse as w', 'w.id', '=', 'i.warehouse_id')
+        ->leftJoin('users as us', 'us.id', '=', 'i.user_id')
+        ->leftJoin('production_order_master as o', function ($j) use ($hasLink) {
+            $j->on('o.production_plan_item_id', '=', 'i.id');
+            if ($hasLink) $j->orOn('o.id', '=', 'i.production_order_id');
+        })
+        ->where('i.store_id', Auth::user()->store_id)
+        ->whereBetween('i.created_at', [$from . ' 00:00:00', $to . ' 23:59:59'])
+        ->orderByDesc('i.id')->limit(1000)
+        ->get(['i.id', 'i.invoice_no', 'i.created_at', 'i.planned_qty', 'g.invoice_no as so_no', 'c.name as customer', 'p.name as product', 'u.name as unit',
+               'w.name as location', 'us.name as user', 'o.id as order_id', 'o.invoice_no as order_no', 'o.quantity', 'o.produced_qty', 'o.close_status', 'o.deleted_at as order_deleted']);
+    $data = $rows->map(function ($r) {
+        $status = !$r->order_id || $r->order_deleted ? 'cancelled'
+            : (((int) $r->close_status === 1 || ((float) $r->quantity > 0 && (float) $r->produced_qty >= (float) $r->quantity)) ? 'completed'
+            : ((float) $r->produced_qty > 0 ? 'in_progress' : 'pending'));
+        return ['id' => $r->id, 'no' => $r->invoice_no, 'date' => substr((string) $r->created_at, 0, 10), 'so' => $r->so_no, 'customer' => html_entity_decode((string) $r->customer, ENT_QUOTES | ENT_HTML5),
+            'product' => html_entity_decode((string) $r->product, ENT_QUOTES | ENT_HTML5), 'unit' => $r->unit, 'planned' => (float) $r->planned_qty, 'location' => $r->location,
+            'user' => $r->user, 'order_id' => $r->order_id, 'order_no' => $r->order_no, 'produced' => (float) $r->produced_qty, 'status' => $status];
+    });
+    return response()->json(['success' => true, 'from' => $from, 'to' => $to, 'rows' => $data]);
+}
+
+/** the schedule report's data (also used for the shared snapshot) */
+private function productionPlanner_reportData(Request $request): array
+{
+    $from = $request->filled('from') ? Carbon::parse($request->from)->toDateString() : now()->toDateString();
+    $to = $request->filled('to') ? Carbon::parse($request->to)->toDateString() : Carbon::parse($from)->addDays(13)->toDateString();
+    if ($to < $from) $to = $from;
+    if (Carbon::parse($from)->diffInDays(Carbon::parse($to)) > 62) $to = Carbon::parse($from)->addDays(62)->toDateString();
+    $loc = $request->filled('loc') ? (int) $request->loc : null;
+    $s = $this->productionPlanner_scheduler();
+    $plan = $s->plan();
+    $b = $this->productionPlanner_board($s, $plan, $from, $to);
+    $orders = collect($b['orders'])->filter(fn ($o) => $o['end'] >= $from && $o['start'] <= $to && (!$loc || $o['loc'] === $loc))->values();
+    $locs = collect($b['locations'])->filter(fn ($l) => !$loc || $l['id'] === $loc)->values();
+    $util = array_intersect_key($b['util'], $locs->keyBy('id')->all());
+    $busy = [];
+    foreach ($util as $lid => $days) {
+        $v = array_values(array_filter($days, fn ($x) => $x !== null));
+        $busy[$lid] = $v ? (int) round(array_sum(array_map(fn ($x) => min(1, $x), $v)) / count($v) * 100) : 0;
+    }
+    $all = array_merge(...array_values(array_map(fn ($d) => array_values(array_filter($d, fn ($x) => $x !== null)), $util ?: [[]])));
+    $store = \App\Models\Store::find(Auth::user()->store_id);
+    $dec = 3;
+    return ['from' => $from, 'to' => $to, 'loc' => $loc, 'orders' => $orders, 'locations' => $locs, 'util' => $util, 'busy' => $busy,
+        'busy_all' => $all ? (int) round(array_sum(array_map(fn ($x) => min(1, $x), $all)) / count($all) * 100) : 0,
+        'insights' => collect($b['insights'])->filter(fn ($i) => !$loc || !isset($i['loc']) || $i['loc'] === $loc)->values(),
+        'kpi' => $b['kpi'], 'today' => $s->today(), 'store' => $store, 'dec' => $dec, 'by' => Auth::user()->name,
+        'made' => now()->format('d M Y, H:i'), 'priorities' => \App\Services\ProductionScheduler::PRIORITY];
+}
+
+/** GET production-plan/report?from=&to=&loc= */
+public function productionPlanner_report(Request $request)
+{
+    return view('production-plan.report', $this->productionPlanner_reportData($request) + ['shared' => false]);
+}
+
+/** POST production-plan/report/share: a snapshot of the report and its short link (30 days) */
+public function productionPlanner_reportShare(Request $request)
+{
+    try {
+        $d = $this->productionPlanner_reportData($request);
+        $sid = (int) Auth::user()->store_id;
+        $dir = storage_path('app/share-snapshots');
+        if (!is_dir($dir)) mkdir($dir, 0775, true);
+        $alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        do {
+            $code = '';
+            for ($i = 0; $i < 9; $i++) $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        } while (DB::table('share_links')->where('code', $code)->exists());
+        file_put_contents($dir . '/' . $code . '.html', view('production-plan.report', $d + ['shared' => true])->render());
+        DB::table('share_links')->insert([
+            'code' => $code, 'doc' => 'production-schedule', 'record_id' => 0, 'store_id' => $sid,
+            'params' => substr(hash('sha256', $d['from'] . '|' . $d['to'] . '|' . $d['loc']), 0, 32),
+            'created_by' => Auth::id(), 'expires_at' => now()->addDays(30), 'hits' => 0, 'created_at' => now(), 'updated_at' => now(),
         ]);
-    } elseif ($request->filled('from_date')) {
-        $query->whereDate('created_at', '>=', $request->from_date);
-    } elseif ($request->filled('to_date')) {
-        $query->whereDate('created_at', '<=', $request->to_date);
+        $url = route('share.short', $code);
+        $period = Carbon::parse($d['from'])->format('d M') . ' – ' . Carbon::parse($d['to'])->format('d M Y');
+        $text = "Production schedule {$period}: {$d['orders']->count()} orders, lines {$d['busy_all']}% booked"
+            . ($d['kpi']['late'] ? ", {$d['kpi']['late']} at risk of being late" : '') . ". {$url}";
+        return response()->json(['success' => true, 'url' => $url, 'text' => $text]);
+    } catch (\Throwable $e) {
+        Log::error('Production schedule share failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
+        return response()->json(['success' => false, 'message' => Str::limit($e->getMessage(), 200)], 500);
     }
-
-    $productionOrders = $query->latest()->get();
-
-    return view('production-plan.index', compact('productionOrders'));
 }
 
 public function production_productionPlanCreate()
 {
     // Items where planned_qty < invoiced_quantity
-    $items = GoodsOutOrderDetail::with(['productt', 'unitData', 'goodsOutOrderr'])
+    $items = GoodsOutOrderDetail::with(['productt', 'unitData', 'goodsOutOrderr.customerr'])   // (2026-12-12) + customer
         ->wherePlannedLessThanInvoiced()
         ->active()
         ->Store()
@@ -81912,16 +82260,20 @@ public function production_productionPlanGenerate(Request $request)
         'items.*.id' => 'required|exists:goods_out_order_detail,id',
         'items.*.planned_qty' => 'nullable|numeric',
         'items.*.location' => 'nullable|exists:warehouse,id',
+        'items.*.priority' => 'nullable|integer|min:0|max:2',
     ]);
 
     $storeId = Auth::user()->store_id;
     $userId  = Auth::id();
+    // (2026-12-12) lines of the same product for the same location become ONE production order (one run,
+    // one set-up) unless "club" is switched off on the page
+    $club = $request->boolean('club', true);
+    $planner = \App\Services\ProductionScheduler::ready();
 
     DB::beginTransaction();
 
     try {
-        $productionOrdersCreated = 0;
-
+        $lines = [];
         foreach ($request->items as $itemData) {
             $plannedQty = (float) ($itemData['planned_qty'] ?? 0);
 
@@ -81951,29 +82303,31 @@ public function production_productionPlanGenerate(Request $request)
             if (empty($location)) {
                 throw new \Exception("Please select a production location for item: {$product->name}");
             }
+            // (2026-12-12) the location must be one of this company's production locations (was any warehouse id)
+            if (!Warehouse::where('store_id', $storeId)->whereKey($location)->exists()) {
+                throw new \Exception("The production location chosen for {$product->name} is not one of this company's locations.");
+            }
 
             // Update planned quantity
             $currentPlannedQty = (float) $detail->planned_qty;
             $newTotalPlanned   = $currentPlannedQty + $plannedQty;
             $invoicedQty       = (float) $detail->invoiced_quantity;
 
-            if ($newTotalPlanned > $invoicedQty) {
+            if ($newTotalPlanned > $invoicedQty + 0.0005) {
                 throw new \Exception("Total planned quantity ($newTotalPlanned) cannot exceed invoiced quantity ($invoicedQty) for item: {$product->name}");
             }
 
             $detail->planned_qty = $newTotalPlanned;
             $detail->save();
 
-            $bom = Bom::where('product_id', $product->id)
-                ->orderBy('id', 'DESC')
-                ->first();
+            // (2026-12-12) the BOM of the chosen production location first (production records refuse a BOM of
+            // another area); the product's latest BOM only when it has none for that location
+            $bom = Bom::where('product_id', $product->id)->where('store_id', $storeId)->where('production_area', $location)->orderBy('id', 'DESC')->first()
+                ?? Bom::where('product_id', $product->id)->where('store_id', $storeId)->orderBy('id', 'DESC')->first();
 
             if (!$bom) {
                 throw new \Exception("No BOM found for product: {$product->name}");
             }
-
-            $components = BomDetail::where('bom_master', $bom->id)->get();
-            $byProducts = ByProductDetail::where('bom_master', $bom->id)->get();
 
             // planned_qty is in the SALES ORDER line's unit (it is checked
             // against invoiced_quantity above), but the production order and
@@ -81981,6 +82335,21 @@ public function production_productionPlanGenerate(Request $request)
             // sold → 60 PCS to produce when the BOM is written per PCS.
             $orderUnit = $bom->unit ?: $detail->unit;
             $orderQty  = $this->production_convertPlanQtyToBomUnit($product, $plannedQty, $detail->unit, $orderUnit);
+
+            $key = $club ? ($product->id . '|' . $location . '|' . $bom->id . '|' . $orderUnit) : ('line' . $detail->id . '|' . count($lines));
+            $lines[$key][] = ['detail' => $detail, 'product' => $product, 'bom' => $bom, 'location' => $location, 'unit' => $orderUnit,
+                'qty' => $orderQty, 'planned' => $plannedQty, 'priority' => (int) ($itemData['priority'] ?? 0)];
+        }
+
+        $productionOrdersCreated = 0;
+        $clubbedLines = 0;
+        foreach ($lines as $group) {
+            $first = $group[0];
+            $product = $first['product'];
+            $bom = $first['bom'];
+            $orderQty = round(array_sum(array_column($group, 'qty')), 3);
+            $components = BomDetail::where('bom_master', $bom->id)->get();
+            $byProducts = ByProductDetail::where('bom_master', $bom->id)->get();
 
             // Production order number — advanced immediately so each order in this batch gets its own number
             $invoice_no = InvoiceNumber::nextInvoiceNumber('production_order', $storeId);   // (2026-11-18) claimed under a row lock (was a peek + a separate update: two users / the app could get the same number)
@@ -81991,7 +82360,7 @@ public function production_productionPlanGenerate(Request $request)
                 'bom_no'                  => $bom->invoice_no ?? $bom->id,
                 'invoice_no'              => $invoice_no,
                 'product_id'              => $product->id,
-                'unit'                    => $orderUnit,
+                'unit'                    => $first['unit'],
                 'quantity'                => $orderQty,   // in the BOM unit (see conversion above)
                 'no_of_labourse'          => 0,
                 'shift_hours'             => 0,
@@ -82001,10 +82370,12 @@ public function production_productionPlanGenerate(Request $request)
                 'store_id'                => $storeId,
                 'user_id'                 => $userId,
                 'production_plan_item_id' => null,
-                'production_store'        => $location,
+                'production_store'        => $first['location'],
             ]);
-
-            // (2026-11-18) number already claimed by nextInvoiceNumber() above
+            if ($planner) {
+                $pri = max(array_column($group, 'priority'));
+                if ($pri > 0) DB::table('production_order_master')->where('id', $productionOrder->id)->update(['plan_priority' => $pri]);
+            }
 
             // Production Order Details (Components)
             foreach ($components as $component) {
@@ -82032,9 +82403,6 @@ public function production_productionPlanGenerate(Request $request)
             // Production Order By-Product Details
             foreach ($byProducts as $byProduct) {
                 // Same rule as components: planned × per-unit quantity.
-                // The old formula (planned ÷ base_quandity) × by_quantity
-                // worked out to planned × BOM quantity, i.e. it ignored the
-                // by-product's own quantity entirely.
                 $perUnit      = (float) $byProduct->base_quandity > 0 ? (float) $byProduct->base_quandity : (float) $byProduct->by_quantity;
                 $byProductQty = round($orderQty * $perUnit, 3);
 
@@ -82049,32 +82417,48 @@ public function production_productionPlanGenerate(Request $request)
                 ]);
             }
 
-            // Production plan item — number advanced immediately, same reason as above
-            $planInvoiceNo = InvoiceNumber::nextInvoiceNumber('production_plan', $storeId);   // (2026-11-18) claimed under a row lock (was a peek + a separate update: two users / the app could get the same number)
+            // one plan line per sales order line, all pointing at this production order
+            $firstPlanItem = null;
+            foreach ($group as $g) {
+                $planInvoiceNo = InvoiceNumber::nextInvoiceNumber('production_plan', $storeId);   // (2026-11-18) claimed under a row lock
+                $item = ProductionOrderItem::create([
+                    'invoice_no'                => $planInvoiceNo,
+                    'goods_out_order_detail_id' => $g['detail']->id,
+                    'planned_qty'               => $g['planned'],
+                    'warehouse_id'              => $g['location'],
+                    'status'                    => 'pending',
+                    'user_id'                   => $userId,
+                    'store_id'                  => $storeId,
+                ]);
+                // (2026-12-12) production_order_id was passed here before but is not fillable on the model, so it was
+                // never saved; written directly (SQL 68 adds the column where it is missing)
+                if (\Illuminate\Support\Facades\Schema::hasColumn('production_order_items', 'production_order_id')) {
+                    DB::table('production_order_items')->where('id', $item->id)->update(['production_order_id' => $productionOrder->id]);
+                }
+                $firstPlanItem ??= $item;
+            }
 
-            $productionPlanItem = ProductionOrderItem::create([
-                'invoice_no'                => $planInvoiceNo,
-                'goods_out_order_detail_id' => $detail->id,
-                'planned_qty'               => $plannedQty,
-                'warehouse_id'              => $location,
-                'status'                    => 'pending',
-                'user_id'                   => $userId,
-                'store_id'                  => $storeId,
-                'production_order_id'       => $productionOrder->id,
-            ]);
-
-            // (2026-11-18) number already claimed by nextInvoiceNumber() above
-
-            $productionOrder->update(['production_plan_item_id' => $productionPlanItem->id]);
+            $productionOrder->update(['production_plan_item_id' => $firstPlanItem->id]);
 
             $productionOrdersCreated++;
+            if (count($group) > 1) $clubbedLines += count($group);
         }
 
         DB::commit();
 
         if ($productionOrdersCreated > 0) {
+            // (2026-12-12) place the new orders on the schedule straight away
+            if ($planner) {
+                try {
+                    $s = $this->productionPlanner_scheduler();
+                    $s->save($s->plan());
+                } catch (\Throwable $e) {
+                    Log::warning('Production plan: scheduling after generate failed', ['error' => $e->getMessage()]);
+                }
+            }
             return redirect()->route('production-plan.index')
-                ->with('success', "$productionOrdersCreated Production Order(s) generated successfully!");
+                ->with('success', "$productionOrdersCreated Production Order(s) generated successfully!"
+                    . ($clubbedLines ? " $clubbedLines sales order lines of the same items were clubbed into one order each." : ''));
         }
 
         return redirect()->route('production-plan.index')

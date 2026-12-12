@@ -2587,6 +2587,15 @@ Route::get('card-reconciliation/{id}/check-reversal', [MobizErpController::class
     
 Route::get('/check-qc-approval', [MobizErpController::class, 'warehouse_grnCheckQCApproval'])->name('check-qc-approval');
     Route::get('/production-plan', [MobizErpController::class, 'production_productionPlanIndex'])->name('production-plan.index');
+    // (2026-12-12) production planner: schedule board, what-if, priorities / pins, settings, history, shareable report
+    Route::get('/production-plan/board', [MobizErpController::class, 'productionPlanner_boardJson'])->name('production-plan.board');
+    Route::post('/production-plan/preview', [MobizErpController::class, 'productionPlanner_preview'])->name('production-plan.preview');
+    Route::post('/production-plan/order/{id}', [MobizErpController::class, 'productionPlanner_updateOrder'])->whereNumber('id')->name('production-plan.order');
+    Route::post('/production-plan/save', [MobizErpController::class, 'productionPlanner_save'])->name('production-plan.save');
+    Route::post('/production-plan/settings', [MobizErpController::class, 'productionPlanner_settings'])->name('production-plan.settings');
+    Route::get('/production-plan/history', [MobizErpController::class, 'productionPlanner_history'])->name('production-plan.history');
+    Route::get('/production-plan/report', [MobizErpController::class, 'productionPlanner_report'])->name('production-plan.report');
+    Route::post('/production-plan/report/share', [MobizErpController::class, 'productionPlanner_reportShare'])->name('production-plan.report.share');
     Route::get('/production-plan/create', [MobizErpController::class, 'production_productionPlanCreate'])->name('production-plan.create');
     Route::post('/production-plan/generate', [MobizErpController::class, 'production_productionPlanGenerate'])->name('production-plan.generate');
     Route::get('/production-plan/details/{id}', [MobizErpController::class, 'production_productionPlanDetails'])->name('production-plan.details');
