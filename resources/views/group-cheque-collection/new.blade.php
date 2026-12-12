@@ -666,10 +666,18 @@
                 <div id="gxHint" style="font-size:.78rem;color:#b45309;margin-top:6px;display:none"></div>
                 <template id="gxTpl">
                   <div class="gx-row d-flex align-items-center" style="gap:8px;margin-bottom:6px">
+                    {{-- (2026-12-12) each customer's FULL open balance (every open invoice, also the ones not listed on this
+                         page when the list is filtered by invoice numbers): the same rows the server checks at Save --}}
+                    @php
+                      $gxIds = collect($customerGroupCustomers)->filter(fn ($g) => $g->customer)->map(fn ($g) => $g->customer->id)->unique()->values()->all();
+                      $gxOpen = $gxIds ? \App\Models\InvoiceOutstanding::whereIn('customer_id', $gxIds)->where('store_id', auth()->user()->store_id)
+                          ->where('status', 1)->whereRaw('(amount - paid) > 0')->groupBy('customer_id')
+                          ->selectRaw('customer_id, SUM(amount - paid) AS open_bal')->pluck('open_bal', 'customer_id') : collect();
+                    @endphp
                     <select class="form-control form-control-sm gx-cust" style="max-width:340px">
                       <option value="">Customer…</option>
                       @foreach($customerGroupCustomers as $gcx)
-                        @if($gcx->customer)<option value="{{ $gcx->customer->id }}" data-name="{{ $gcx->customer->name }}">{{ $gcx->customer->name }}</option>@endif
+                        @if($gcx->customer)<option value="{{ $gcx->customer->id }}" data-name="{{ $gcx->customer->name }}" data-open="{{ round((float) ($gxOpen[$gcx->customer->id] ?? 0), 3) }}">{{ $gcx->customer->name }}</option>@endif
                       @endforeach
                     </select>
                     <input type="number" class="form-control form-control-sm gx-amt" min="0" step="any" placeholder="Amount" style="max-width:140px;text-align:right">
@@ -1211,11 +1219,17 @@ $(document).ready(function () {
     let sum = 0, hint = '', seen = {};
     // what each customer still owes after this receipt: a customer who owes cannot keep excess, so they are shown
     // greyed out in the list ("still owes ...") instead of being refused only at Save
-    const owes = {};
+    // owed after this receipt = the customer's full open balance (all open invoices, from the server, also those not
+    // listed on the page) less what this receipt collects on them
+    const paidHere = {};
     $('tr[data-customer]').each(function () {
       const c = $(this).data('customer'), bal = parseFloat($(this).find('.balance').val()) || 0,
             col = parseFloat($(this).find('.collected-amount').val()) || 0;
-      if (bal > 0 && col < bal - tol) owes[c] = (owes[c] || 0) + (bal - col);
+      if (bal > 0) paidHere[c] = (paidHere[c] || 0) + Math.min(Math.max(col, 0), bal);
+    });
+    const owes = {};
+    $('#gxRows .gx-cust option[value!=""]').first().closest('select').find('option[value!=""]').each(function () {
+      owes[this.value] = Math.max(0, (parseFloat($(this).data('open')) || 0) - (paidHere[this.value] || 0));
     });
     $('#gxRows .gx-cust option[value!=""]').each(function () {
       const o = owes[this.value] || 0, name = $(this).data('name');
@@ -1227,11 +1241,8 @@ $(document).ready(function () {
       if (!c || a <= 0) return;
       if (seen[c]) hint = 'A customer is chosen twice.';
       seen[c] = 1; sum += a;
-      // every open invoice of that customer must be paid in full on this receipt
-      $('tr[data-customer="' + c + '"]').each(function () {
-        const bal = parseFloat($(this).find('.balance').val()) || 0, col = parseFloat($(this).find('.collected-amount').val()) || 0;
-        if (bal > 0 && col < bal - tol) hint = $(this).find('td').eq(1).text().trim() + ' still has open invoices: collect them in full, or choose another customer.';
-      });
+      // every open invoice of that customer must be paid in full on this receipt (also the ones not listed here)
+      if ((owes[c] || 0) > tol) hint = $(this).find('.gx-cust option:selected').data('name') + ' still owes ' + owes[c].toFixed(currencyDecimals) + ': collect all their invoices in full, or choose another customer.';
     });
     if (balanceAmount <= tol) return { ok: Math.abs(balanceAmount) <= tol && sum <= tol, hint: sum > tol ? 'Nothing is left after the invoices to keep as excess.' : '' };
     if (!hint && Math.abs(sum - balanceAmount) > tol) hint = 'Split ' + balanceAmount.toFixed(currencyDecimals) + ' among the customers (now ' + sum.toFixed(currencyDecimals) + ').';
