@@ -669,7 +669,7 @@
                     <select class="form-control form-control-sm gx-cust" style="max-width:340px">
                       <option value="">Customer…</option>
                       @foreach($customerGroupCustomers as $gcx)
-                        @if($gcx->customer)<option value="{{ $gcx->customer->id }}">{{ $gcx->customer->name }}</option>@endif
+                        @if($gcx->customer)<option value="{{ $gcx->customer->id }}" data-name="{{ $gcx->customer->name }}">{{ $gcx->customer->name }}</option>@endif
                       @endforeach
                     </select>
                     <input type="number" class="form-control form-control-sm gx-amt" min="0" step="any" placeholder="Amount" style="max-width:140px;text-align:right">
@@ -1209,6 +1209,18 @@ $(document).ready(function () {
   function groupExcessState(balanceAmount) {
     const tol = Math.pow(10, -currencyDecimals) / 2;
     let sum = 0, hint = '', seen = {};
+    // what each customer still owes after this receipt: a customer who owes cannot keep excess, so they are shown
+    // greyed out in the list ("still owes ...") instead of being refused only at Save
+    const owes = {};
+    $('tr[data-customer]').each(function () {
+      const c = $(this).data('customer'), bal = parseFloat($(this).find('.balance').val()) || 0,
+            col = parseFloat($(this).find('.collected-amount').val()) || 0;
+      if (bal > 0 && col < bal - tol) owes[c] = (owes[c] || 0) + (bal - col);
+    });
+    $('#gxRows .gx-cust option[value!=""]').each(function () {
+      const o = owes[this.value] || 0, name = $(this).data('name');
+      $(this).prop('disabled', o > tol).text(o > tol ? name + ' — still owes ' + o.toFixed(currencyDecimals) : name);
+    });
     $('#gxRows .gx-row').each(function () {
       const c = $(this).find('.gx-cust').val(), a = parseFloat($(this).find('.gx-amt').val()) || 0;
       $(this).find('.gx-amt').attr('name', c ? 'excess_split[' + c + ']' : null);
@@ -1231,7 +1243,7 @@ $(document).ready(function () {
   }
   if ($('#gxTpl').length) {
     gxAddRow();
-    $('#gxAdd').on('click', function () { gxAddRow(); });
+    $('#gxAdd').on('click', function () { gxAddRow(); checkSubmitButtonStatus(); });
     $('#gxRows').on('click', '.gx-del', function () { $(this).closest('.gx-row').remove(); checkSubmitButtonStatus(); });
     $('#gxRows').on('input change', '.gx-cust, .gx-amt', function () { checkSubmitButtonStatus(); });
     $('#excess_amount').on('change', function () { $('#groupExcessBox').toggle(this.checked && $('#main_customer_type').val() === 'Group'); });
