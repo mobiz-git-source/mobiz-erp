@@ -93,6 +93,7 @@
         var table = $('#value-table').DataTable({
             processing: true,
             serverSide: true,
+            searchDelay: 500,   // (2026-12-12) one search after typing stops, not one per key
             ajax: {
                 url: "{{ url('invoice-list') }}",
                 type: 'GET',

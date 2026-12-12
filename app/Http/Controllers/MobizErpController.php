@@ -24813,20 +24813,22 @@ public function sales_invoice_list(Request $request)
             $orderBy = $columns[$orderColumn] ?? 'id';
 
             if (!empty($searchValue)) {
-                $query->where(function ($q) use ($searchValue) {
-                    $q->where('invoice_no', 'LIKE', "%{$searchValue}%")
-                      ->orWhere('in_date', 'LIKE', "%{$searchValue}%")
-                      ->orWhere('bill_type', 'LIKE', "%{$searchValue}%")
-                      ->orWhereHas('customer', function ($cq) use ($searchValue) {
-                          $cq->where('name', 'LIKE', "%{$searchValue}%")
-                             ->orWhere('code', 'LIKE', "%{$searchValue}%");
-                      })
-                      ->orWhereHas('user', function ($uq) use ($searchValue) {
-                          $uq->where('name', 'LIKE', "%{$searchValue}%");
-                      })
-                      ->orWhereHas('employee', function ($eq) use ($searchValue) {
-                          $eq->where('name', 'LIKE', "%{$searchValue}%");
-                      });
+                // (2026-12-12) the matching customers / users / employees are looked up ONCE and the invoices
+                // filtered with customer_id IN (...): the old whereHas ran a sub-search for every invoice of the
+                // company (3-5 s per keystroke for company 18). Same rows come back.
+                $like = '%' . trim($searchValue) . '%';
+                $storeId = Auth::user()->store_id;
+                $custIds = \App\Models\Customer::where('store_id', $storeId)
+                    ->where(fn ($w) => $w->where('name', 'LIKE', $like)->orWhere('code', 'LIKE', $like))->limit(2000)->pluck('id');
+                $userIds = User::where('store_id', $storeId)->where('name', 'LIKE', $like)->limit(500)->pluck('id');
+                $empIds = Payroll::where('store_id', $storeId)->where('name', 'LIKE', $like)->limit(500)->pluck('id');
+                $query->where(function ($q) use ($like, $custIds, $userIds, $empIds) {
+                    $q->where('invoice_no', 'LIKE', $like)
+                      ->orWhere('in_date', 'LIKE', $like)
+                      ->orWhere('bill_type', 'LIKE', $like);
+                    if ($custIds->isNotEmpty()) $q->orWhereIn('customer_id', $custIds);
+                    if ($userIds->isNotEmpty()) $q->orWhereIn('user_id', $userIds);
+                    if ($empIds->isNotEmpty()) $q->orWhereIn('employee_id', $empIds);
                 });
             }
 
@@ -138629,11 +138631,16 @@ public function acTypeRpt_index(Request $request)
         $accountIds = $accounts->pluck('id');
 
             // Fetch all transactions for those accounts
+            // (2026-12-12) plain date range on in_date (uses the index), unless the company still has postings
+            // with dd-mm-yyyy dates: STR_TO_DATE on every row was 4-8 s for company 16
+            $legacyDates = $this->acTypeRpt_hasLegacyDates();
             $transactions = AccountTransactions::whereIn('account_id', $accountIds)
-                ->whereRaw("(
+                ->when(!$legacyDates, fn ($q) => $q->where('in_date', '>=', substr($from_date, 0, 10))
+                    ->where('in_date', '<', date('Y-m-d', strtotime(substr($to_date, 0, 10) . ' +1 day'))))
+                ->when($legacyDates, fn ($q) => $q->whereRaw("(
                     STR_TO_DATE(in_date, '%d-%m-%Y') BETWEEN ? AND ? OR
                     STR_TO_DATE(in_date, '%Y-%m-%d') BETWEEN ? AND ?
-                )", [$from_date, $to_date, $from_date, $to_date])
+                )", [$from_date, $to_date, $from_date, $to_date]))
                 ->Store()
                 ->orderBy('in_date')
                 ->get()
@@ -138658,10 +138665,11 @@ public function acTypeRpt_index(Request $request)
             // Opening balance (before from_date)
             // (2026-12-09) DR and CR in one pass (were two full scans of the company's postings: 11 s for company 16)
             $op = AccountTransactions::whereIn('account_id', $accountIds)
-                ->whereRaw("(
+                ->when(!$legacyDates, fn ($q) => $q->where('in_date', '<', $from_date_op))
+                ->when($legacyDates, fn ($q) => $q->whereRaw("(
                     STR_TO_DATE(in_date, '%d-%m-%Y') < ? OR
                     STR_TO_DATE(in_date, '%Y-%m-%d') < ?
-                )", [$from_date_op, $from_date_op])
+                )", [$from_date_op, $from_date_op]))
                 ->Store()
                 ->selectRaw('COALESCE(SUM(dr),0) dr, COALESCE(SUM(cr),0) cr')
                 ->first();
@@ -138692,6 +138700,17 @@ $currencyDecimals = \App\Models\Currancy::Store()
             return back()->with('error', 'An error occurred while generating the report.');
         }
     }
+
+/**
+ * (2026-12-12) does the company have postings whose in_date is written dd-mm-yyyy (old imports)? Those need the slow
+ * STR_TO_DATE filter; everything the system writes now is yyyy-mm-dd. Checked once a day per company.
+ */
+private function acTypeRpt_hasLegacyDates(): bool
+{
+    $store = (int) (Auth::user()->store_id ?? 0);
+    return (bool) \Cache::remember('acct_legacy_dates_' . $store, 86400, fn () =>
+        AccountTransactions::Store()->where('in_date', 'like', '__-__-____%')->exists() ? 1 : 0);
+}
 
 private function acTypeRpt_buildTree($accounts, $parentId = null)
     {
