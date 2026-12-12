@@ -1214,9 +1214,10 @@ $(document).ready(function () {
   }
 
   // (2026-12-12) Keep excess for a group: rows of customer + amount, named excess_split[customer]
-  function groupExcessState(balanceAmount) {
+  // (2026-12-12) what each customer of the group still owes after this receipt; a customer who owes cannot keep
+  // excess, so they are greyed out in the list. Run on every change, even before the amount / bank are filled in.
+  function gxOwes() {
     const tol = Math.pow(10, -currencyDecimals) / 2;
-    let sum = 0, hint = '', seen = {};
     // what each customer still owes after this receipt: a customer who owes cannot keep excess, so they are shown
     // greyed out in the list ("still owes ...") instead of being refused only at Save
     // owed after this receipt = the customer's full open balance (all open invoices, from the server, also those not
@@ -1235,6 +1236,15 @@ $(document).ready(function () {
       const o = owes[this.value] || 0, name = $(this).data('name');
       $(this).prop('disabled', o > tol).text(o > tol ? name + ' — still owes ' + o.toFixed(currencyDecimals) : name);
     });
+    // a customer already chosen who now owes is taken off (their amount stays, to give to someone else)
+    $('#gxRows .gx-cust').each(function () { if ($(this).find('option:selected').prop('disabled')) $(this).val(''); });
+    return owes;
+  }
+
+  function groupExcessState(balanceAmount) {
+    const tol = Math.pow(10, -currencyDecimals) / 2;
+    let sum = 0, hint = '', seen = {};
+    const owes = gxOwes();
     $('#gxRows .gx-row').each(function () {
       const c = $(this).find('.gx-cust').val(), a = parseFloat($(this).find('.gx-amt').val()) || 0;
       $(this).find('.gx-amt').attr('name', c ? 'excess_split[' + c + ']' : null);
@@ -1257,10 +1267,12 @@ $(document).ready(function () {
     $('#gxAdd').on('click', function () { gxAddRow(); checkSubmitButtonStatus(); });
     $('#gxRows').on('click', '.gx-del', function () { $(this).closest('.gx-row').remove(); checkSubmitButtonStatus(); });
     $('#gxRows').on('input change', '.gx-cust, .gx-amt', function () { checkSubmitButtonStatus(); });
+    $('#gxRows').on('focus mousedown', '.gx-cust', function () { gxOwes(); });
     $('#excess_amount').on('change', function () { $('#groupExcessBox').toggle(this.checked && $('#main_customer_type').val() === 'Group'); });
   }
 
   function checkSubmitButtonStatus() {
+    if ($('#gxTpl').length) gxOwes();
     const balanceAmount  = parseFloat($('#balance_amount').val()) || 0;
     const isExcess       = $('#excess_amount').is(':checked');
     const isAdvance      = $('#advance_amount').is(':checked');
