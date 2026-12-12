@@ -19343,6 +19343,7 @@ private function sales_sendInvoiceApprovalNotification($userId, $type, $title, $
 
             $lines[] = [
                 'name' => $productNames[$line->item_id] ?? ('Product #' . $line->item_id),
+                'description' => (string) ($line->product_description ?? ''),   // (2026-12-12) the line's own description
                 'type' => $lineTypeNames[$line->product_type] ?? '-',
                 'quantity' => $line->quantity,
                 'mrp' => $line->mrp,
@@ -24327,7 +24328,7 @@ foreach ($deliveryNotes as $deliveryNote) {
      * discount / VAT, and the totals with what is still open. Used by invoice-view/{id} and the sales report's View.
      * Only invoices of the user's own company.
      */
-    private function sales_invoiceDetailPage($id)
+    private function sales_invoiceDetailPage($id, array $extra = [])
     {
         $inv = GoodsOut::with('customers')->find($id);
         if (!$inv || (int) $inv->store_id !== (int) Auth::user()->store_id) {
@@ -24357,7 +24358,11 @@ foreach ($deliveryNotes as $deliveryNote) {
             'status' => $status,
             'outstanding' => ($outstanding && $outstanding->amount !== null) ? (float) $outstanding->amount - (float) $outstanding->paid : null,
             'paidSoFar' => $outstanding ? (float) $outstanding->paid : 0.0,
-        ]);
+            // (2026-12-12) POS sales use this page too: sale to an employee, payment mode, receipt, bank charge
+            'employee' => $inv->employee_id ? $name('payroll_master', 'name', $inv->employee_id) : null,
+            'receiptNo' => method_exists($inv, 'collection') ? optional($inv->collection)->voucher_no : null,
+            'accrualDetails' => collect(),
+        ] + $extra);
     }
 
     // un complete
@@ -26356,13 +26361,8 @@ public function sales_posIndex(Request $request)
 
     public function sales_posView($id)
     {
-        $posSales = GoodsOut::find($id);
-        $posSalesDetail = GoodsOutDetail::with('product','units')->where('goods_out_id',$id)->get();
-
-        // Resolve names directly (no assumption about relations existing
-        // on the GoodsOut model).
-        $customer = $posSales ? Customer::find($posSales->customer_id) : null;
-        $warehouse = $posSales ? Warehouse::find($posSales->warehouse_id) : null;
+        // (2026-12-12) one invoice page for every sale: a POS sale opens the same modern page as
+        // vanrsale/{id}/view (sales_invoiceDetailPage), with its revenue recognition schedule
 
         // Accrual / deferred-revenue schedule linked to this sale, so the
         // invoice view can display the recognition schedule per product.
@@ -26403,7 +26403,7 @@ public function sales_posIndex(Request $request)
         ->whereNull('deleted_at')
         ->value('no_of_decimals') ?? 2;
 
-        return view('pos-sales.view', compact('posSales', 'customer', 'warehouse', 'posSalesDetail', 'accrualDetails','currencyDecimals'));
+        return $this->sales_invoiceDetailPage($id, ['accrualDetails' => $accrualDetails]);
     }
 
 

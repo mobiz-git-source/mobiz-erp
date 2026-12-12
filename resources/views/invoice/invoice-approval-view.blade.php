@@ -225,6 +225,9 @@
                                             @if ($line['is_loss'])
                                                 <span class="loss-badge">LOSS</span>
                                             @endif
+                                            @if (!empty($line['description']))
+                                                <div style="color:#4b5563;font-size:.78rem;margin-top:2px;white-space:pre-line">{{ $line['description'] }}</div>
+                                            @endif
                                         </td>
                                         <td>
                                             <span class="type-badge">{{ $line['type'] }}</span>

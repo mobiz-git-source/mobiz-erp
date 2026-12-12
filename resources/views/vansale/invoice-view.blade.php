@@ -28,6 +28,7 @@
   .iv-lines .n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .iv-lines tfoot td { background:var(--mz-soft); font-weight:700; border-top:1px solid var(--line); border-bottom:0; }
   .iv-lines .code { color:var(--mz-muted); font-size:.74rem; }
+  .iv-lines .desc { color:#4b5563; font-size:.78rem; margin-top:2px; white-space:pre-line; }
   .iv-foot { display:grid; grid-template-columns:1fr minmax(260px, 360px); gap:14px; margin-top:14px; align-items:start; }
   @media (max-width:760px) { .iv-foot { grid-template-columns:1fr; } }
   .iv-note { border:1px solid var(--line); border-radius:12px; padding:10px 14px; background:#fff; font-size:.84rem; }
@@ -62,14 +63,17 @@
 
       <div class="mz-card" style="padding:16px 18px">
         <div class="iv-head">
-          <div class="iv-cust"><span>Customer</span><b>{{ $c->name ?? '—' }}</b>
+          <div class="iv-cust"><span>{{ !$c && $employee ? 'Sale to employee' : 'Customer' }}</span><b>{{ $c->name ?? ($employee ?: '—') }}</b>
             <small>{{ collect([$c->code ?? null, !empty($c->trn) ? 'TRN ' . $c->trn : null, $c->contact_number ?? null])->filter()->implode(' · ') }}</small></div>
           <div><span>Invoice date</span><b>{{ sys_date($inv->in_date) }}</b>@if($inv->in_time)<small>{{ substr($inv->in_time, 0, 5) }}</small>@endif</div>
-          <div><span>Payment</span><b>{{ $isCash ? 'Cash' : 'Credit' }}</b>@if(!$isCash && (int) ($c->credit_days ?? 0) > 0)<small>{{ (int) $c->credit_days }} days credit</small>@endif</div>
+          <div><span>Payment</span><b>{{ $isCash ? 'Cash' : 'Credit' }}@if(!empty($inv->cash_card)) · {{ ucfirst(strtolower($inv->cash_card)) }}@endif</b>@if(!$isCash && (int) ($c->credit_days ?? 0) > 0)<small>{{ (int) $c->credit_days }} days credit</small>@endif</div>
           <div><span>Salesman</span><b>{{ $salesman ?: '—' }}</b></div>
           @if($van)<div><span>Van</span><b>{{ $van }}</b></div>@endif
           @if($warehouse)<div><span>Warehouse</span><b>{{ $warehouse }}</b></div>@endif
           @if(!empty($inv->delivery_no))<div><span>Delivery / LPO</span><b>{{ $inv->delivery_no }}</b></div>@endif
+          @if(!empty($receiptNo))<div><span>Receipt</span><b>{{ $receiptNo }}</b></div>@endif
+          @if((float) ($inv->amount_paid ?? 0) != 0)<div><span>Paid at the counter</span><b>{{ $f($inv->amount_paid) }}</b></div>@endif
+          @if((float) ($inv->bank_charge ?? 0) != 0)<div><span>Bank charge</span><b>{{ $f($inv->bank_charge) }}</b></div>@endif
           @if(!empty($inv->bank_reference))<div><span>Payment reference</span><b>{{ $inv->bank_reference }}</b></div>@endif
           @if(!empty($c->address))<div style="grid-column:span 2"><span>Address</span><b style="font-weight:500">{{ $c->address }}</b></div>@endif
         </div>
@@ -85,7 +89,8 @@
                 @php $p = $products[$l->item_id] ?? null; @endphp
                 <tr>
                   <td>{{ $i + 1 }}</td>
-                  <td>{{ $p->name ?? ('Product #' . $l->item_id) }}@if(!empty($p->code))<div class="code">{{ $p->code }}</div>@endif</td>
+                  <td>{{ $p->name ?? ('Product #' . $l->item_id) }}@if(!empty($p->code))<div class="code">{{ $p->code }}</div>@endif
+                    @if(!empty($l->product_description))<div class="desc">{{ $l->product_description }}</div>@endif</td>
                   <td>{{ $types[$l->product_type] ?? ($l->product_type ?: '—') }}</td>
                   <td>{{ $units[$l->unit] ?? ($l->unit ?: '—') }}</td>
                   <td class="n">{{ rtrim(rtrim(number_format((float) $l->quantity, 3), '0'), '.') }}</td>
@@ -128,6 +133,23 @@
             @endif
           </div>
         </div>
+
+        @if(isset($accrualDetails) && count($accrualDetails))
+          {{-- (2026-12-12) moved here from the old POS sale page: the deferred revenue recognised month by month --}}
+          <h3 style="font-size:.95rem;font-weight:700;margin:18px 0 8px;color:var(--mz-ink)">Revenue recognition schedule</h3>
+          <div class="iv-lines">
+            <table>
+              <thead><tr><th>Product</th><th class="n">Month</th><th>Recognition date</th><th class="n">Amount</th><th>Reference</th><th>Narration</th></tr></thead>
+              <tbody>
+                @foreach($accrualDetails as $a)
+                  <tr><td>{{ $a->product_name ?? '—' }}</td><td class="n">{{ $a->month_no }}</td><td>{{ $a->recognition_date ? sys_date($a->recognition_date) : '—' }}</td>
+                    <td class="n">{{ $f($a->amount) }}</td><td>@if(($a->reference_no ?? '') === 'Not Posted')<span class="iv-pill mute">Not posted yet</span>@else{{ $a->reference_no ?? '—' }}@endif</td><td>{{ $a->narration }}</td></tr>
+                @endforeach
+              </tbody>
+              <tfoot><tr><td colspan="3">Total</td><td class="n">{{ $f($accrualDetails->sum('amount')) }}</td><td colspan="2"></td></tr></tfoot>
+            </table>
+          </div>
+        @endif
       </div>
     </div>
   </div>
