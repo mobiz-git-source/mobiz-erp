@@ -285,6 +285,16 @@ Route::get('store_app_icons_store', [StoreAppiconController::class,'icons_store'
 // (2026-12-06) the logged-in user's icons by screen (role + their own access from the ERP's App access page)
 Route::get('app-access', [\App\Mobile\Http\Controllers\AppAccessApiController::class, 'show'])->name('app-access');
 
+// (2026-12-12) Material request in the app (production staff request raw materials for production orders).
+// The ERP's own logic (MobizErpController) with the app's login; JSON only.
+Route::prefix('material-request')->group(function () {
+    Route::get('orders', [\App\Http\Controllers\MobizErpController::class, 'materialRequest_apiOrders'])->name('material-request.orders');
+    Route::get('order-materials', [\App\Http\Controllers\MobizErpController::class, 'materialRequest_orderMaterials'])->name('material-request.order-materials');   // ?orders=1,2&from_warehouse_id=
+    Route::get('form', [\App\Http\Controllers\MobizErpController::class, 'materialRequest_apiForm'])->name('material-request.form');
+    Route::post('store', [\App\Http\Controllers\MobizErpController::class, 'materialRequest_apiStore'])->name('material-request.store');
+    Route::get('mine', [\App\Http\Controllers\MobizErpController::class, 'materialRequest_apiMine'])->name('material-request.mine');
+});
+
 
 Route::get('aging-report', [MainApiController::class,'agingReport']);
 Route::get('bank-reconciliation', [BankReconciliationApiController::class,'bank_reconciliation']);

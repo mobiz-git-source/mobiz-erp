@@ -937,7 +937,14 @@ public function users_customers_overdue(Request $request)
         try {
 
             if($results=Store::find($request->store_id)){ 
-                return response()->json(['data'=>$results,'success'=>true,'messages'=>['Data']]);
+                // (2026-12-12) the app's home header shows "Van 12 · Route Deira" under
+                // the company name: names of the user's van and route when the app sends them
+                $vanName = $request->filled('van_id')
+                    ? Van::where('id', $request->van_id)->where('store_id', $results->id)->value('name') : null;
+                $routeName = $request->filled('route_id')
+                    ? Route::where('id', $request->route_id)->where('store_id', $results->id)->value('name') : null;
+                return response()->json(['data'=>$results,'van_name'=>$vanName,'route_name'=>$routeName,
+                    'success'=>true,'messages'=>['Data']]);
             }
             else{
                 return response()->json(['data'=>[],'success'=>false,'messages'=>['No data found']]);
