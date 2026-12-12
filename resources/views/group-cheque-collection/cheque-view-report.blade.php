@@ -29,7 +29,11 @@
       <div class="mz-kpis">
         <div class="mz-kpi"><span>Receipt amount</span><b>{{ number_format((float) $collection->amount, $dec) }}</b></div>
         <div class="mz-kpi"><span>Allocated</span><b>{{ number_format($total, $dec) }}</b></div>
-        @if(abs((float) $collection->amount - $total) > 0.0001)
+        @if(($advanceKept['kept'] ?? 0) > 0)
+          {{-- (2026-12-12) the excess this receipt kept as the customer's advance, and what of it is still unused --}}
+          <div class="mz-kpi"><span>Kept as advance (excess)</span><b>{{ number_format($advanceKept['kept'], $dec) }}</b></div>
+          <div class="mz-kpi {{ $advanceKept['available'] > 0.0001 ? 'amber' : '' }}"><span>Advance still unused</span><b>{{ number_format($advanceKept['available'], $dec) }}</b></div>
+        @elseif(abs((float) $collection->amount - $total) > 0.0001)
           <div class="mz-kpi amber"><span>Unallocated</span><b>{{ number_format((float) $collection->amount - $total, $dec) }}</b></div>
         @endif
         @if($collection->cheque_no)<div class="mz-kpi"><span>Cheque no</span><b>{{ $collection->cheque_no }}</b></div>@endif

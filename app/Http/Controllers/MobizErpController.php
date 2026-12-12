@@ -1240,6 +1240,19 @@ private function linkPriceGroupToCustomerProcess(Request $request)
         }
     }
 
+    /**
+     * (2026-12-12) what a web receipt kept as the customer's advance (Excess Amount / Advance): its 'advance' credit
+     * line in invoice_outstanding, and how much of it is still unused. ['kept' => 0, 'available' => 0] when none.
+     */
+    private function receiptAdvanceKept($groupCollection): array
+    {
+        if (!$groupCollection) return ['kept' => 0.0, 'available' => 0.0];
+        $r = DB::table('invoice_outstanding')->where('store_id', $groupCollection->store_id)->where('invoice_type', 'Receipt')
+            ->where('master_id', $groupCollection->id)->where('invoice_no', $groupCollection->invoice_no)->where('reference', 'advance')
+            ->whereNull('deleted_at')->selectRaw('COALESCE(SUM(-amount), 0) AS kept, COALESCE(SUM(paid - amount), 0) AS available')->first();
+        return ['kept' => round((float) ($r->kept ?? 0), 3), 'available' => round((float) ($r->available ?? 0), 3)];
+    }
+
     public function cheque_report_view($id)
     {
         try {
@@ -1274,7 +1287,8 @@ private function linkPriceGroupToCustomerProcess(Request $request)
             }
 
             // Pass the data to the view
-            return view('group-cheque-collection.cheque-view-report', compact('collection', 'customerGroupCustomers','customerGroupGroup', 'cancelInfo'));
+            $advanceKept = $this->receiptAdvanceKept($collection->cheque_receipt_id ? GroupChequeCollection::find($collection->cheque_receipt_id) : null);
+            return view('group-cheque-collection.cheque-view-report', compact('collection', 'customerGroupCustomers','customerGroupGroup', 'cancelInfo', 'advanceKept'));
         } catch (\Throwable $e) {
             return redirect()->back()->with('error', $e->getMessage());
         }
@@ -3266,6 +3280,26 @@ $tolerance = pow(10, -$currencyDecimals);
     // non-advance receipts, matching the excess-amount logic's own scope
     // -- Group receipts have no excess-amount concept in this function at
     // all, so there's no "total" to validate against for them here.
+    // (2026-12-12) GROUP receipts: there is no excess or advance for a customer group (nobody to hold the credit), so
+    // the collected amounts (less a rebate) must use the whole receipt. Nothing checked this: the page let a group
+    // receipt be saved with money left over (GR0893, company 18: 3,477.72 received, 2,755.04 allocated) and the
+    // left-over went nowhere -- not in any customer's outstanding, not shown as excess on the receipt.
+    if ($request->customer_type === 'Group' && !$request->advance_amount) {
+        if ($request->excess_amount) {
+            return redirect()->back()->with('error', 'Excess Amount can be kept only on a receipt from one customer, not a customer group. Allocate the whole amount to the group\'s invoices, or receive the extra on a separate receipt for the customer who keeps it.')->withInput();
+        }
+        $gScale = (int) pow(10, $currencyDecimals);
+        $gAllocated = 0.0;
+        foreach ((array) $request->input('collected_amount', []) as $gv) { $gAllocated += (float) $gv; }
+        $gAllocated -= (float) ($request->rebet_amount ?? 0);
+        $gExpected = (float) $request->amount - (float) ($request->round_off ?? 0);
+        if ((int) round($gAllocated * $gScale) !== (int) round($gExpected * $gScale)) {
+            return redirect()->back()->with('error', 'For a customer group the collected amounts must use the whole receipt: allocated '
+                . number_format($gAllocated, $currencyDecimals) . ', receipt ' . number_format($gExpected, $currencyDecimals)
+                . ' (after round off). Correct the amounts; a group cannot keep an excess.')->withInput();
+        }
+    }
+
     if ($request->customer_type === 'Individual' && !$request->advance_amount
         && $request->has('collected_amount') && is_array($request->collected_amount)) {
 
@@ -17220,6 +17254,7 @@ public function receiptReport_searchReceiptNo(Request $request)
                 'report_view' => $report_view,
               'detail'=>$detail,
                'chequeCollectionMaster'=>$chequeCollectionMaster,
+                'advanceKept' => $this->receiptAdvanceKept($report_view),   // (2026-12-12) excess kept as advance
                 'store' =>$store,
                  'currencyDecimals' =>$currencyDecimals
             ]);
