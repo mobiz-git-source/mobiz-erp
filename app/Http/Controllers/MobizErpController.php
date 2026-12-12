@@ -53172,10 +53172,12 @@ public function materialRequest_draftIndex(Request $request)
         return $out;
     }
 
-    /** (2026-11-28) material-request/orders: open production orders and how far their raw materials are requested / issued */
-    public function materialRequest_orders(Request $request)
+    /**
+     * (2026-12-12) the orders page's list and counts, shared by the ERP page and the app (api/material-request/orders):
+     * ['orders' => shown (by ?show=), 'all' => every loaded order, 'kpi' => counts, 'show' => filter, 'limited' => 400 reached]
+     */
+    private function materialRequest_ordersData(Request $request): array
     {
-        try {
             $q = DB::table('production_order_master as o')
                 ->leftJoin('products as p', 'p.id', '=', 'o.product_id')
                 ->leftJoin('units as u', 'u.id', '=', 'o.unit')
@@ -53208,9 +53210,17 @@ public function materialRequest_draftIndex(Request $request)
                 'partly' => $all->filter(fn ($x) => $x->m && $x->m['status'] === 'partly')->count(),
                 'requested' => $all->filter(fn ($x) => $x->m && $x->m['status'] === 'requested')->count(),
                 'issued' => $all->filter(fn ($x) => $x->m && $x->m['status'] === 'issued')->count()];
+            return ['orders' => $orders->values(), 'all' => $all, 'kpi' => $kpi, 'show' => $show, 'limited' => $all->count() >= 400];
+    }
+
+    /** (2026-11-28) material-request/orders: open production orders and how far their raw materials are requested / issued */
+    public function materialRequest_orders(Request $request)
+    {
+        try {
+            $d = $this->materialRequest_ordersData($request);
             return view('material-request.orders', [
-                'orders' => $orders->values(), 'kpi' => $kpi, 'show' => $show, 'locations' => Warehouse::store()->where('location', 'Production')->get(['id', 'name']),
-                'f' => $request->only(['location', 'q', 'from', 'to', 'closed']), 'limited' => $all->count() >= 400,
+                'orders' => $d['orders'], 'kpi' => $d['kpi'], 'show' => $d['show'], 'locations' => Warehouse::store()->where('location', 'Production')->get(['id', 'name']),
+                'f' => $request->only(['location', 'q', 'from', 'to', 'closed']), 'limited' => $d['limited'],
             ]);
         } catch (\Throwable $e) {
             Log::error('Material request orders page failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
@@ -53380,7 +53390,21 @@ public function materialRequest_draftIndex(Request $request)
             if (is_string($checked)) return back()->withInput()->with('error', $checked);
             [$orderIds] = $checked;
 
-            $no = DB::transaction(function () use ($request, $orderIds) {
+            $no = $this->materialRequest_createFrom($request, $orderIds);
+
+            return redirect('material-request/list')->with('success', 'Material request ' . $no . ($request->input('action') === 'draft' ? ' saved as draft.' : ' submitted.'));
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Exception $e) {
+            \Log::error('Material request store failed', ['message' => $e->getMessage(), 'line' => $e->getLine()]);
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+    }
+
+    /** (2026-12-12) save a new request (checked by materialRequest_validated); returns its number. Shared by the ERP form and the app. */
+    private function materialRequest_createFrom(Request $request, array $orderIds): string
+    {
+            return DB::transaction(function () use ($request, $orderIds) {
                 // re-planned under a lock on the orders, so two people submitting at the same moment cannot both take the same pending quantity
                 ProductionOrder::whereIn('id', $orderIds)->orderBy('id')->lockForUpdate()->get();
                 $lines = $this->materialRequest_formLines($request);
@@ -53403,15 +53427,123 @@ public function materialRequest_draftIndex(Request $request)
                 $mr->status = $request->input('action') === 'draft' ? 'Draft' : 'Request';
                 $mr->save();
                 $this->materialRequest_saveLines($mr, $lines, $plan['plan']);
-                return $requestNo;
+                return (string) $requestNo;
             });
+    }
 
-            return redirect('material-request/list')->with('success', 'Material request ' . $no . ($request->input('action') === 'draft' ? ' saved as draft.' : ' submitted.'));
+    /* ── (2026-12-12) the mobile app's Material request (routes/mobile.php, JSON, the app's login) ─────────────── */
+
+    /** GET api/material-request/orders?show=todo|all|none|partly|requested|issued&q= : production orders and their material status */
+    public function materialRequest_apiOrders(Request $request)
+    {
+        try {
+            $d = $this->materialRequest_ordersData($request);
+            $orders = $d['orders']->map(fn ($o) => [
+                'id' => (int) $o->id, 'no' => $o->invoice_no, 'date' => $o->in_date ? sys_date($o->in_date) : '',
+                'product' => html_entity_decode((string) $o->product, ENT_QUOTES | ENT_HTML5), 'quantity' => (float) $o->quantity,
+                'produced' => (float) $o->produced_qty, 'unit' => $o->unit, 'location' => $o->location,
+                'production_store' => $o->production_store ? (int) $o->production_store : null,
+                'status' => $o->m['status'] ?? 'nobom', 'materials' => $o->m['materials'] ?? 0, 'pending_materials' => $o->m['pending_materials'] ?? 0,
+                'requested_pct' => $o->m['requested_pct'] ?? 0, 'issued_pct' => $o->m['issued_pct'] ?? 0,
+                'drafts' => $o->m['drafts'] ?? 0, 'requests' => $o->m['requests'] ?? 0,
+            ])->values();
+            return response()->json(['success' => true, 'kpi' => $d['kpi'], 'show' => $d['show'], 'limited' => $d['limited'], 'orders' => $orders, 'messages' => []]);
+        } catch (\Throwable $e) {
+            Log::error('App material request orders failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
+            return response()->json(['success' => false, 'messages' => ['The production orders could not be loaded: ' . Str::limit($e->getMessage(), 200)]], 500);
+        }
+    }
+
+    /** GET api/material-request/form : the request form's lists (stores to take from, production locations, work centers, shifts) */
+    public function materialRequest_apiForm()
+    {
+        try {
+            $pick = fn ($rows) => $rows->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name])->values();
+            return response()->json(['success' => true,
+                'from_warehouses' => $pick(Warehouse::Store()->where('location', 'Store')->orderBy('name')->get(['id', 'name'])),
+                'to_warehouses' => $pick(Warehouse::store()->where('location', 'Production')->orderBy('name')->get(['id', 'name'])),
+                'workcenters' => $pick(WorkCenter::store()->get(['id', 'name'])),
+                'shifts' => Shift::store()->orderBy('id')->get(['id', 'name', 'production_store'])
+                    ->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'production_store' => $r->production_store ? (int) $r->production_store : null])->values(),
+                'check' => $this->materialRequest_checkOn(),
+                'today' => now()->toDateString(),
+                'messages' => []]);
+        } catch (\Throwable $e) {
+            Log::error('App material request form failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
+            return response()->json(['success' => false, 'messages' => ['The request form could not be loaded: ' . Str::limit($e->getMessage(), 200)]], 500);
+        }
+    }
+
+    /**
+     * POST api/material-request/store : request_date, production_order_ids[], from_warehouse_id, to_warehouse_id, workcenter_id,
+     * shift_id, narration, action=draft|submit, product_id[], unit[], requested_quantity[] (the same fields as the ERP form)
+     */
+    public function materialRequest_apiStore(Request $request)
+    {
+        try {
+            $checked = $this->materialRequest_validated($request, null);
+            if ($checked instanceof \Illuminate\Contracts\Validation\Validator) {
+                return response()->json(['success' => false, 'messages' => $checked->errors()->all()], 422);
+            }
+            if (is_string($checked)) return response()->json(['success' => false, 'messages' => [$checked]], 422);
+            [$orderIds] = $checked;
+            $no = $this->materialRequest_createFrom($request, $orderIds);
+            $draft = $request->input('action') === 'draft';
+            return response()->json(['success' => true, 'request_no' => $no, 'status' => $draft ? 'Draft' : 'Request',
+                'messages' => ['Material request ' . $no . ($draft ? ' saved as draft.' : ' submitted.')]]);
         } catch (\RuntimeException $e) {
-            return back()->withInput()->with('error', $e->getMessage());
-        } catch (\Exception $e) {
-            \Log::error('Material request store failed', ['message' => $e->getMessage(), 'line' => $e->getLine()]);
-            return back()->withInput()->with('error', $e->getMessage());
+            return response()->json(['success' => false, 'messages' => [$e->getMessage()]], 422);
+        } catch (\Throwable $e) {
+            Log::error('App material request store failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
+            return response()->json(['success' => false, 'messages' => ['The request could not be saved: ' . Str::limit($e->getMessage(), 200)]], 500);
+        }
+    }
+
+    /** GET api/material-request/mine?status=all|draft|requested|partly|issued|rejected : the logged-in user's requests, newest first */
+    public function materialRequest_apiMine(Request $request)
+    {
+        try {
+            $rows = DB::table('material_requests as m')
+                ->leftJoin('warehouse as f', 'f.id', '=', 'm.from_warehouse_id')
+                ->leftJoin('warehouse as t', 't.id', '=', 'm.to_warehouse_id')
+                ->leftJoin('shift as sh', 'sh.id', '=', 'm.shift_id')
+                ->where('m.store_id', Auth::user()->store_id)->where('m.user_id', Auth::user()->id)
+                ->when(Schema::hasColumn('material_requests', 'deleted_at'), fn ($q) => $q->whereNull('m.deleted_at'))
+                ->orderByDesc('m.id')->limit(200)
+                ->get(['m.id', 'm.request_no', 'm.request_date', 'm.status', 'm.narration', 'f.name as from_name', 't.name as to_name', 'sh.name as shift']);
+            $ids = $rows->pluck('id')->all();
+            $lines = $ids ? DB::table('material_request_details')->whereIn('master_id', $ids)
+                ->when(Schema::hasColumn('material_request_details', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
+                ->groupBy('master_id')
+                ->selectRaw('master_id, COUNT(*) AS n, SUM(requested_quantity) AS req, SUM(COALESCE(transferred_quantity, approved_quantity, 0)) AS iss')
+                ->get()->keyBy('master_id') : collect();
+            $orderNos = [];
+            if ($ids && Schema::hasTable('material_request_allocations')) {
+                foreach (DB::table('material_request_allocations as a')->join('production_order_master as o', 'o.id', '=', 'a.production_order_id')
+                    ->whereIn('a.master_id', $ids)->distinct()->get(['a.master_id', 'o.invoice_no']) as $r) {
+                    $orderNos[$r->master_id][] = $r->invoice_no;
+                }
+            }
+            $out = $rows->map(function ($r) use ($lines, $orderNos) {
+                $l = $lines[$r->id] ?? null;
+                $req = (float) ($l->req ?? 0); $iss = (float) ($l->iss ?? 0);
+                $state = match ($r->status) {
+                    'Draft' => 'draft', 'Request' => 'requested', 'Rejected' => 'rejected',
+                    'Approved' => ($req > 0 && $iss + 0.0005 < $req) ? 'partly' : 'issued',
+                    default => strtolower((string) $r->status),
+                };
+                return ['id' => (int) $r->id, 'no' => $r->request_no, 'date' => $r->request_date ? sys_date($r->request_date) : '', 'state' => $state,
+                    'from' => $r->from_name, 'to' => $r->to_name, 'shift' => $r->shift, 'lines' => (int) ($l->n ?? 0),
+                    'orders' => implode(', ', array_unique($orderNos[$r->id] ?? [])), 'narration' => $r->narration];
+            });
+            $counts = ['all' => $out->count()];
+            foreach (['draft', 'requested', 'partly', 'issued', 'rejected'] as $k) $counts[$k] = $out->where('state', $k)->count();
+            $st = (string) $request->query('status', 'all');
+            if ($st !== 'all' && $st !== '') $out = $out->where('state', $st);
+            return response()->json(['success' => true, 'counts' => $counts, 'requests' => $out->values(), 'messages' => []]);
+        } catch (\Throwable $e) {
+            Log::error('App my material requests failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
+            return response()->json(['success' => false, 'messages' => ['Your requests could not be loaded: ' . Str::limit($e->getMessage(), 200)]], 500);
         }
     }
 

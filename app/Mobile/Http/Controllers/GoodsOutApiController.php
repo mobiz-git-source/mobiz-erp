@@ -116,6 +116,19 @@ class GoodsOutApiController extends Controller
         return response()->json(['data'=>[],'success'=>false,'messages'=>[$e->getMessage()]], 500);
       }
     }
+    /**
+     * (2026-12-12) The app's invoice list filter: bill_mode=CASH|CREDIT|BILLTOBILL
+     * (left out or "ALL" = every invoice).
+     */
+    private function billModeFilter($query, Request $request): void
+    {
+        $mode = strtoupper(trim((string) $request->input('bill_mode', '')));
+        if (in_array($mode, ['CASH', 'CREDIT', 'BILLTOBILL'], true)) {
+            // older invoices carry the customer's terms as typed ("Cash", "Bill to bill")
+            $query->whereRaw("UPPER(REPLACE(goods_out.bill_mode, ' ', '')) = ?", [$mode]);
+        }
+    }
+
     public function index(Request $request)
 {
     try {
@@ -126,6 +139,7 @@ class GoodsOutApiController extends Controller
         {
             $results = GoodsOutApi::with('detail','customer')
             ->store($request->store_id)
+            ->tap(fn ($q) => $this->billModeFilter($q, $request))
             ->orderBy('id','desc')
             ->paginate($perPage);
             return response()->json([
@@ -138,6 +152,7 @@ class GoodsOutApiController extends Controller
         $results = GoodsOutApi::with('detail','customer')
         ->store($request->store_id)
         ->van($request->van_id)
+        ->tap(fn ($q) => $this->billModeFilter($q, $request))
         ->orderBy('id','desc')
         ->paginate($perPage);
 
@@ -201,6 +216,7 @@ public function index_search(Request $request)
             });
         }
 
+        $this->billModeFilter($query, $request);
         $results = $query->orderBy('id', 'desc')->paginate($perPage);
 
         return response()->json([

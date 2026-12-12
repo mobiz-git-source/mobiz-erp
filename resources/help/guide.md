@@ -191,6 +191,11 @@ Keywords: management app, manager dashboard, app dashboard, pdc app, cheques app
 5. **Credit approvals** (from the attention list or the side menu): new credit customers and changes of bill type, credit limit or credit days waiting for approval. **Approve** applies the change; **Reject** needs a reason. It is the same list as the web [Bill type & credit approvals](/customer-credit-approvals): whichever is used first counts.
 6. Net profit is not shown on the dashboard (web or app), because it depends on entries such as depreciation, accruals and stock valuation that are often not posted yet. Use the [P&L report](/pl-report).
 
+## Mobile app: "No network" bar and the invoice list's bill mode
+Keywords: no network, app offline, back online, not saved, app buffering, app loading forever, bill mode app, cash credit filter app
+- When the phone cannot reach the server the app shows a red **No network** bar with a countdown and **Try now**, and keeps trying on its own; screens that were loading fill in as soon as it is back, and the bar turns green (**Back online**) for 2 seconds. A save that could not reach the server is never sent again on its own: the bar says **Not saved**, and the user should check the list before saving again.
+- The app's **Sales Invoice** list shows each invoice's bill mode (Cash green, Credit purple, Bill to bill amber) and can be filtered by it.
+
 ## App problem log (why a phone shows "no products" or "could not load")
 Keywords: app log, app errors, mobile errors, no products found, could not load, network issue, app not loading, slow app, app problem
 [App problem log](/app-logs) lists what went wrong for each phone user: no network or timeout on the phone, a request sent without the store / van / user, sign-in problems (expired or refused session), server errors, slow replies and an old app version. Pick the days, a user or a type, or search. The summary cards show how often each happened, and **By user** shows who is affected most. Phones send their entries in the background with the next build of the app; server-side entries start at once. "Network" and "timeout" mean the phone could not reach the server; "missing store / van / user" means the app lost the user's settings and the user should sign out and in again.
@@ -373,6 +378,7 @@ Keywords: material request, transfer request, product transfer request, raw mate
 5. Enter the quantities (or **Request all pending**), then **Save as draft** or **Submit request**. A submitted request counts as already requested.
 6. **Quantity check** (System setup › `material_request_pending_check`): **yes** = a material can never be more than pending and only the orders' materials can be requested; **no** (while BOMs are being corrected) = more than pending is allowed (shown in amber) and **Add material** adds any raw material.
 7. The store confirms it in [Material Requests to Confirm](/material-request/draft-list): pick the batches and approve (the stock moves to production) or reject (the quantity becomes pending again). The store can send less than requested, never more.
+8. **From the mobile app:** the **Material Request** icon on the app's home screen does the same with the app login: the open orders with **To request / Partly / Requested / Issued** counts, tick orders, **Request materials**, choose the From store, work center and shift (the production location comes from the orders), check the quantities against what is in the store (shown in red when the store has less) and **Save draft** or **Submit request**. **My requests** lists the user's own requests as Draft, Requested, Partly issued or Issued. The store confirms them here as usual. The icon is switched on per company (store app icons); a user whose app access is set by hand needs it ticked in App access.
 
 ## Stock transfer between warehouses or branches
 Keywords: stock transfer, move stock, transfer warehouse, branch transfer, inter branch
