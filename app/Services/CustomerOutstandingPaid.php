@@ -149,6 +149,81 @@ class CustomerOutstandingPaid
      * see receiptOwnApplied(); before, it counted only uses by other documents, so a receipt that kept an excess
      * open lost its own applied part the moment that excess was used (it then showed more open credit than left).
      */
+    /**
+     * (2026-12-12) invoiceRow() for many rows at once: the same sums, each one query for all the ids (grouped by
+     * row) instead of about nine queries per row. Used by a receipt that pays many invoices (cheque collection of
+     * company 18: 2,900 queries, 6 s for one receipt). Keep every clause identical to the per-row functions above;
+     * receipt credit rows (invoice_type 'Receipt') still go through receiptOwnApplied() one by one.
+     * Returns [id => paid].
+     */
+    public static function invoiceRows(array $ids, int $decimals = 3): array
+    {
+        $ids = array_values(array_unique(array_map('intval', array_filter($ids))));
+        if (!$ids) return [];
+        $sum = array_fill_keys($ids, 0.0);
+        $add = function ($rows) use (&$sum) {
+            foreach ($rows as $id => $v) if (array_key_exists((int) $id, $sum)) $sum[(int) $id] += (float) $v;
+        };
+        foreach (array_chunk($ids, 500) as $chunk) {
+            // collectionSideOnto(): web receipts
+            $add(DB::table('cheque_collection_detail as ccd')
+                ->join('cheque_collection_master as ccm', 'ccm.id', '=', 'ccd.cheque_collection_master_id')
+                ->whereIn('ccd.invoice_id', $chunk)
+                ->where('ccm.status', 2)->whereNull('ccm.deleted_at')->whereNull('ccd.deleted_at')
+                ->groupBy('ccd.invoice_id')->selectRaw('ccd.invoice_id AS k, SUM(ccd.amount) AS v')->pluck('v', 'k'));
+            // app receipts
+            $add(DB::table('sales_payment_collection as pc')
+                ->join('payment_collection_master as pcm', 'pcm.id', '=', 'pc.master_id')
+                ->whereIn('pc.invoice_outstanding_id', $chunk)
+                ->whereNull('pc.deleted_at')
+                ->where(function ($q) {
+                    $q->whereNull('pc.collection_type')->orWhereNotIn('pc.collection_type', ['Advance Allocation', 'PartyOffset']);
+                })
+                ->where('pcm.status', 2)->whereNull('pcm.deleted_at')
+                ->where(function ($q) {
+                    $q->whereNull('pcm.account_type')->orWhere('pcm.account_type', '!=', 'Employee');
+                })
+                ->groupBy('pc.invoice_outstanding_id')->selectRaw('pc.invoice_outstanding_id AS k, SUM(pc.amount) AS v')->pluck('v', 'k'));
+            // advance allocations + party offsets
+            $add(DB::table('sales_payment_collection')
+                ->whereIn('invoice_outstanding_id', $chunk)
+                ->whereIn('collection_type', ['Advance Allocation', 'PartyOffset'])
+                ->whereNull('deleted_at')
+                ->groupBy('invoice_outstanding_id')->selectRaw('invoice_outstanding_id AS k, SUM(amount) AS v')->pluck('v', 'k'));
+            // creditAllocationOnto()
+            if (Schema::hasTable('customer_credit_allocation')) {
+                $add(DB::table('customer_credit_allocation')->where('status', 1)->whereIn('target_id', $chunk)
+                    ->groupBy('target_id')->selectRaw('target_id AS k, SUM(amount) AS v')->pluck('v', 'k'));
+                $add(DB::table('customer_credit_allocation')->where('status', 1)->whereIn('source_id', $chunk)
+                    ->groupBy('source_id')->selectRaw('source_id AS k, -SUM(amount) AS v')->pluck('v', 'k'));
+            }
+            // fxDifferenceOnto()
+            if (Schema::hasTable('fx_settlements')) {
+                $add(DB::table('fx_settlements as f')
+                    ->leftJoin('cheque_collection_master as ccm', 'ccm.id', '=', 'f.receipt_master_id')
+                    ->whereIn('f.invoice_outstanding_id', $chunk)
+                    ->where('f.status', 1)
+                    ->where(fn ($q) => $q->whereNull('f.receipt_master_id')->orWhere(fn ($w) => $w->where('ccm.status', 2)->whereNull('ccm.deleted_at')))
+                    ->groupBy('f.invoice_outstanding_id')->selectRaw('f.invoice_outstanding_id AS k, SUM(f.amount) AS v')->pluck('v', 'k'));
+            }
+            // customerRefundOnto()
+            $add(DB::table('accounts_payment_allocation as apa')
+                ->join('accounts_payment as ap', 'ap.id', '=', 'apa.accounts_payment_id')
+                ->whereIn('apa.transaction_id', $chunk)
+                ->whereNull('apa.deleted_at')
+                ->where(fn ($q) => $q->whereNull('apa.funding_source_type')->orWhere('apa.funding_source_type', 'accounts_payment'))
+                ->where('ap.account_type', 'Customer')->where('ap.status', 2)->whereNull('ap.deleted_at')
+                ->groupBy('apa.transaction_id')->selectRaw('apa.transaction_id AS k, SUM(apa.paid_amount) AS v')->pluck('v', 'k'));
+            // a receipt's own credit row: + what the receipt itself applied
+            foreach (DB::table('invoice_outstanding')->whereIn('id', $chunk)->where('invoice_type', 'Receipt')
+                         ->get(['id', 'invoice_type', 'master_id', 'invoice_no', 'store_id', 'reference', 'ccd_id']) as $row) {
+                $own = self::receiptOwnApplied($row);
+                if ($own !== null) $sum[(int) $row->id] += $own;
+            }
+        }
+        return array_map(fn ($v) => round($v, $decimals), $sum);
+    }
+
     public static function invoiceRow($invoiceOutstandingId, int $decimals = 3): float
     {
         $onto = self::collectionSideOnto($invoiceOutstandingId) + self::customerRefundOnto($invoiceOutstandingId);
