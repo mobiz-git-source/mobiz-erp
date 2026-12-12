@@ -33,6 +33,9 @@
           {{-- (2026-12-12) the excess this receipt kept as the customer's advance, and what of it is still unused --}}
           <div class="mz-kpi"><span>Kept as advance (excess)</span><b>{{ number_format($advanceKept['kept'], $dec) }}</b></div>
           <div class="mz-kpi {{ $advanceKept['available'] > 0.0001 ? 'amber' : '' }}"><span>Advance still unused</span><b>{{ number_format($advanceKept['available'], $dec) }}</b></div>
+          @if(count($advanceKept['lines'] ?? []) > 1)
+            <div class="mz-kpi" style="flex-basis:100%"><span>Kept by</span><b style="font-size:.85rem">@foreach($advanceKept['lines'] as $ak){{ $ak['name'] }} {{ number_format($ak['kept'], $dec) }}@if(!$loop->last) · @endif @endforeach</b></div>
+          @endif
         @elseif(abs((float) $collection->amount - $total) > 0.0001)
           <div class="mz-kpi amber"><span>Unallocated</span><b>{{ number_format((float) $collection->amount - $total, $dec) }}</b></div>
         @endif
