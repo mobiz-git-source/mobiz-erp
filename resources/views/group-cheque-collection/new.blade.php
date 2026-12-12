@@ -655,8 +655,29 @@
                 <input type="checkbox" value="1" id="excess_amount" name="excess_amount" {{ old('excess_amount') ? 'checked' : '' }}><span class="tr"></span>
                 Keep excess <small>as advance</small>
               </label>
-              <span id="groupNoExcess" style="display:none;font-size:.8rem;color:#6b7280">A customer group cannot keep an advance or excess: allocate the whole amount.</span>
+              <span id="groupNoExcess" style="display:none;font-size:.8rem;color:#6b7280">For a group, the excess is kept by the customers you choose below.</span>
             </div>
+            {{-- (2026-12-12) group receipt: who keeps the excess (customers of the group whose invoices are all paid) --}}
+            @if(($customerType ?? '') == 'Group' && isset($customerGroupCustomers))
+              <div id="groupExcessBox" style="display:none;border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;margin:-4px 0 12px;background:#fafaff">
+                <div style="font-size:.8rem;font-weight:700;color:#1e1b4b;margin-bottom:6px">Keep the excess as advance of <span id="gxLeft" style="font-weight:600;color:#6b7280"></span></div>
+                <div id="gxRows"></div>
+                <button type="button" class="btn btn-sm btn-light" id="gxAdd" style="margin-top:4px">+ Another customer</button>
+                <div id="gxHint" style="font-size:.78rem;color:#b45309;margin-top:6px;display:none"></div>
+                <template id="gxTpl">
+                  <div class="gx-row d-flex align-items-center" style="gap:8px;margin-bottom:6px">
+                    <select class="form-control form-control-sm gx-cust" style="max-width:340px">
+                      <option value="">Customer…</option>
+                      @foreach($customerGroupCustomers as $gcx)
+                        @if($gcx->customer)<option value="{{ $gcx->customer->id }}">{{ $gcx->customer->name }}</option>@endif
+                      @endforeach
+                    </select>
+                    <input type="number" class="form-control form-control-sm gx-amt" min="0" step="any" placeholder="Amount" style="max-width:140px;text-align:right">
+                    <button type="button" class="btn btn-sm btn-light gx-del" title="Remove">&times;</button>
+                  </div>
+                </template>
+              </div>
+            @endif
             {{-- (2026-12-06) excess only after every invoice is paid in full --}}
             <div id="excessHint" style="display:none;margin:-6px 0 12px;font-size:.8rem;color:#b45309;">Excess is kept only when the customer pays more than the total outstanding: collect every invoice in full first.</div>
 
@@ -728,7 +749,7 @@
                             $rowBal = $invoice->amount - $invoice->paid;
                             $totalBal += $rowBal;
                           @endphp
-                          <tr data-invoice-row="{{ $invoice->id }}">
+                          <tr data-invoice-row="{{ $invoice->id }}" data-customer="{{ $groupCustomer->customer->id }}">
                             <td class="col-fig">{{ $slno++ }}</td>
                             <td class="col-text">{{ $groupCustomer->customer->name }}</td>
                             <td class="col-fig">{{ $invoice->invoice_no }}</td>
@@ -1138,10 +1159,15 @@ $(document).ready(function () {
       } else {
         $('#excess_amount').prop('disabled', true).prop('checked', false);
       }
+    } else if (type === 'Group' && $('#groupExcessBox').length) {
+      // (2026-12-12) a group has no advance of its own; its excess goes to customers chosen below
+      $('#advance_amount').prop('disabled', true).prop('checked', false);
+      $('#excess_amount').prop('disabled', false);
     } else {
       $('#advance_amount').prop('disabled', true).prop('checked', false);
       $('#excess_amount').prop('disabled', true).prop('checked', false);
     }
+    $('#groupExcessBox').toggle(type === 'Group' && $('#excess_amount').is(':checked'));
     $('#advanceSw').toggleClass('off', $('#advance_amount').prop('disabled'));
     $('#excessSw').toggleClass('off', $('#excess_amount').prop('disabled'));
     $('#groupNoExcess').toggle(type === 'Group');
@@ -1179,6 +1205,38 @@ $(document).ready(function () {
     checkSubmitButtonStatus();
   }
 
+  // (2026-12-12) Keep excess for a group: rows of customer + amount, named excess_split[customer]
+  function groupExcessState(balanceAmount) {
+    const tol = Math.pow(10, -currencyDecimals) / 2;
+    let sum = 0, hint = '', seen = {};
+    $('#gxRows .gx-row').each(function () {
+      const c = $(this).find('.gx-cust').val(), a = parseFloat($(this).find('.gx-amt').val()) || 0;
+      $(this).find('.gx-amt').attr('name', c ? 'excess_split[' + c + ']' : null);
+      if (!c || a <= 0) return;
+      if (seen[c]) hint = 'A customer is chosen twice.';
+      seen[c] = 1; sum += a;
+      // every open invoice of that customer must be paid in full on this receipt
+      $('tr[data-customer="' + c + '"]').each(function () {
+        const bal = parseFloat($(this).find('.balance').val()) || 0, col = parseFloat($(this).find('.collected-amount').val()) || 0;
+        if (bal > 0 && col < bal - tol) hint = $(this).find('td').eq(1).text().trim() + ' still has open invoices: collect them in full, or choose another customer.';
+      });
+    });
+    if (balanceAmount <= tol) return { ok: Math.abs(balanceAmount) <= tol && sum <= tol, hint: sum > tol ? 'Nothing is left after the invoices to keep as excess.' : '' };
+    if (!hint && Math.abs(sum - balanceAmount) > tol) hint = 'Split ' + balanceAmount.toFixed(currencyDecimals) + ' among the customers (now ' + sum.toFixed(currencyDecimals) + ').';
+    return { ok: !hint, hint };
+  }
+  function gxAddRow() {
+    const t = document.getElementById('gxTpl'); if (!t) return;
+    $('#gxRows').append(t.content.cloneNode(true));
+  }
+  if ($('#gxTpl').length) {
+    gxAddRow();
+    $('#gxAdd').on('click', function () { gxAddRow(); });
+    $('#gxRows').on('click', '.gx-del', function () { $(this).closest('.gx-row').remove(); checkSubmitButtonStatus(); });
+    $('#gxRows').on('input change', '.gx-cust, .gx-amt', function () { checkSubmitButtonStatus(); });
+    $('#excess_amount').on('change', function () { $('#groupExcessBox').toggle(this.checked && $('#main_customer_type').val() === 'Group'); });
+  }
+
   function checkSubmitButtonStatus() {
     const balanceAmount  = parseFloat($('#balance_amount').val()) || 0;
     const isExcess       = $('#excess_amount').is(':checked');
@@ -1199,10 +1257,18 @@ $(document).ready(function () {
     if (paymentType === 'Card' && !paymentChannel) { $('#submitBtn').prop('disabled', true); return; }
 
     if (customerType === 'Group') {
-      // (2026-12-12) a group receipt must be allocated in full (no excess / advance for a group); it used to be
-      // savable with any balance left (GR0893). The server checks the same.
-      if ($('#excess_amount').is(':checked') || $('#advance_amount').is(':checked')) updateCheckboxState();
-      $('#submitBtn').prop('disabled', Math.abs(balanceAmount) > Math.pow(10, -currencyDecimals) / 2);
+      // (2026-12-12) a group receipt must use the whole amount: on invoices, or kept as advance of customers of the
+      // group chosen under Keep excess. It used to be savable with any balance left (GR0893). The server checks the same.
+      const tol = Math.pow(10, -currencyDecimals) / 2;
+      let ok = Math.abs(balanceAmount) <= tol;
+      $('#groupExcessBox').toggle(isExcess);
+      if (isExcess) {
+        const gx = groupExcessState(balanceAmount);
+        $('#gxLeft').text('(' + balanceAmount.toFixed(currencyDecimals) + ' left after the invoices)');
+        $('#gxHint').text(gx.hint).toggle(!!gx.hint);
+        ok = gx.ok;
+      }
+      $('#submitBtn').prop('disabled', !ok);
     } else if (customerType === 'Individual') {
       // (2026-12-06) Excess only when every open invoice is collected in full (the server checks it too)
       let invoiceLeftOpen = false;

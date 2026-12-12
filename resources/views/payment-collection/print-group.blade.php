@@ -488,6 +488,19 @@
                         <td class="label">Total</td>
                         <td class="amount">{{ number_format($grandTotal, $currencyDecimals) }}</td>
                     </tr>
+                    @if(($advanceKept['kept'] ?? 0) > 0)
+                        {{-- (2026-12-12) the excess of the group receipt, kept as advance of these customers --}}
+                        @foreach($advanceKept['lines'] as $ak)
+                            <tr>
+                                <td class="label">Kept as advance: {{ $ak['name'] }}</td>
+                                <td class="amount">{{ number_format($ak['kept'], $currencyDecimals) }}</td>
+                            </tr>
+                        @endforeach
+                        <tr class="grand">
+                            <td class="label">Receipt amount</td>
+                            <td class="amount">{{ number_format($grandTotal + $advanceKept['kept'], $currencyDecimals) }}</td>
+                        </tr>
+                    @endif
                 </table>
             </div>
         @endif
