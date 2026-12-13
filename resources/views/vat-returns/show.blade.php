@@ -80,6 +80,7 @@
               <div><span>{{ $refund ? 'Received' : 'Paid' }}</span><b>{{ $m($r->settled) }}</b></div>
               <div><span>Open</span><b style="{{ !$draft && $open > 0 ? 'color:var(--bad)' : '' }}">{{ $draft ? '–' : $m($open) }}</b></div>
               @if((float) $r->penalty > 0)<div><span>Penalties paid</span><b>{{ $m($r->penalty) }}</b></div>@endif
+              @if((float) ($r->service_charge ?? 0) > 0)<div><span>Service charges paid</span><b>{{ $m($r->service_charge) }}</b></div>@endif
             </div>
           </div>
 
@@ -131,13 +132,15 @@
                 </div>
                 <div class="vr-fg">
                   <div class="vr-f"><label>Date</label><input type="date" class="fc" name="pay_date" value="{{ old('pay_date', date('Y-m-d')) }}" required></div>
-                  <div class="vr-f"><label>{{ $refund ? 'Refund amount' : 'VAT amount' }}</label><input type="number" step="any" class="fc" name="amount" value="{{ old('amount', $open) }}" required></div>
-                  @if(!$refund)<div class="vr-f"><label>Penalty (if any)</label><input type="number" step="any" class="fc" name="penalty" value="{{ old('penalty', 0) }}"></div>@endif
+                  <div class="vr-f"><label>{{ $refund ? 'Refund amount' : 'VAT amount' }}</label><input type="number" step="any" class="fc" name="amount" value="{{ old('amount', $open) }}" required data-dec="{{ $dec }}"></div>
+                  @if(!$refund)<div class="vr-f"><label>Penalty (if any)</label><input type="number" step="any" min="0" class="fc pay-part" name="penalty" value="{{ old('penalty', 0) }}"></div>
+                  <div class="vr-f"><label>Service charge (card)</label><input type="number" step="any" min="0" class="fc pay-part" name="service_charge" value="{{ old('service_charge', 0) }}" title="Charged by the authority when paying by card"></div>@endif
                   <div class="vr-f m-posted"><label>Bank</label>
                     <select class="fc" name="bank_id"><option value="">Choose bank</option>@foreach($banks as $b)<option value="{{ $b->id }}" {{ (string) old('bank_id') === (string) $b->id ? 'selected' : '' }}>{{ $b->bank_name }}</option>@endforeach</select></div>
                   <div class="vr-f m-linked"><label>Journal no.</label><input class="fc" name="linked_journal" value="{{ old('linked_journal') }}" placeholder="e.g. JV0234"></div>
                   <div class="vr-f"><label>Reference</label><input class="fc" name="reference" value="{{ old('reference') }}" placeholder="Transfer / cheque no."></div>
                 </div>
+                @if(!$refund)<div class="vr-paytotal">Payment to the tax authority <b id="payTotal">{{ $m($open) }}</b><small>VAT + penalty + service charge{{ $postsGl && empty($settings->service_charge_account_id) ? ' · choose a service charge account in VAT settings to post a charge' : '' }}</small></div>@endif
                 @if(!$postsGl)<p class="vr-muted" style="margin:8px 0 0">Account posting is off for this store: the payment is recorded without a GL entry.</p>@endif
                 <div style="margin-top:10px"><button class="vr-btn ok" type="submit">{{ $refund ? 'Save refund' : 'Save payment' }}</button></div>
               </form>
@@ -157,7 +160,7 @@
           <h3><span>{{ $refund ? 'Refunds received' : 'Payments to the tax authority' }}</span><small>{{ $payments->count() }}</small></h3>
           <div style="overflow-x:auto">
           <table class="vr-tbl">
-            <thead><tr><th>Voucher</th><th>Date</th><th>How</th><th>Bank / journal</th><th>Reference</th><th class="n">Amount</th><th class="n">Penalty</th><th></th></tr></thead>
+            <thead><tr><th>Voucher</th><th>Date</th><th>How</th><th>Bank / journal</th><th>Reference</th><th class="n">{{ $refund ? 'Amount' : 'VAT' }}</th><th class="n">Penalty</th><th class="n">Service charge</th><th class="n">Total paid</th><th></th></tr></thead>
             <tbody>
               @forelse($payments as $p)
                 <tr>
@@ -166,14 +169,20 @@
                   <td>{{ $p->mode === 'linked' ? $p->linked_journal : $p->bank_name }}</td>
                   <td>{{ $p->reference }}</td>
                   <td class="n">{{ $m($p->amount) }}</td><td class="n">{{ (float) $p->penalty ? $m($p->penalty) : '–' }}</td>
+                  <td class="n">{{ (float) ($p->service_charge ?? 0) ? $m($p->service_charge) : '–' }}</td>
+                  <td class="n"><b>{{ $m((float) $p->amount + (float) $p->penalty + (float) ($p->service_charge ?? 0)) }}</b></td>
                   <td class="n">
                     <form method="POST" action="{{ route('vat-returns.payment.reverse', [$r->id, $p->id]) }}" class="vr-once" data-confirm="Reverse {{ $p->voucher_no }}?{{ $p->mode === 'posted' ? ' Its entry is reversed.' : '' }}" style="margin:0">@csrf<button class="vr-btn danger sm" type="submit">Reverse</button></form>
                   </td>
                 </tr>
               @empty
-                <tr><td colspan="8" class="vr-muted" style="text-align:center;padding:18px">Nothing recorded yet.</td></tr>
+                <tr><td colspan="10" class="vr-muted" style="text-align:center;padding:18px">Nothing recorded yet.</td></tr>
               @endforelse
             </tbody>
+            @if($payments->count() > 1)
+            <tfoot><tr><td colspan="5">Total</td><td class="n">{{ $m($payments->sum('amount')) }}</td><td class="n">{{ $m($payments->sum('penalty')) }}</td><td class="n">{{ $m($payments->sum(fn ($p) => (float) ($p->service_charge ?? 0))) }}</td>
+              <td class="n">{{ $m($payments->sum(fn ($p) => (float) $p->amount + (float) $p->penalty + (float) ($p->service_charge ?? 0))) }}</td><td></td></tr></tfoot>
+            @endif
           </table>
           </div>
         </div>
@@ -215,6 +224,12 @@
     }
     f.querySelectorAll('input[name=mode]').forEach(function (r) { r.addEventListener('change', sync); });
     sync();
+    // (2026-12-13) one payment to the authority: VAT + penalty + service charge
+    var tot = document.getElementById('payTotal'), amt = f.querySelector('input[name=amount]');
+    function total() { if (!tot) { return; } var t = 0; [amt].concat([].slice.call(f.querySelectorAll('.pay-part'))).forEach(function (i) { t += parseFloat(i.value) || 0; });
+      var d = parseInt(amt.dataset.dec, 10) || 2; tot.textContent = t.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+    [amt].concat([].slice.call(f.querySelectorAll('.pay-part'))).forEach(function (i) { i.addEventListener('input', total); });
+    total();
   })();
 </script>
 <div class="vr-mdl" id="vrDocs" aria-hidden="true">

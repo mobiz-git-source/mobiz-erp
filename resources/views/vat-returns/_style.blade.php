@@ -47,6 +47,9 @@
   .vr-tbl .n { text-align: right; white-space: nowrap; }
   .vr-tbl tr.click { cursor: pointer; } .vr-tbl tr.click:hover td { background: #fafaff; }
   .vr-tbl tfoot td { font-weight: 800; background: #f6f6ff; }
+  .vr-paytotal { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 12px; border-radius: 11px; background: #eef2ff; font-size: .84rem; }
+  .vr-paytotal b { font-size: 1.15rem; color: #3730a3; }
+  .vr-paytotal small { flex-basis: 100%; color: #64748b; }
   .pill { display: inline-block; font-size: .68rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
   .p-Draft { background: #eef0f5; color: #4b5563; } .p-Filed { background: #eef0ff; color: #4f46e5; } .p-Part.paid, .p-Part { background: var(--amber-soft); color: var(--amber); }
   .p-Paid, .p-Refunded { background: var(--good-soft); color: var(--good); } .p-Refund { background: var(--sky-soft); color: var(--sky); }

@@ -73044,7 +73044,7 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
         $in = $find('Input VAT%') ?: $find('%Input%VAT%');
         return (object) [
             'id' => null, 'store_id' => $sid, 'trn' => null, 'frequency' => 'quarterly', 'first_period_start' => null,
-            'output_account_id' => $out, 'input_account_id' => $in, 'payable_account_id' => $out, 'refund_account_id' => $in, 'penalty_account_id' => null,
+            'output_account_id' => $out, 'input_account_id' => $in, 'payable_account_id' => $out, 'refund_account_id' => $in, 'penalty_account_id' => null, 'service_charge_account_id' => null,
         ];
     }
 
@@ -73245,8 +73245,12 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
             'payable_account_id' => 'required|integer',
             'refund_account_id' => 'required|integer',
             'penalty_account_id' => 'nullable|integer',
+            'service_charge_account_id' => 'nullable|integer',
         ]);
-        $ids = array_filter([$v['output_account_id'], $v['input_account_id'], $v['payable_account_id'], $v['refund_account_id'], $v['penalty_account_id'] ?? null]);
+        if (!Schema::hasColumn('vat_settings', 'service_charge_account_id')) {   // (2026-12-13) 72_vat_service_charge.sql not run yet
+            unset($v['service_charge_account_id']);
+        }
+        $ids = array_filter([$v['output_account_id'], $v['input_account_id'], $v['payable_account_id'], $v['refund_account_id'], $v['penalty_account_id'] ?? null, $v['service_charge_account_id'] ?? null]);
         $ok = DB::table('account_heads')->where('store_id', $this->vatReturn_sid())->whereIn('id', $ids)->count();
         if ($ok !== count(array_unique($ids))) {
             return back()->with('error', 'One of the chosen accounts does not belong to this store.')->withInput();
@@ -73768,6 +73772,7 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
             'pay_date' => 'required|date',
             'amount' => 'required|numeric|min:0',
             'penalty' => 'nullable|numeric|min:0',
+            'service_charge' => 'nullable|numeric|min:0',   // (2026-12-13) card / payment service charge, paid to the authority with the VAT
             'bank_id' => 'required_if:mode,posted|nullable|integer',
             'reference' => 'nullable|string|max:100',
             'linked_journal' => 'required_if:mode,linked|nullable|string|max:30',
@@ -73775,7 +73780,12 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
         $dec = $this->vatReturn_dec();
         $amount = round((float) $v['amount'], $dec);
         $penalty = round((float) ($v['penalty'] ?? 0), $dec);
-        if ($amount <= 0 && $penalty <= 0) {
+        $charge = round((float) ($v['service_charge'] ?? 0), $dec);
+        $hasCharge = Schema::hasColumn('vat_return_payments', 'service_charge') && Schema::hasColumn('vat_returns', 'service_charge');
+        if ($charge > 0 && !$hasCharge) {
+            return back()->with('error', 'Run 72_vat_service_charge.sql first to record a service charge.')->withInput();
+        }
+        if ($amount <= 0 && $penalty <= 0 && $charge <= 0) {
             return back()->with('error', 'Enter the amount paid.')->withInput();
         }
         $set = $this->vatReturn_settings();
@@ -73783,7 +73793,7 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
         $groupNo = $posted ? SystemCounter::next('account_transactions_group') : 0;
 
         try {
-            DB::transaction(function () use ($id, $v, $amount, $penalty, $set, $posted, $groupNo, $dec) {
+            DB::transaction(function () use ($id, $v, $amount, $penalty, $charge, $hasCharge, $set, $posted, $groupNo, $dec) {
                 $r = DB::table('vat_returns')->where('store_id', $this->vatReturn_sid())->where('id', $id)->whereNull('deleted_at')->lockForUpdate()->first();
                 if (!$r || $r->status === 'Draft') {
                     throw new \Exception('File the return before recording a payment.');
@@ -73798,6 +73808,12 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
                 }
                 if ($penalty > 0 && !$set->penalty_account_id) {
                     throw new \Exception('Choose a penalty account in the VAT settings first.');
+                }
+                if ($refund && $charge > 0) {
+                    throw new \Exception('A service charge cannot be recorded on a refund.');
+                }
+                if ($charge > 0 && $posted && empty($set->service_charge_account_id)) {
+                    throw new \Exception('Choose a service charge account in the VAT settings first.');
                 }
                 if ($v['mode'] === 'linked') {
                     $jv = DB::table('journal_entry_master')->where('store_id', $this->vatReturn_sid())->where('invoice_no', $v['linked_journal'])->whereNull('deleted_at')->exists();
@@ -73818,21 +73834,23 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
                     'amount' => $amount, 'penalty' => $penalty, 'bank_id' => $bank->id ?? null, 'bank_account_id' => $bank->gl ?? null,
                     'reference' => $v['reference'] ?? null, 'mode' => $v['mode'], 'linked_journal' => $v['mode'] === 'linked' ? $v['linked_journal'] : null,
                     'user_id' => Auth::id(), 'created_at' => now(), 'updated_at' => now(),
-                ]);
+                ] + ($hasCharge ? ['service_charge' => $charge] : []));
                 if ($posted) {
                     $narr = ($refund ? 'VAT refund received ' : 'VAT paid ') . $r->return_no . ' ' . $this->vatReturn_fmt($r->period_from) . ' to ' . $this->vatReturn_fmt($r->period_to) . ($v['reference'] ? ' / ' . $v['reference'] : '');
                     $lines = $refund
                         ? [[$bank->gl, $amount, 0], [$set->refund_account_id, 0, $amount]]
-                        : [[$set->payable_account_id, $amount, 0], [$set->penalty_account_id, $penalty, 0], [$bank->gl, 0, $amount + $penalty]];
-                    if ($penalty <= 0 && !$refund) {
-                        unset($lines[1]);
-                    }
+                        : array_values(array_filter([
+                            [$set->payable_account_id, $amount, 0],
+                            $penalty > 0 ? [$set->penalty_account_id, $penalty, 0] : null,
+                            $charge > 0 ? [$set->service_charge_account_id, $charge, 0] : null,   // (2026-12-13) card service charge
+                            [$bank->gl, 0, $amount + $penalty + $charge],                         // one payment to the authority
+                        ]));
                     $this->vatReturn_postGl($groupNo, $no, $v['pay_date'], array_values($lines), (int) $pid, 'VatPayment', $narr);
                 }
                 $r->settled = round((float) $r->settled + $amount, $dec);
                 DB::table('vat_returns')->where('id', $r->id)->update([
                     'settled' => $r->settled, 'penalty' => round((float) $r->penalty + $penalty, $dec), 'status' => $this->vatReturn_status($r), 'updated_at' => now(),
-                ]);
+                ] + ($hasCharge ? ['service_charge' => round((float) $r->service_charge + $charge, $dec)] : []));
             });
         } catch (\Throwable $e) {
             Log::error('VAT payment failed: ' . $e->getMessage(), ['id' => $id]);
@@ -73863,7 +73881,7 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
             DB::table('vat_returns')->where('id', $r->id)->update([
                 'settled' => $row->settled, 'penalty' => max(0, round((float) $row->penalty - (float) $p->penalty, $dec)),
                 'status' => $this->vatReturn_status($row), 'updated_at' => now(),
-            ]);
+            ] + (isset($p->service_charge, $row->service_charge) ? ['service_charge' => max(0, round((float) $row->service_charge - (float) $p->service_charge, $dec))] : []));
         });
         return back()->with('success', 'Payment ' . $p->voucher_no . ' reversed.');
     }
