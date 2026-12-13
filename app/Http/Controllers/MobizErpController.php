@@ -124271,8 +124271,23 @@ public function assetType_index()
                        ->orderBy('id','DESC')->get();
 
         $accounts = AccountHead::Store()->whereIn('account_type',['Asset'])->orderBy('code','ASC')->get();   // for the create form
+
+        // (2026-12-13) renewable asset types: the linked company document (expiry, alerts) and how far the purchases are paid
+        $sid = (int) Auth::user()->store_id; $ids = $assetTypes->pluck('id');
+        $docLinks = \Illuminate\Support\Facades\Schema::hasColumn('dms_documents', 'asset_type_id');
+        $atDocs = $docLinks ? DmsDocuments::with(['type:id,name', 'owner:id,name'])->withCount('details')->where('store_id', $sid)
+            ->where('status', 'Active')->whereIn('asset_type_id', $ids)->orderBy('expired_date')->get()->groupBy('asset_type_id') : collect();
+        $paidTill = DB::table('warehouse_purchase_accrual_amount as a')->join('purchase as p', 'p.id', '=', 'a.purchase_id')
+            ->where('a.store_id', $sid)->whereNull('a.deleted_at')->whereNull('p.deleted_at')->whereIn('a.product_id', $ids)
+            ->groupBy('a.product_id')->select('a.product_id', DB::raw('MAX(a.accrual_date) as till'), DB::raw('MAX(a.purchase_id) as purchase_id'))
+            ->get()->keyBy('product_id');
+        $lastBill = DB::table('purchase')->whereIn('id', $paidTill->pluck('purchase_id'))->pluck('invoice_no', 'id');
+        $dmsTypes = $docLinks ? DmsType::where('store_id', $sid)->where('type', 'company')->orderBy('name')->get(['id', 'name']) : collect();
+        $freeDocs = $docLinks ? DmsDocuments::with('type:id,name')->where('store_id', $sid)->where('status', 'Active')->whereNull('asset_type_id')
+            ->orderBy('expired_date')->get(['id', 'dms_type_id', 'reference_no', 'expired_date']) : collect();
+        $users = User::where('store_id', $sid)->orderBy('name')->get(['id', 'name']);
         return view('asset-types.index',
-                    compact('assetTypes', 'accounts'));
+                    compact('assetTypes', 'accounts', 'docLinks', 'atDocs', 'paidTill', 'lastBill', 'dmsTypes', 'freeDocs', 'users'));
     }
 
 public function assetType_create(Request $request)
