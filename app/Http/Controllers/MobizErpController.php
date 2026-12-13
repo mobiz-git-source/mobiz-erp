@@ -25048,6 +25048,8 @@ public function sales_invoice_list(Request $request)
                     // was 404ing. Built from the named route here instead,
                     // which now points at the surviving invoice_edit() screen.
                     'edit_url' => route('invoice.edit', ['id' => $res->id]),
+                    // (2026-12-13) the invoice number opens its view page (print from there); POS through pos-sales.view
+                    'view_url' => strtoupper((string) $res->bill_type) === 'POS' ? url('pos-sales.view/' . $res->id) : url('vanrsale/' . $res->id . '/view?record_type=invoice'),
                 ];
             }
 
@@ -26331,7 +26333,7 @@ public function sales_posIndex(Request $request)
 
             return [
                sys_date($posSale->in_date) ,
-                $posSale->invoice_no,
+                '<a href="' . url('pos-sales.view', $posSale->id) . '" target="_blank" title="Open the invoice (view / print)" style="font-weight:700;color:#4f46e5">' . e($posSale->invoice_no) . '</a>',
                 $posSale->cash_card,
                 $saleType,
                 $customerName,
