@@ -103,7 +103,10 @@
                 }
             },
             columns: [
-                { data: 'invoice_no', render: function (data) { return data || ''; } },
+                { data: 'invoice_no', render: function (data, type, row) {
+                    if (type !== 'display' || !data || !row.view_url) return data || '';
+                    return '<a href="' + row.view_url + '" target="_blank" title="Open the invoice (view / print)" style="font-weight:700;color:#4f46e5">' + $('<div>').text(data).html() + '</a>';
+                } },
                 // BLADE_CONSOLIDATION_FIX: invoice type (VAN/SO/POS).
                 { data: 'bill_type', orderable: false, render: function (data) { return data || ''; } },
                 { data: 'in_date', render: function (data) { return data || ''; } },
