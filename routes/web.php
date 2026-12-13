@@ -1517,6 +1517,8 @@ Route::post('/asset-type',[MobizErpController::class, 'assetType_store']) ->name
 Route::get('/asset-type/{id}/edit',[MobizErpController::class, 'assetType_edit']) ->name('asset-type.edit');
 Route::put('/asset-type/{id}',[MobizErpController::class, 'assetType_update']) ->name('asset-type.update');
 Route::delete('/asset-type/{id}',[MobizErpController::class, 'assetType_destroy'])->name('asset-type.destroy');
+Route::post('/asset-type/{id}/document',[\App\Http\Controllers\AssetTypeDocController::class, 'link'])->whereNumber('id')->name('asset-type.document');   // (2026-12-13) link / add its document (DMS)
+Route::delete('/asset-type/{id}/document/{docId}',[\App\Http\Controllers\AssetTypeDocController::class, 'unlink'])->whereNumber('id')->whereNumber('docId')->name('asset-type.document.unlink');
 
 // Re account Posting
   Route::get('accounts/re-post/{id}', [MobizErpController::class, 'sales_re_post']);

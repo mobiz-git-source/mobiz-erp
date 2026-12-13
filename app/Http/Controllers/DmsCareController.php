@@ -51,6 +51,7 @@ class DmsCareController extends Controller
                 'owner_user_id' => $v['owner_user_id'] ?? $old->owner_user_id, 'remind_days' => $v['remind_days'] ?? $old->remind_days,
                 'renewal_cost' => $v['renewal_cost'] ?? null, 'notes' => $v['notes'] ?? null,
             ]);
+            if ($old->asset_type_id) $new->forceFill(['asset_type_id' => $old->asset_type_id])->save();   // (2026-12-13) the renewal stays on its asset type
             foreach ((array) $request->file('files', []) as $f) {
                 DmsDocumentDetail::create(['dms_document_id' => $new->id, 'file_path' => $this->saveFile($f, (int) $new->id)]);
             }
@@ -71,7 +72,7 @@ class DmsCareController extends Controller
 
     public function show($id)
     {
-        $d = DmsDocuments::with(['type', 'details', 'owner:id,name', 'renewedBy:id,name'])->where('store_id', $this->sid())->findOrFail($id);
+        $d = DmsDocuments::with(['type', 'details', 'owner:id,name', 'renewedBy:id,name', 'assetType:id,name'])->where('store_id', $this->sid())->findOrFail($id);
         // every version of this document: walk back through renewed_from, and forward to the ones renewed from it
         $chain = collect([$d]); $cur = $d; $guard = 0;
         while ($cur->renewed_from_id && $guard++ < 50) {

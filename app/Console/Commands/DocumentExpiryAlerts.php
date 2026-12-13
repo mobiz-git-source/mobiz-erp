@@ -28,7 +28,7 @@ class DocumentExpiryAlerts extends Command
     {
         if (!Schema::hasColumn('dms_documents', 'last_alert_days')) { $this->error('Run 19_documents_renewal.sql first.'); return 1; }
         $dry = (bool) $this->option('dry-run'); $n = 0;
-        $docs = DmsDocuments::with(['type', 'owner'])->where('status', 'Active')->whereNotNull('expired_date')
+        $docs = DmsDocuments::with(['type', 'owner', 'assetType:id,name'])->where('status', 'Active')->whereNotNull('expired_date')
             ->where('expired_date', '<=', now()->addDays(365)->toDateString())->get()->groupBy('store_id');
         foreach ($docs as $sid => $list) {
             if (strtolower((string) SystemSetupService::getOptional($sid, 'document_expiry_alerts', 'no')) !== 'yes') continue;
@@ -42,7 +42,7 @@ class DocumentExpiryAlerts extends Command
                 $reached = $days < 0 ? -1 : $steps->filter(fn ($s) => $days <= $s)->min();
                 if ($reached === null) continue;
                 if ($d->last_alert_days !== null && (int) $d->last_alert_days <= $reached) continue;
-                $what = ($d->type->name ?? 'Document') . ' ' . $d->reference_no;
+                $what = ($d->type->name ?? 'Document') . ' ' . $d->reference_no . ($d->asset_type_id && $d->assetType ? ' (' . $d->assetType->name . ')' : '');   // (2026-12-13) names the asset type it belongs to
                 $msg = $days < 0 ? "$what expired " . abs($days) . ' day' . (abs($days) === 1 ? '' : 's') . ' ago.' : ($days === 0 ? "$what expires today." : "$what expires in $days day" . ($days === 1 ? '' : 's') . ' (' . \Carbon\Carbon::parse($d->expired_date)->format('d M Y') . ').');
                 $to = $d->owner ? collect([$d->owner]) : ($managers ??= User::where('store_id', $sid)->whereHas('role', fn ($q) => $q->where('is_admin', 1)->orWhere('is_operations_manager', 1))->get());
                 if ($dry) { $this->line("store $sid · $msg → " . $to->pluck('name')->implode(', ')); $n++; continue; }

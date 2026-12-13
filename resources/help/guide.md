@@ -509,6 +509,15 @@ Keywords: documents, document expiry, trade licence expiry, expired documents, r
 7. **Expiry alerts**: in Store settings, setup, turn on `document_expiry_alerts`. Every morning (08:15) the responsible person (or the admins and operations managers when there is none) gets a notification and an email at the reminder days before expiry, 7 days before, on the day and once after it expires.
 Expired documents and those expiring in the next 30 days also show on the dashboard under **Needs attention**.
 
+## Asset types: attach the policy or contract and get expiry alerts
+Keywords: asset type document, insurance policy, annual rent, tenancy, licence renewal, prepaid expense, renewal alert, paid till
+Renewable asset types (insurance, rent, licence, tenancy, sponsor fee…) are bought every year through a purchase. Their paper is kept in Company documents, which sends the expiry alerts. Link the two once:
+1. Open [Asset types](/asset-type) and click the **paperclip** on the row.
+2. **Add a new document**: type, reference / policy no, start date, expiry date (suggested one year after the start), responsible person, days before to remind (empty: 30) and the files. Or **Link one already in Documents** to pick an existing one.
+3. The **Document & expiry** column then shows the document (click it to open it), how many days are left (green, amber within the reminder days, red when expired) and **Paid till**: the last month the purchases of this asset type cover, with the last purchase. A ⚠ means no file is attached yet. **×** unlinks it (the document stays in Documents).
+4. At renewal, **Renew** the document on its page (new reference, dates and file); the new version stays linked to the asset type. Then make the purchase as usual.
+The alerts are the usual document expiry alerts (turn on `document_expiry_alerts` in Store settings, setup); the message names the asset type.
+
 ## Expense receipts: attach a document or picture later
 Keywords: expense receipt, expense document, expense picture, attach receipt, expense image missing, add documents
 1. Open the expense: from [Expenses to approve](/pending-expense) (pending) or from the [Expense report](/expense-report) (any status, also approved).

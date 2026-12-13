@@ -67,6 +67,7 @@
             <div><span>Responsible</span><b>{{ $d->owner->name ?? '–' }}</b></div>
             <div><span>Reminder</span><b>{{ $d->remind_days ? $d->remind_days . ' days before' : 'Company default' }}</b></div>
             <div><span>Renewal cost</span><b>{{ $d->renewal_cost !== null ? number_format((float) $d->renewal_cost, $dec) : '–' }}</b></div>
+            @if($d->asset_type_id && $d->assetType)<div><span>Asset type</span><b><a href="{{ route('asset-type.index') }}">{{ $d->assetType->name }}</a></b></div>@endif
           </div>@if($d->notes)<div style="padding:12px 16px;font-size:.86rem">{{ $d->notes }}</div>@endif</div>
 
           <div class="mz-card"><div class="mz-card-h"><h3>Files</h3><span style="font-size:.74rem;color:var(--muted)">{{ $d->details->count() }}</span></div>
