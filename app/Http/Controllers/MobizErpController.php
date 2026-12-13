@@ -26225,13 +26225,19 @@ public function sales_posIndex(Request $request)
     $query = GoodsOut::with(['warehouse', 'customer', 'employee', 'collection'])
         ->where('goods_out.bill_type', 'POS')
         ->where('goods_out.store_id', Auth::user()->store_id)
+        // (2026-12-13) only LIVE receipts count: a deleted receipt line, or one whose receipt is deleted / gone, used to
+        // still hide the invoice (SI0154, company 17: its 0 receipt was deleted and the invoice changed to credit, but it
+        // stayed off the list because the deleted receipt was still found)
         ->where(function ($q) {
-            $q->whereNotExists(function ($x) {
-                $x->select(DB::raw(1))->from('sales_payment_collection as spc')->whereColumn('spc.goods_out_id', 'goods_out.id');
-            })->orWhereExists(function ($x) {
+            $live = function ($x) {
                 $x->select(DB::raw(1))->from('sales_payment_collection as spc')
                   ->join('payment_collection_master as pcm', 'pcm.id', '=', 'spc.master_id')
-                  ->whereColumn('spc.goods_out_id', 'goods_out.id')->where('pcm.day_close', 0);
+                  ->whereColumn('spc.goods_out_id', 'goods_out.id')
+                  ->whereNull('spc.deleted_at')->whereNull('pcm.deleted_at');
+            };
+            $q->whereNotExists($live)->orWhereExists(function ($x) use ($live) {
+                $live($x);
+                $x->where('pcm.day_close', 0);
             });
         })
         ->select('goods_out.*');
