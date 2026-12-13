@@ -195,7 +195,16 @@
               @if($vansale->so_reference)
                 <div class="ie-fact"><span class="k">SO no</span><div class="v">{{ $vansale->so_reference }}</div></div>
               @endif
-              <div class="ie-fact"><span class="k">Customer</span><div class="v" title="{{ $custName }}">{{ $custName ?: '—' }}</div></div>
+              @if(!$locked && empty($vansale->so_reference))
+                {{-- (2026-12-13) the customer can be changed: the ledger, outstanding and lines move to the new customer on save --}}
+                <div class="ie-field" style="margin:0;min-width:260px">
+                  <label for="customerPick">Customer</label>
+                  <select id="customerPick" style="width:100%"><option value="{{ $vansale->customer_id }}" selected>{{ $custName ?: '—' }}</option></select>
+                  <div id="customerNote" style="display:none;font-size:.74rem;color:#b45309;margin-top:3px">Prices are kept as they are; change them if this customer has other prices.</div>
+                </div>
+              @else
+                <div class="ie-fact"><span class="k">Customer</span><div class="v" title="{{ $custName }}">{{ $custName ?: '—' }}</div></div>
+              @endif
               @if($vanNames !== '')
                 <div class="ie-fact"><span class="k">Van</span><div class="v">{{ $vanNames }}</div></div>
               @endif
@@ -419,6 +428,17 @@ function num(selectorOrValue) {
 }
 
 $(document).ready(function () {
+    // (2026-12-13) change customer: search by name or code; the hidden customer_id is what is saved and priced with
+    if ($('#customerPick').length) {
+        var origCustomer = String($('#customer_id').val());
+        $('#customerPick').select2({
+            width: '100%', minimumInputLength: 1, placeholder: 'Search customer',
+            ajax: { url: @json(route('invoice.customer-search')), dataType: 'json', delay: 250, data: function (p) { return { q: p.term }; } }
+        }).on('change', function () {
+            $('#customer_id').val(this.value);
+            $('#customerNote').toggle(String(this.value) !== origCustomer);
+        });
+    }
     // Generates a fresh idempotency token - same approach as cancel_blade.php
     function generateIdempotencyToken() {
         if (window.crypto && crypto.randomUUID) {
