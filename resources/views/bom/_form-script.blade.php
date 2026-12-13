@@ -30,6 +30,25 @@ $(function () {
         });
     }
 
+    // (2026-12-13) header quantity: the lines are for this many units; show each line per 1 unit
+    const fmt = (n) => (Math.round(n * 10000) / 10000).toLocaleString(undefined, { maximumFractionDigits: 4 });
+    function refreshPer() {
+        const hq = parseFloat($('#bomQty').val());
+        const unit = $('#unit').val() ? $('#unit option:selected').text().trim() : 'unit';
+        const many = hq > 0 && hq !== 1;
+        $('.qty-h').text(hq > 0 ? 'Qty for ' + fmt(hq) + ' ' + unit : 'Qty');
+        $('#hqNote').html(hq > 0
+            ? (many ? 'Component and by-product quantities are for <b>' + $('<i>').text(fmt(hq) + ' ' + unit).html() + '</b>. Productions scale them to the quantity produced.'
+                    : 'Quantities are for <b>1 ' + $('<i>').text(unit).html() + '</b>. If a batch is easier to define (for example 50 KG), enter the batch size as the quantity made.')
+            : '<span style="color:#b91c1c;">Enter the quantity made (above zero).</span>');
+        $form.find('tr.line').each(function () {
+            const q = parseFloat($(this).find('.qty').val());
+            $(this).find('.per').text(many && q > 0 ? fmt(q / hq) + ' per 1 ' + unit : '');
+        });
+    }
+    $('#bomQty').on('input', refreshPer);
+    $form.on('input', '.qty', refreshPer);
+
     function refreshByReq() {
         const req = byRequired();
         $('#bySec').toggleClass('req', req);
@@ -59,7 +78,7 @@ $(function () {
             $('#unit').html(html);
             if (keep && $('#unit option[value="' + keep + '"]').length) $('#unit').val(keep);
             else if (units.length === 1) $('#unit').val(units[0].id);
-            unitCheck();
+            unitCheck(); refreshPer();
         });
     }
 
@@ -80,7 +99,7 @@ $(function () {
 
     $('#product_id').on('change', loadHeaderUnits);
     $('#work_center').on('change', function () { loadHeaderUnits(); refreshByReq(); });
-    $('#unit').on('change', unitCheck);
+    $('#unit').on('change', function () { unitCheck(); refreshPer(); });
 
     $form.on('change', '.line-product', function () {
         loadLineUnits($(this).closest('tr'));
@@ -93,12 +112,12 @@ $(function () {
             <td class="ln"></td>
             <td><select name="${pfx}_product_id[]" class="form-control form-control-sm line-product"></select></td>
             <td><select name="${pfx}_unit[]" class="form-control form-control-sm line-unit"><option value="">Unit</option></select></td>
-            <td><input type="number" step="any" min="0" name="${pfx}_quantity[]" class="form-control form-control-sm qty" value="1"></td>
+            <td><input type="number" step="any" min="0" name="${pfx}_quantity[]" class="form-control form-control-sm qty" value="1"><span class="per"></span></td>
             <td><button type="button" class="btn btn-sm btn-outline-danger btn-sm-icon remove-row" title="Remove"><i class="mdi mdi-close"></i></button></td>
         </tr>`);
         $tb.find('tr.empty').before($row);
         hydrate($row.find('.line-product'));
-        renumber();
+        renumber(); refreshPer();
         $row.find('.line-product').select2('open');
     });
 
@@ -116,6 +135,7 @@ $(function () {
         if (!out) problems.push('Select the product made.');
         if (!$('#work_center').val()) problems.push('Select the work center.');
         if (!$('#unit').val()) problems.push('Select the unit.');
+        if (!(parseFloat($('#bomQty').val()) > 0)) problems.push('Enter the quantity made (above zero).');
         if (!$('#production_area').val()) problems.push('Select the production area.');
 
         let comps = 0;
@@ -148,7 +168,7 @@ $(function () {
         $('#bomSave').prop('disabled', true).html('<i class="mdi mdi-loading mdi-spin"></i> Saving…');
     });
 
-    renumber(); refreshByReq(); unitCheck();
+    renumber(); refreshByReq(); unitCheck(); refreshPer();
     @if(empty($bom))
     if ($('#product_id').val()) loadHeaderUnits();
     @endif

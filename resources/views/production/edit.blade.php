@@ -452,7 +452,7 @@
                             <div class="pf-field span-1">
                                 <label class="required">Good Qty</label>
                                 <input type="text" class="form-control" placeholder="Quantity" name="quantity" required
-                                       value="{{ $production->quantity }}" id="mainQuantity" />
+                                       value="{{ $production->quantity }}" id="mainQuantity" data-damaged="{{ (float) ($production->damaged_quantity ?? 0) }}" />
                             </div>
                             <div class="pf-field span-1">
                                 <label title="Goes to the damage warehouse on confirm. Change it on the production edit page.">Damaged</label>
@@ -531,7 +531,7 @@
                                                         </select>
                                                     </td>
                                                     <td>
-                                                    <input type="hidden" class="form-control bom_base_quantity" name="bom_base_quantity[]" value="1" style="border:none;">
+                                                    <input type="hidden" class="form-control bom_base_quantity" name="bom_base_quantity[]" value="{{ $perUnit['c'][$details->id] ?? 0 }}" style="border:none;">
                                                         <input type="text" class="form-control bom_quantity" name="bom_quantity[]" value="{{ $details->bom_quantity }}" readonly style="text-align:right;">
                                                     </td>
                                                     <td>
@@ -575,7 +575,7 @@
                                                         </select>
                                                     </td>
                                                     <td>
-                                                    <input type="hidden" class="form-control by_base_quantity" name="by_base_quantity[]" value="1" style="border:none;">
+                                                    <input type="hidden" class="form-control by_base_quantity" name="by_base_quantity[]" value="{{ $perUnit['b'][$byDetail->id] ?? 0 }}" style="border:none;">
                                                         <input type="text" class="form-control by_quantity" name="by_quantity[]" value="{{ $byDetail->by_quantity }}" readonly style="text-align:right;">
                                                     </td>
                                                     <td>
@@ -1067,19 +1067,15 @@ $(document).ready(function() {
         window.initComponentSelect2($('#byProductsTable tbody tr:last-child'));
     });
     document.getElementById('mainQuantity').addEventListener('input', function() {
-    // Get the new quantity value
-    let quantity = parseFloat(this.value) || 1;  // Default to 1 if empty or invalid
-
-    // Update component quantities
-    document.querySelectorAll('.bom_quantity').forEach(function(input) {
-        let baseQuantity = parseFloat(input.closest('tr').querySelector('.bom_base_quantity').value) || 1;
-        input.value = (quantity * baseQuantity).toFixed(2);
-    });
-
-    // Update by-product quantities
-    document.querySelectorAll('.by_quantity').forEach(function(input) {
-        let baseQuantity = parseFloat(input.closest('tr').querySelector('.by_base_quantity').value) || 1;
-        input.value = (quantity * baseQuantity).toFixed(2);
+    // (2026-12-13) standard = (good + damaged) × quantity per 1 unit made (BOM line ÷ BOM header quantity)
+    let quantity = ((parseFloat(this.value) || 0) + (parseFloat(this.dataset.damaged) || 0)) || 1;
+    [['.bom_quantity', '.bom_base_quantity'], ['.by_quantity', '.by_base_quantity']].forEach(function (pair) {
+        document.querySelectorAll(pair[0]).forEach(function(input) {
+            let base = input.closest('tr').querySelector(pair[1]);
+            let per = base ? parseFloat(base.value) : NaN;
+            if (!(per > 0)) return;   // per-unit quantity not known: keep the line as it is
+            input.value = (quantity * per).toFixed(3);
+        });
     });
 });
 

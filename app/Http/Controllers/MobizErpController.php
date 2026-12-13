@@ -53158,12 +53158,12 @@ public function materialRequest_draftIndex(Request $request)
                 if ($isRaw($pid)) { $out[] = [$stepId, $types[$stepId][1] ?? '', $level, $pid, $uid, $qty]; continue; }
                 $bm = $bomFor($pid);
                 if (!$bm || isset($path[$pid]) || $level >= 10) continue;   // bought-in item, a loop, or too deep: nothing to request below it
-                // the component's quantity in its BOM's unit (the BOM is per 1 unit of the product)
+                // the component's quantity in its BOM's unit (the BOM's lines are for its header quantity of the product)
                 $f = $this->materialRequest_factors([$pid]);
                 $inBomUnit = ($bm->unit && $uid && (int) $bm->unit !== $uid && ($f[$pid][(int) $bm->unit]['f'] ?? 0) > 0)
                     ? $qty * ($f[$pid][$uid]['f'] ?? 1) / $f[$pid][(int) $bm->unit]['f'] : $qty;
                 foreach ($bm->lines as $l) {
-                    $next[] = [$pid, $level + 1, (int) $l->bom_product_id, (int) $l->bom_unit, $inBomUnit * (float) $l->bom_quantity, $path + [$pid => true]];
+                    $next[] = [$pid, $level + 1, (int) $l->bom_product_id, (int) $l->bom_unit, $inBomUnit * (float) $l->bom_quantity / $this->production_bomHeaderQty($bm), $path + [$pid => true]];
                 }
             }
             $queue = $next;
@@ -77193,6 +77193,7 @@ public function production_production_pending(Request $request)
         $store = Store::find(Auth::user()->store_id);
 
         return view('production.edit-production', [
+            'perUnit'    => $this->production_perUnitMap($production),
             'bom'        => $bom,
             'production' => $production,
             'products'   => $products,
@@ -77714,7 +77715,7 @@ public function production_edit($id)
             'productionCosts',
             'fifoPreview',
             'decimals'
-        ));
+        ) + ['perUnit' => $this->production_perUnitMap($production)]);
 
     } catch (\Exception $e) {
         return redirect()->back()->withErrors(['error' => $e->getMessage()]);
@@ -82651,7 +82652,7 @@ public function production_productionPlanGenerate(Request $request)
                 // per BOM batch, so using it here over-issued whenever the
                 // BOM was written for more than 1 unit. Old rows saved before
                 // base_quandity existed fall back to bom_quantity.
-                $perUnit      = (float) $component->base_quandity > 0 ? (float) $component->base_quandity : (float) $component->bom_quantity;
+                $perUnit      = $this->production_bomPerUnit($component->bom_quantity, $bom);   // (2026-12-13) ÷ BOM header quantity
                 $componentQty = round($orderQty * $perUnit, 3);
 
                 ProductionOrderDetail::create([
@@ -82668,7 +82669,7 @@ public function production_productionPlanGenerate(Request $request)
             // Production Order By-Product Details
             foreach ($byProducts as $byProduct) {
                 // Same rule as components: planned × per-unit quantity.
-                $perUnit      = (float) $byProduct->base_quandity > 0 ? (float) $byProduct->base_quandity : (float) $byProduct->by_quantity;
+                $perUnit      = $this->production_bomPerUnit($byProduct->by_quantity, $bom);
                 $byProductQty = round($orderQty * $perUnit, 3);
 
                 ProductionOrderByProductDetail::create([
@@ -82823,6 +82824,65 @@ public function production_productionPlanShow($id)
  * quantities are "per 1 unit", so a packing BOM in KG gives wrong component quantities.
  * Returns the problem as a sentence, or null when the BOM is fine.
  */
+/**
+ * (2026-12-13) BOM header quantity: the BOM's lines are for this many units of the product made
+ * (bom_master.quantity, in the BOM unit; 1 for BOMs saved before it could be changed).
+ */
+private function production_bomHeaderQty($bom): float
+{
+    $q = $bom ? (float) ($bom->quantity ?? 1) : 1.0;
+    return $q > 0 ? $q : 1.0;
+}
+
+/** Quantity of a BOM line for ONE unit of the product made: line quantity ÷ BOM header quantity. */
+private function production_bomPerUnit($lineQty, $bom): float
+{
+    return round((float) $lineQty / $this->production_bomHeaderQty($bom), 8);
+}
+
+/** Sets base_quandity (per 1 unit made) on fetched BOM component / by-product rows from their quantity ÷ header quantity. */
+private function production_bomSetPerUnit($rows, $bom, string $qtyCol)
+{
+    foreach ($rows as $r) {
+        $r->base_quandity = $this->production_bomPerUnit($r->{$qtyCol}, $bom);
+        $r->bom_header_qty = $this->production_bomHeaderQty($bom);
+    }
+    return $rows;
+}
+
+/**
+ * (2026-12-13) Per-1-unit quantity of each saved line of a production, for the edit / confirm pages
+ * (they rescale the standard quantity when the produced quantity changes; saved lines used 1 before,
+ * so a change of quantity set every standard to the produced quantity).
+ * From the production's BOM (line quantity ÷ header quantity) when the item + unit is on it,
+ * else from the production itself (standard ÷ good + damaged quantity).
+ * Returns ['c' => [detail id => per unit], 'b' => [...]].
+ */
+private function production_perUnitMap($production): array
+{
+    $bom = $production->bom_id ? Bom::find($production->bom_id) : null;
+    $made = (float) $production->quantity + (float) ($production->damaged_quantity ?? 0);
+    $fromBom = ['c' => [], 'b' => []];
+    if ($bom && (int) $bom->unit === (int) $production->unit) {
+        foreach (BomDetail::where('bom_master', $bom->id)->get(['bom_product_id', 'bom_unit', 'bom_quantity']) as $d) {
+            $fromBom['c'][$d->bom_product_id . '-' . $d->bom_unit] ??= $this->production_bomPerUnit($d->bom_quantity, $bom);
+        }
+        foreach (ByProductDetail::where('bom_master', $bom->id)->get(['by_product_id', 'by_unit', 'by_quantity']) as $d) {
+            $fromBom['b'][$d->by_product_id . '-' . $d->by_unit] ??= $this->production_bomPerUnit($d->by_quantity, $bom);
+        }
+    }
+    $out = ['c' => [], 'b' => []];
+    foreach ($production->detail ?? [] as $d) {
+        $out['c'][$d->id] = $fromBom['c'][$d->bom_product_id . '-' . $d->bom_unit]
+            ?? ($made > 0 ? round((float) $d->bom_quantity / $made, 8) : 0);
+    }
+    foreach ($production->bydetail ?? [] as $d) {
+        $out['b'][$d->id] = $fromBom['b'][$d->by_product_id . '-' . $d->by_unit]
+            ?? ($made > 0 ? round((float) $d->by_quantity / $made, 8) : 0);
+    }
+    return $out;
+}
+
 private function production_bomUnitProblem($bom): ?string
 {
     if (!$bom) return null;
@@ -82934,10 +82994,13 @@ public function production_bomIndex(Request $request)
                     . '</form></div>';
 
                 $uName = $unitNames[$bm->unit] ?? '—';
+                $hq = $this->production_bomHeaderQty($bm);   // (2026-12-13) header quantity shown with the unit
+                $hqTxt = rtrim(rtrim(number_format($hq, 4, '.', ''), '0'), '.');
                 $wrongUnit = isset($packWcs[$bm->work_center]) && !isset($packUnits[$bm->unit]);
                 $unitCell = $wrongUnit
                     ? '<span class="bom-miss" title="Packing work center: the BOM must produce in a packing unit"><i class="mdi mdi-alert-outline"></i> ' . $e($uName) . ' — not packing</span>'
                     : $e($uName);
+                $unitCell = ($hq != 1 ? '<b>' . $e($hqTxt) . '</b> ' : '') . $unitCell;
                 $data[] = [
                     $start + $i + 1,
                     '<a href="' . route('bom.edit', $bm->id) . '" style="font-weight:600;">' . $e($bm->invoice_no) . '</a>',
@@ -83048,6 +83111,10 @@ private function production_bomUnitsFor(array $productIds): array
 private function production_bomValidateLines(Request $request): array
 {
     $errors = [];
+    $hq = $request->input('quantity', 1);
+    if (!is_numeric($hq) || (float) $hq <= 0) {
+        $errors[] = 'Enter the quantity this BOM makes (above zero) — the component quantities are for that quantity.';
+    }
     $outputId = (int) $request->product_id;
     $ids = array_merge([$outputId], (array) $request->input('bom_product_id', []), (array) $request->input('by_product_id', []));
     $units = $this->production_bomUnitsFor($ids);
@@ -83177,7 +83244,7 @@ try {
         $bom->invoice_no = $invoice_no;
         $bom->product_id = $request->product_id;
         $bom->unit = $request->unit;
-        $bom->quantity = 1;
+        $bom->quantity = (float) $request->input('quantity', 1) > 0 ? (float) $request->input('quantity', 1) : 1;   // (2026-12-13) header quantity: the lines are for this many units
         $bom->work_center = $request->work_center;
         $bom->production_area = $request->production_area;
         $bom->store_id = Auth::user()->store_id;
@@ -83206,7 +83273,7 @@ try {
                 // base_quandity = quantity per ONE unit of output
                 // (bom_quantity is for the whole BOM quantity). Production
                 // create and the production plan both multiply by this.
-                $baseQuantity = $bomQuantity;   // BOM quantity is always 1
+                $baseQuantity = $this->production_bomPerUnit($bomQuantity, $bom);
                 
                 // Create component detail
                 $detail = new BomDetail;
@@ -83240,8 +83307,8 @@ try {
                     continue;
                 }
                 
-                // Calculate base quantity
-                $baseQuantity = $byQuantity;   // BOM quantity is always 1
+                // per ONE unit of output
+                $baseQuantity = $this->production_bomPerUnit($byQuantity, $bom);
                 
                 // Create by-product detail
                 $detail = new ByProductDetail;
@@ -83349,6 +83416,9 @@ public function production_getProductDetails(Request $request, $product_id)
         ->select('bom_by_product_detail.*', 'units.name as unit_name', 'products.name as product_name')
         ->where('bom_by_product_detail.bom_master', $bom->id)
         ->get();
+    // (2026-12-13) per 1 unit made: line quantity ÷ BOM header quantity
+    $this->production_bomSetPerUnit($components, $bom, 'bom_quantity');
+    $this->production_bomSetPerUnit($byProducts, $bom, 'by_quantity');
 
     $bomList    = Bom::where('product_id', $product_id)->get();
     // (2026-11-08) only BOMs of the current shift's production area (plus the one selected)
@@ -83479,6 +83549,9 @@ $byProducts = ByProductDetail::join(
     )
     ->where('bom_by_product_detail.bom_master', $selectedBom->id)
     ->get();
+// (2026-12-13) per 1 unit made: line quantity ÷ BOM header quantity
+$this->production_bomSetPerUnit($components, $selectedBom, 'bom_quantity');
+$this->production_bomSetPerUnit($byProducts, $selectedBom, 'by_quantity');
 
 // BOM List for dropdown
 $bomList = Bom::where('product_id', $product_id)->get();
@@ -83711,7 +83784,7 @@ public function production_bomUpdate(Request $request, $id)
             // BOM no. is never changed from the form.
             $bom->product_id      = $request->product_id;
             $bom->unit            = $request->unit;
-            $bom->quantity        = 1;
+            $bom->quantity        = (float) $request->input('quantity', 1) > 0 ? (float) $request->input('quantity', 1) : 1;   // (2026-12-13) header quantity
             $bom->work_center     = $request->work_center;
             $bom->production_area = $request->production_area;
             $bom->save();
@@ -83730,7 +83803,7 @@ public function production_bomUpdate(Request $request, $id)
                 $detail->bom_product_id = $pid;
                 $detail->bom_unit       = $unit;
                 $detail->bom_quantity   = $qty;
-                $detail->base_quandity  = $qty;   // BOM quantity is always 1
+                $detail->base_quandity  = $this->production_bomPerUnit($qty, $bom);   // per 1 unit made
                 $detail->store_id       = Auth::user()->store_id;
                 $detail->save();
                 $c++;
@@ -83747,7 +83820,7 @@ public function production_bomUpdate(Request $request, $id)
                 $detail->by_product_id = $pid;
                 $detail->by_unit       = $unit;
                 $detail->by_quantity   = $qty;
-                $detail->base_quandity = $qty;
+                $detail->base_quandity = $this->production_bomPerUnit($qty, $bom);
                 $detail->store_id      = Auth::user()->store_id;
                 $detail->save();
                 $b++;
@@ -85336,7 +85409,7 @@ public function production_recycleReverseBom(Request $request)
             $unitNames = Unit::whereIn('id', $details->pluck('bom_unit'))->pluck('name', 'id');
 
             foreach ($details as $d) {
-                $perUnit = (float) $d->base_quandity > 0 ? (float) $d->base_quandity : (float) $d->bom_quantity / $bomQty;
+                $perUnit = (float) $d->bom_quantity / $bomQty;   // (2026-12-13) per 1 unit: ÷ BOM header quantity
                 $components[] = [
                     'product_id'  => $d->bom_product_id,
                     'name'        => $names[$d->bom_product_id] ?? ('#' . $d->bom_product_id),
@@ -88437,6 +88510,8 @@ public function production_printJobUpdateProgress(Request $request, $id)
                 : ['bom_no' => null, 'component' => [], 'byproduct' => []],
             'bomByProductProblem' => ($production && $this->production_paIsCorrection($pa->type) && (int) $pa->status === 1)
                 ? $this->production_paBomByProductProblem($production) : null,
+            // (2026-12-13) quantities per the BOM for the corrected produced quantity (BOM line ÷ BOM header quantity)
+            'perBom'      => ($production && $this->production_paIsCorrection($pa->type)) ? $this->production_paPerBom($production) : null,
             'orders'      => $orders,
             'orderNames'  => $orderNames ?? collect(),
             'startable'   => $startable,
@@ -88502,6 +88577,26 @@ public function production_printJobUpdateProgress(Request $request, $id)
      * A correction can only add / swap in items that are on the BOM.
      */
     /** (2026-11-08) Production area (warehouse) of a production: its shift's production store. */
+    /**
+     * (2026-12-13) Correction: each BOM item's quantity for 1 unit made (line ÷ BOM header quantity), keyed
+     * "item-unit", with the BOM unit and the production's damaged quantity (components are for good + damaged).
+     */
+    private function production_paPerBom(Production $production): ?array
+    {
+        $bi = $this->production_paBomItems($production);
+        $bom = $bi['bom_id'] ? Bom::find($bi['bom_id']) : null;
+        if (!$bom) return null;
+        $out = ['bom_no' => $bom->invoice_no, 'unit' => (int) $bom->unit, 'hq' => $this->production_bomHeaderQty($bom),
+            'damaged' => (float) ($production->damaged_quantity ?? 0), 'component' => [], 'byproduct' => []];
+        foreach (BomDetail::where('bom_master', $bom->id)->get(['bom_product_id', 'bom_unit', 'bom_quantity']) as $d) {
+            $out['component'][$d->bom_product_id . '-' . $d->bom_unit] ??= $this->production_bomPerUnit($d->bom_quantity, $bom);
+        }
+        foreach (ByProductDetail::where('bom_master', $bom->id)->get(['by_product_id', 'by_unit', 'by_quantity']) as $d) {
+            $out['byproduct'][$d->by_product_id . '-' . $d->by_unit] ??= $this->production_bomPerUnit($d->by_quantity, $bom);
+        }
+        return $out;
+    }
+
     private function production_paAreaOf(Production $production): ?int
     {
         $area = $production->shift_id ? Shift::whereKey($production->shift_id)->value('production_store') : null;

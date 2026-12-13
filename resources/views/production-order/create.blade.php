@@ -383,7 +383,7 @@ $(document).ready(function() {
                     if (response.components && response.components.length > 0) {
                         response.components.forEach(function(component) {
                             // Calculate actual quantity based on main quantity
-                            let baseQuantity = parseFloat(component.bom_quantity) || 0;
+                            let baseQuantity = parseFloat(component.base_quandity) || 0;   // per 1 unit made (BOM line ÷ BOM header quantity)
                             let actualQuantity = mainQuantity * baseQuantity;
                             
                             $('#componentTable tbody').append(`
@@ -412,7 +412,7 @@ $(document).ready(function() {
                     if (response.byProducts && response.byProducts.length > 0) {
                         response.byProducts.forEach(function(byProduct) {
                             // Calculate actual quantity based on main quantity
-                            let baseQuantity = parseFloat(byProduct.by_quantity) || 0;
+                            let baseQuantity = parseFloat(byProduct.base_quandity) || 0;
                             let actualQuantity = mainQuantity * baseQuantity;
                             
                             $('#byProductsTable tbody').append(`

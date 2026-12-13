@@ -8,9 +8,13 @@
     $mandatory = $center && (int) ($center->by_product_required ?? 0) === 1;
     $isPack    = $center && in_array(strtolower((string) $center->is_packing), ['yes', '1'], true);
     $fmt = fn ($n) => rtrim(rtrim(number_format((float) $n, 4, '.', ''), '0'), '.');
+    $hq  = (float) $bom->quantity > 0 ? (float) $bom->quantity : 1;   // (2026-12-13) header quantity
+    $many = abs($hq - 1) > 0.00001;
 @endphp
 <style>
-    .bomv .pf-grid { grid-template-columns: 2fr 1.2fr 0.8fr 1.2fr 1fr; }
+    .bomv .pf-grid { grid-template-columns: 2fr 1.2fr 1fr 1.2fr 1fr; }
+    .bomv .pf-table td.per { text-align:right; font-variant-numeric:tabular-nums; color:#475569; width:140px; }
+    .bomv .pf-table th.per { text-align:right; width:140px; }
     .bomv .pf-field .val { font-size:14px; font-weight:600; color:#0f172a; padding-top:2px; }
     .bomv .sec { margin-top:14px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; overflow:hidden; }
     .bomv .sec-h { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
@@ -41,7 +45,7 @@
                     <div class="pf-toolbar">
                         <div>
                             
-                            <div class="pf-sub">Quantities are for 1 {{ $unitName ?? 'unit' }} of the product made.</div>
+                            <div class="pf-sub">Quantities are for {{ $fmt($hq) }} {{ $unitName ?? 'unit' }} of the product made{{ $many ? ' — productions scale them to the quantity produced' : '' }}.</div>
                         </div>
                         <div class="actions">
                             <a href="{{ route('bom.edit', $bom->id) }}" class="btn btn-sm btn-primary"><i class="mdi mdi-pencil"></i> Edit</a>
@@ -73,7 +77,7 @@
                                     @if($isPack)<span class="tag">Packing</span>@endif
                                 </div>
                             </div>
-                            <div class="pf-field"><label>Unit</label><div class="val" @if(!empty($unitProblem)) style="color:#b91c1c;" @endif>{{ $unitName ?? '—' }}@if(!empty($unitProblem)) <span class="tag mand">not a packing unit</span>@endif</div></div>
+                            <div class="pf-field"><label>Makes</label><div class="val" @if(!empty($unitProblem)) style="color:#b91c1c;" @endif>{{ $fmt($hq) }} {{ $unitName ?? '—' }}@if(!empty($unitProblem)) <span class="tag mand">not a packing unit</span>@endif</div></div>
                             <div class="pf-field"><label>Production area</label><div class="val" @if(!empty($areaProblem)) style="color:#b91c1c;" @endif>{{ $bom->productionarea->name ?? 'Not set' }}</div></div>
                             <div class="pf-field"><label>Created</label><div class="val">{{ $bom->in_date ? sys_date($bom->in_date) : '—' }}</div></div>
                         </div>
@@ -93,7 +97,7 @@
                                 @if($req)<span class="tag mand">Mandatory for this work center</span>@endif
                             </div>
                             <table class="table pf-table">
-                                <thead><tr><th>#</th><th>Product</th><th>Type</th><th>Unit</th><th>Qty / unit</th></tr></thead>
+                                <thead><tr><th>#</th><th>Product</th><th>Type</th><th>Unit</th><th>Qty for {{ $fmt($hq) }} {{ $unitName ?? 'unit' }}</th>@if($many)<th class="per">Per 1 {{ $unitName ?? 'unit' }}</th>@endif</tr></thead>
                                 <tbody>
                                 @forelse($rows as $i => $r)
                                     <tr>
@@ -102,9 +106,10 @@
                                         <td>{{ $r->product_type ?? '—' }}</td>
                                         <td>{{ $r->unit ?? '—' }}</td>
                                         <td>{{ $fmt($r->qty) }}</td>
+                                        @if($many)<td class="per">{{ $fmt($r->qty / $hq) }}</td>@endif
                                     </tr>
                                 @empty
-                                    <tr class="empty"><td colspan="5">No {{ strtolower($title) }}.</td></tr>
+                                    <tr class="empty"><td colspan="{{ $many ? 6 : 5 }}">No {{ strtolower($title) }}.</td></tr>
                                 @endforelse
                                 </tbody>
                             </table>

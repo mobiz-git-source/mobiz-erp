@@ -19,6 +19,12 @@
     }
     $q3 = fn ($v) => number_format((float) $v, 3);
 @endphp
+<style>
+    .pa-bom { display:block; font-size:11px; color:#1d4ed8; text-align:right; margin-top:2px; font-variant-numeric:tabular-nums; }
+    .pa-bom.off { color:#94a3b8; }
+    .pa-bomline { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; font-size:12px; color:#334155;
+        background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:8px 10px; margin:8px 0; }
+</style>
 <div class="main-panel mz-panel">
   <div class="content-wrapper">
     <div class="mz mz-skin">
@@ -302,9 +308,13 @@
                                         @endif
                                         <td class="num-col">
                                             @if($editable)
-                                                <input type="number" step="0.001" min="0" class="form-control form-control-sm pa-new" style="text-align:right;"
+                                                <input type="number" step="0.001" min="0" class="form-control form-control-sm pa-new {{ $i->line_type === 'product' ? 'pa-produced' : '' }}" style="text-align:right;"
                                                        name="new_qty[{{ $i->id }}]" value="{{ old('new_qty.' . $i->id, $i->new_qty) }}"
-                                                       data-old="{{ $i->old_qty }}">
+                                                       data-old="{{ $i->old_qty }}" data-row="{{ $i->id }}">
+                                                @if(!empty($perBom) && $i->line_type !== 'product' && in_array($pa->type, ['correction', 'correction_nostock']))
+                                                    <span class="pa-bom" data-line="{{ $i->line_type }}" data-row="{{ $i->id }}"
+                                                          data-item="{{ $i->new_item_id ?: $i->item_id }}" data-unit="{{ $newUnit }}"></span>
+                                                @endif
                                             @else
                                                 {{ $q3($i->new_qty) }}
                                             @endif
@@ -386,6 +396,13 @@
                                 <div class="pf-note">Posting fixes these quantities and lets the production be confirmed now. At End Shift they are taken off the counted totals; the rest is shared across the other productions.</div>
                             @endif
 
+                            @if($editable && !empty($perBom) && in_array($pa->type, ['correction', 'correction_nostock']))
+                                <div class="pa-bomline">
+                                    <span>BOM {{ $perBom['bom_no'] }} makes {{ rtrim(rtrim(number_format($perBom['hq'], 4, '.', ''), '0'), '.') }} {{ $units[$perBom['unit']] ?? \App\Models\Unit::whereKey($perBom['unit'])->value('name') }}.
+                                        The figure under each quantity is what the BOM uses for the correct produced quantity{{ $perBom['damaged'] > 0 ? ' plus ' . ($perBom['damaged'] + 0) . ' damaged' : '' }}.</span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="paUseBom"><i class="mdi mdi-calculator-variant-outline"></i> Use BOM quantities</button>
+                                </div>
+                            @endif
                             @if($editable)
                                 <div class="submitbutton" style="gap:8px;">
                                     <button type="submit" class="btn btn-outline-primary"><i class="mdi mdi-content-save"></i> Save</button>
@@ -565,6 +582,52 @@ if (window.jQuery && jQuery.fn.select2 && document.getElementById('paOrder')) {
         .on('select2:select', function () { this.form.submit(); });
 }
 </script>
+@if(!empty($perBom))
+<script>
+// (2026-12-13) correction: quantity per the BOM for the corrected produced quantity (BOM line ÷ BOM header quantity)
+(function () {
+    var B = @json($perBom), produced = document.querySelector('.pa-produced');
+    if (!produced) return;
+    function cur(el, sel, fallback) { var x = sel ? document.querySelector(sel) : null; return x && x.value ? x.value : fallback; }
+    function bomQty(span) {
+        var row = span.dataset.row;
+        var pu = cur(null, '#pa-unit-' + produced.dataset.row, String(B.unit));
+        if (String(pu) !== String(B.unit)) return null;   // produced in another unit than the BOM
+        var item = cur(null, '.pa-item[data-row="' + row + '"]', span.dataset.item);
+        var unit = cur(null, '#pa-unit-' + row, span.dataset.unit);
+        var per = (B[span.dataset.line] || {})[item + '-' + unit];
+        if (per === undefined) return undefined;
+        return ((parseFloat(produced.value) || 0) + (parseFloat(B.damaged) || 0)) * per;
+    }
+    function paint() {
+        document.querySelectorAll('.pa-bom').forEach(function (span) {
+            var q = bomQty(span);
+            span.textContent = q === null ? 'BOM: produced unit differs' : (q === undefined ? 'Not on the BOM in this unit' : 'BOM: ' + q.toFixed(3));
+            span.classList.toggle('off', q === null || q === undefined);
+        });
+    }
+    document.addEventListener('input', function (e) { if (e.target === produced) paint(); });
+    document.addEventListener('change', function (e) { if (e.target.matches('select')) paint(); });
+    if (window.jQuery) jQuery(document).on('change', '.pa-item', function () { setTimeout(paint, 400); });
+    var btn = document.getElementById('paUseBom');
+    if (btn) btn.addEventListener('click', function () {
+        var n = 0;
+        document.querySelectorAll('.pa-bom').forEach(function (span) {
+            var q = bomQty(span);
+            if (typeof q !== 'number') return;
+            var input = document.querySelector('.pa-new[data-row="' + span.dataset.row + '"]');
+            if (!input) return;
+            input.value = q.toFixed(3);
+            input.dispatchEvent(new Event('input'));
+            n++;
+        });
+        btn.innerHTML = '<i class="mdi mdi-check"></i> ' + n + ' line' + (n === 1 ? '' : 's') + ' set from the BOM';
+        setTimeout(function () { btn.innerHTML = '<i class="mdi mdi-calculator-variant-outline"></i> Use BOM quantities'; }, 2500);
+    });
+    paint();
+})();
+</script>
+@endif
 <script>
 (function () {
     var dec = {{ (int) $decimals }};

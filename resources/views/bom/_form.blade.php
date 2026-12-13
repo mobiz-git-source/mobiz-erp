@@ -20,6 +20,7 @@
 
     $hdrProduct = old('product_id', $bom->product_id ?? null);
     $hdrUnit    = old('unit', $bom->unit ?? null);
+    $hdrQty     = old('quantity', $bom && (float) $bom->quantity > 0 ? (float) $bom->quantity + 0 : 1);
     $hdrWc      = old('work_center', $bom->work_center ?? null);
     $hdrArea    = old('production_area', $bom->production_area ?? null);
 
@@ -38,7 +39,11 @@
 @endphp
 
 <style>
-    .bomf .pf-grid { grid-template-columns: 2fr 1.3fr 1fr 1.2fr 0.8fr; }
+    .bomf .pf-grid { grid-template-columns: 2fr 1.3fr 0.8fr 1fr 1.2fr 0.8fr; }
+    .bomf .hq input { text-align:right; font-weight:600; }
+    .bomf .per { display:block; font-size:11px; color:#64748b; text-align:right; margin-top:2px; min-height:14px; font-variant-numeric:tabular-nums; }
+    .bomf .hq-note { font-size:12px; color:#475569; margin-top:8px; }
+    .bomf .hq-note b { color:#0f172a; }
     .bomf .sec { margin-top:14px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; }
     .bomf .sec-h { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border-bottom:1px solid #e2e8f0; background:#f8fafc; border-radius:10px 10px 0 0; }
     .bomf .sec-h h6 { margin:0; font-size:13px; font-weight:700; color:#0f172a; }
@@ -48,7 +53,7 @@
     .bomf .pf-table { margin:0; table-layout:fixed; }
     .bomf .pf-table th:nth-child(1) { width:40px; }
     .bomf .pf-table th:nth-child(3) { width:170px; }
-    .bomf .pf-table th:nth-child(4) { width:130px; }
+    .bomf .pf-table th:nth-child(4) { width:150px; }
     .bomf .pf-table th:nth-child(5) { width:48px; }
     .bomf .pf-table td { vertical-align:middle; }
     .bomf .pf-table td input.qty { text-align:right; }
@@ -69,7 +74,7 @@
 <div class="pf-toolbar">
     <div>
         <h4 class="card-title" style="margin:0;">{{ $isEdit ? 'Edit BOM ' . $bom->invoice_no : 'New bill of materials' }}</h4>
-        <div class="pf-sub">Quantities are for 1 unit of the product made.</div>
+        <div class="pf-sub">Enter what goes into the quantity made — for example the components of one 50 KG batch.</div>
     </div>
     @include('partials.back-link', ['url' => url('bom/list')])
 </div>
@@ -85,7 +90,7 @@
 @endif
 @if ($isEdit && !empty($unitProblem))
     <div class="alert alert-danger" style="margin-bottom:12px;"><i class="mdi mdi-block-helper"></i> <strong>Wrong unit.</strong> {{ $unitProblem }}
-        Pick a packing unit below (set it up on the product first if it is missing) and update the BOM — remember the quantities are per 1 of the new unit.</div>
+        Pick a packing unit below (set it up on the product first if it is missing) and update the BOM — remember the quantities are for the quantity made in the new unit.</div>
 @endif
 @if ($isEdit && ($usedBy ?? 0))
     <div class="pf-warn" style="margin:0 0 12px;"><i class="mdi mdi-information-outline"></i>
@@ -96,7 +101,6 @@
     @csrf
     @if($isEdit) @method('PUT') @endif
     <input type="hidden" name="idempotency_token" value="{{ \Illuminate\Support\Str::uuid() }}">
-    <input type="hidden" name="quantity" value="1">
 
     <div class="pf-header">
         <div class="pf-grid">
@@ -129,6 +133,10 @@
                     @endforeach
                 </select>
             </div>
+            <div class="pf-field hq">
+                <label for="bomQty">Quantity made <span style="color:#dc2626">*</span></label>
+                <input type="number" step="any" min="0" name="quantity" id="bomQty" class="form-control form-control-sm" value="{{ $hdrQty }}" required>
+            </div>
             <div class="pf-field">
                 <label>Production area <span style="color:#dc2626">*</span></label>
                 <select name="production_area" id="production_area" class="form-control form-control-sm">
@@ -143,6 +151,7 @@
                 <input type="text" class="form-control form-control-sm" value="{{ $isEdit ? $bom->invoice_no : 'New' }}" readonly tabindex="-1">
             </div>
         </div>
+        <div class="hq-note" id="hqNote"></div>
         <div class="note info" id="packNote"><i class="mdi mdi-package-variant"></i> Packing work center — only packing units are listed, and the product must be a Finished product.</div>
         <div class="note err" id="unitNote"></div>
     </div>
@@ -157,7 +166,7 @@
             </div>
             @if($pfx === 'by')<div class="note warn" id="byReqNote" style="margin:8px 12px 0;"><i class="mdi mdi-alert-outline"></i> This work center requires at least one by-product. The BOM can't be saved without one.</div>@endif
             <table class="table pf-table" id="{{ $tid }}">
-                <thead><tr><th>#</th><th>Product</th><th>Unit</th><th style="text-align:right;">Qty / unit</th><th></th></tr></thead>
+                <thead><tr><th>#</th><th>Product</th><th>Unit</th><th style="text-align:right;" class="qty-h">Qty</th><th></th></tr></thead>
                 <tbody>
                 @foreach($rows as $r)
                     <tr class="line">
@@ -175,7 +184,7 @@
                                 @endforeach
                             </select>
                         </td>
-                        <td><input type="number" step="any" min="0" name="{{ $pfx }}_quantity[]" class="form-control form-control-sm qty" value="{{ $r['qty'] }}"></td>
+                        <td><input type="number" step="any" min="0" name="{{ $pfx }}_quantity[]" class="form-control form-control-sm qty" value="{{ $r['qty'] }}"><span class="per"></span></td>
                         <td><button type="button" class="btn btn-sm btn-outline-danger btn-sm-icon remove-row" title="Remove"><i class="mdi mdi-close"></i></button></td>
                     </tr>
                 @endforeach
