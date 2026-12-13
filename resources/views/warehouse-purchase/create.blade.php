@@ -111,7 +111,7 @@
     </div>
 @endif
                     <!-- Form Start -->
-                    <form class="form-sample" action="{{ route('warehouse-purchase.store') }}" method="post" id="formId">
+                    <form class="form-sample" action="{{ route('warehouse-purchase.store') }}" method="post" id="formId" enctype="multipart/form-data">
                         {{ csrf_field() }}
 
                         <!-- ── Copy from Previous PI Modal ──────────────────────── -->
@@ -408,6 +408,12 @@
                         <div class="mt-3">
                             <label for="narration">Narration:</label>
                             <input type="text" class="form-control" id="narration" name="narration">
+                        </div>
+                        {{-- (2026-12-13) files on the purchase: supplier invoice, policy, contract... (more can be added later on the purchase page) --}}
+                        <div class="mt-3">
+                            <label for="wpFiles">Attach documents <small class="text-muted">(supplier invoice, policy, contract; PDF, pictures, Word, Excel; up to 10 files, 20 MB each)</small></label>
+                            <input type="file" class="form-control" id="wpFiles" name="files[]" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx,.xls,.xlsx,.csv,.txt,.eml,.msg">
+                            <small class="text-muted">Renewing an insurance, rent or licence? After saving, the purchase page asks for its new document (reference and expiry) so the expiry alerts move to the new date.</small>
                         </div>
                         {{-- (2026-11-14) No VAT on this purchase: every line 0% VAT, reason required --}}
                         @php $wpNoVat = (bool) old('no_vat', false); @endphp
