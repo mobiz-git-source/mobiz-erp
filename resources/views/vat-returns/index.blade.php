@@ -101,6 +101,7 @@
               <div class="vr-f"><label>VAT payable (owed to authority)</label>{!! $sel('payable_account_id', $settings->payable_account_id) !!}</div>
               <div class="vr-f"><label>VAT refund receivable</label>{!! $sel('refund_account_id', $settings->refund_account_id) !!}</div>
               <div class="vr-f"><label>Penalty expense</label>{!! $sel('penalty_account_id', $settings->penalty_account_id, false) !!}</div>
+              <div class="vr-f"><label>Card service charge expense</label>{!! $sel('service_charge_account_id', $settings->service_charge_account_id ?? null, false) !!}</div>
             </div>
             <p class="vr-muted" style="margin:10px 0">Filing posts Dr Output VAT, Cr Input VAT for the period, and the difference to <b>VAT payable</b> (or <b>refund receivable</b>). Choosing the Output VAT account as "VAT payable" keeps today's practice of paying VAT against Output VAT.</p>
             <button class="vr-btn pri" type="submit">Save settings</button>
