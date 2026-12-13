@@ -10,6 +10,8 @@
     $userNames = $vansale->user ? $vansale->user->pluck('name')->filter()->implode(', ') : '';
     $subTotal = $vansale->total - $vansale->discount;
     $backUrl  = \Illuminate\Support\Facades\Route::has('invoice.index') ? route('invoice.index') : url()->previous();
+    // (2026-12-13) the invoice's view page (print from there): one page for every sale, POS opens it too
+    $viewUrl  = strtoupper((string) $vansale->bill_type) === 'POS' ? url('pos-sales.view/' . $vansale->id) : url('vanrsale/' . $vansale->id . '/view?record_type=invoice');
 @endphp
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
 <style>
@@ -125,7 +127,7 @@
       {{-- header --}}
       <div class="ie-head">
         <div>
-          <h1>Edit invoice <span class="ie-no">{{ $vansale->invoice_no }}</span>
+          <h1>Edit invoice <a class="ie-no" href="{{ $viewUrl }}" target="_blank" title="Open the invoice (view / print)" style="color:inherit;text-decoration:underline dotted">{{ $vansale->invoice_no }}</a>
             @if($isPendingApproval)
               <span class="ie-pill wait">Awaiting approval</span>
             @elseif($hasAllocation)
@@ -138,10 +140,16 @@
             {{ $custName ?: 'Cash / no customer' }} &middot; {{ sys_date($vansale->in_date) }}
           </div>
         </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="ie-back" href="{{ $viewUrl }}" target="_blank">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2M6 14h12v7H6z"/></svg>
+          View / print
+        </a>
         <a class="ie-back" href="{{ $backUrl }}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
           Back to invoices
         </a>
+        </div>
       </div>
 
       {{-- messages --}}
@@ -196,7 +204,7 @@
           <div class="ie-card-h"><h2>Document</h2></div>
           <div class="ie-card-b">
             <div class="ie-facts">
-              <div class="ie-fact"><span class="k">Invoice no</span><div class="v">{{ $vansale->invoice_no }}</div></div>
+              <div class="ie-fact"><span class="k">Invoice no</span><div class="v"><a href="{{ $viewUrl }}" target="_blank" title="Open the invoice (view / print)" style="color:var(--accent)">{{ $vansale->invoice_no }}</a></div></div>
               @if($vansale->so_reference)
                 <div class="ie-fact"><span class="k">SO no</span><div class="v">{{ $vansale->so_reference }}</div></div>
               @endif
