@@ -933,7 +933,7 @@ $(function () {
   $(document).on('keydown', '.sr-refund-input', function (e) {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();
   });
-  $('#supplierRefundForm').on('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+  $('#supplierRefundForm').on('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault(); });
 
   $('#supplierRefundForm').on('submit', function (e) {
     const btn = $('#sr_submitBtn');

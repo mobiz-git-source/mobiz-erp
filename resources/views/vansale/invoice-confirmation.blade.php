@@ -1119,7 +1119,7 @@ $('#vat_toggle').on('change', function() {
     $('.mrp, .quantity').trigger('change');
 });
 document.querySelector('.form-sample').addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && event.target.tagName !== 'TEXTAREA') {
             event.preventDefault();
         }
     });
