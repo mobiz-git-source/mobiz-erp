@@ -20,7 +20,6 @@ class Kernel extends ConsoleKernel
         // Schedule CallGetCustomersXactAPI to run every minute
         // $schedule->command('command:get-customers')->everyThreeMinutes();
         //  $schedule->command('sales-orders:sync')->everyThreeMinutes();
-        //  $schedule->command('stock:update')->everyThreeMinutes();
         // $schedule->command('fetch:customer-balances')->everyThreeMinutes();
         // $schedule->command('check:inactive-leads')->daily();
 

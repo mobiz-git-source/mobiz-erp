@@ -14,3 +14,4 @@ matching table here in the same pull request, or take a fresh dump:
 
 Not yet in this snapshot (run after it was taken): 83 (ledger dr/cr to decimal(15,3)),
 84 (latin1 tables to utf8mb4, indexes on goods_out_return_detail and work_center_labor_allocation_details).
+Already taken out of this snapshot: xact_closing_stocks (old outside stock sync, dropped by SQL 86).
