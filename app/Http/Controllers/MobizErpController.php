@@ -47481,13 +47481,22 @@ $currencyDecimals = \App\Models\Currancy::Store()
         ->where('is_default', 1)
         ->whereNull('deleted_at')
         ->value('no_of_decimals') ?? 2;
+    // (2026-12-13) files on the purchase, and the renewable asset types on it (their company document)
+    $pdReady = \App\Http\Controllers\PurchaseDocController::ready();
+    $purchaseFiles = $pdReady ? DB::table('purchase_documents as d')->leftJoin('users as u', 'u.id', '=', 'd.user_id')
+        ->where('d.store_id', Auth::user()->store_id)->where('d.purchase_id', $purchase->id)->whereNull('d.deleted_at')
+        ->orderBy('d.id')->get(['d.id', 'd.original_name', 'd.size_bytes', 'd.created_at', 'u.name as user_name']) : collect();
+    $renewables = \App\Http\Controllers\PurchaseDocController::renewables($purchase);
+    $dmsTypes = $renewables->isNotEmpty() ? DmsType::where('store_id', Auth::user()->store_id)->where('type', 'company')->orderBy('name')->get(['id', 'name']) : collect();
+    $docUsers = $renewables->isNotEmpty() ? User::where('store_id', Auth::user()->store_id)->orderBy('name')->get(['id', 'name']) : collect();
     return view('warehouse-purchase.view', compact(
         'purchase',           // ← Add this
         'purchaseDetail', 
         'accrualData', 
         'productAccrualTotals',
         'employeeDeductions',
-        'currencyDecimals'
+        'currencyDecimals',
+        'pdReady', 'purchaseFiles', 'renewables', 'dmsTypes', 'docUsers'
     ));
 }
 
@@ -47791,6 +47800,8 @@ if ($employeeAccruals->count() > 0) {
         'stocks.*.total' => 'required|numeric|min:0',
     ]);
 
+    $request->validate(\App\Http\Controllers\PurchaseDocController::fileRules(), \App\Http\Controllers\PurchaseDocController::fileMessages());   // (2026-12-13) attached files
+
     // (2026-11-14) "No VAT on this purchase": every line's VAT is 0
     [$noVat, $noVatReason] = $this->warehouse_purchaseNoVatInput($request);
 
@@ -47799,7 +47810,8 @@ if ($employeeAccruals->count() > 0) {
         return redirect()->back()->withInput()->withErrors(['vat' => $vatError])->with('error', $vatError);
     }
 
-    DB::transaction(function () use ($request, $noVat, $noVatReason) {
+    $savedPurchase = null;
+    DB::transaction(function () use ($request, $noVat, $noVatReason, &$savedPurchase) {
         $total = (float) str_replace(',', '', $request->total);
         $discount = (float) str_replace(',', '', $request->discount);
         $total_tax = (float) str_replace(',', '', $request->total_tax);
@@ -47817,7 +47829,7 @@ if ($employeeAccruals->count() > 0) {
         $invoice_no = InvoiceNumber::nextInvoiceNumber('purchase', Auth::user()->store_id);
         $status = 1;
 
-        $purchase = Purchase::create([
+        $purchase = $savedPurchase = Purchase::create([
             'warehouse_id'      => 0,
             'in_date'           => $request->in_date,
             'supplier_id'       => $request->supplier_id,
@@ -47974,6 +47986,20 @@ if (!$purchaseDetailId) {
 
     });
 
+    // (2026-12-13) the attached files, and the renewable asset types bought here: open the purchase to renew their document
+    if ($savedPurchase) {
+        $nFiles = \App\Http\Controllers\PurchaseDocController::saveFiles($savedPurchase, (array) $request->file('files', []));
+        // due: no document yet, the document ends before the period paid, or it expires soon
+        $due = \App\Http\Controllers\PurchaseDocController::renewables($savedPurchase)->filter(fn ($r) => $r->due
+            || \Carbon\Carbon::parse($r->doc->expired_date)->lte(now()->addDays(max(60, (int) ($r->doc->remind_days ?: 30)))));
+        if ($due->isNotEmpty()) {
+            return redirect()->route('warehouse-purchase.view', $savedPurchase->id)->with('success', 'Purchase ' . $savedPurchase->invoice_no . ' created'
+                . ($nFiles ? ' with ' . $nFiles . ' file' . ($nFiles === 1 ? '' : 's') : '') . '. Renew the document of ' . $due->pluck('name')->implode(', ') . ' below.');
+        }
+        if ($nFiles) {
+            return redirect()->route('warehouse-purchase/list')->with('success', 'Purchase Invoice Created Successfully, with ' . $nFiles . ' file' . ($nFiles === 1 ? '' : 's') . '.');
+        }
+    }
     return redirect()->route('warehouse-purchase/list')->with('success', 'Purchase Invoice Created Successfully.');
 } 
  

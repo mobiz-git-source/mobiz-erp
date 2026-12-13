@@ -1005,6 +1005,11 @@ Route::post('/warhouse-purchase/edit-cancel/{id}', [MobizErpController::class, '
 Route::get('warehouse-purchase/by-supplier',  [MobizErpController::class, 'warehouse_getPurchasesBySupplier'])->name('warehouse-purchase.by-supplier');
 Route::get('warehouse-purchase/for-copy/{id}', [MobizErpController::class, 'warehouse_getPurchaseForCopy'])->name('warehouse-purchase.for-copy');
 Route::get('/warehouse-purchase.print/{id}', [MobizErpController::class, 'warehouse_purchasePrint'])->name('warehouse-purchase.print');
+// (2026-12-13) purchase documents: files on a purchase, and renewing an asset type's company document from the purchase
+Route::post('/warehouse-purchase/{id}/files', [\App\Http\Controllers\PurchaseDocController::class, 'upload'])->whereNumber('id')->name('warehouse-purchase.files');
+Route::get('/warehouse-purchase/{id}/files/{docId}', [\App\Http\Controllers\PurchaseDocController::class, 'open'])->whereNumber('id')->whereNumber('docId')->name('warehouse-purchase.file');
+Route::delete('/warehouse-purchase/{id}/files/{docId}', [\App\Http\Controllers\PurchaseDocController::class, 'remove'])->whereNumber('id')->whereNumber('docId')->name('warehouse-purchase.file.remove');
+Route::post('/warehouse-purchase/{id}/renew/{detailId}', [\App\Http\Controllers\PurchaseDocController::class, 'renew'])->whereNumber('id')->whereNumber('detailId')->name('warehouse-purchase.renew');
 
 Route::post('stock/check-availability', [MobizErpController::class, 'stockCheck_check'])
     ->name('stock.check-availability');

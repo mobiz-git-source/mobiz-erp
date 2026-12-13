@@ -516,8 +516,16 @@ Renewable asset types (insurance, rent, licence, tenancy, sponsor fee…) are bo
 1. Open [Asset types](/asset-type) and click the **paperclip** on the row.
 2. **Add a new document**: type, reference / policy no, start date, expiry date (suggested one year after the start), responsible person, days before to remind (empty: 30) and the files. Or **Link one already in Documents** to pick an existing one.
 3. The **Document & expiry** column then shows the document (click it to open it), how many days are left (green, amber within the reminder days, red when expired) and **Paid till**: the last month the purchases of this asset type cover, with the last purchase. A ⚠ means no file is attached yet. **×** unlinks it (the document stays in Documents).
-4. At renewal, **Renew** the document on its page (new reference, dates and file); the new version stays linked to the asset type. Then make the purchase as usual.
+4. At renewal, make the purchase as usual: after saving, the purchase page opens at **Renewal documents** (see below). You can also **Renew** the document on its own page; the new version stays linked to the asset type.
 The alerts are the usual document expiry alerts (turn on `document_expiry_alerts` in Store settings, setup); the message names the asset type.
+
+## Purchase documents and renewals
+Keywords: purchase attachment, attach supplier invoice, purchase document, purchase file, renew insurance from purchase, renewal document, policy renewal
+1. **Attach files** to any purchase: on the purchase form use **Attach documents** (supplier invoice, policy, contract…; PDF, pictures, Word, Excel, e-mail; up to 10 files, 20 MB each), or later on the purchase page under **Documents** → **Attach**. Click a file to open it; **×** removes it from the purchase.
+2. **Renewals**: when a purchase has a renewable asset type (insurance, rent, licence… see Asset types), its page shows **Renewal documents** with the item's current document and expiry. "Ends before the period paid" means the document runs out before the months this purchase pays for.
+3. **Renew document** asks for the new reference / policy no, start and expiry date (suggested from the purchase's accrual months), responsible person, reminder days and the new file. Tick **Also copy this purchase's files** to put the purchase's attachments on the document too. The old version stays in the history; the expiry alerts follow the new date; the document page shows the purchase it came from.
+4. With no document yet, **Add document** does the same and links it to the asset type.
+5. After saving a purchase whose renewable item has no document, or one that ends before the period paid or expires soon, the purchase page opens straight away so you can renew it.
 
 ## Expense receipts: attach a document or picture later
 Keywords: expense receipt, expense document, expense picture, attach receipt, expense image missing, add documents
