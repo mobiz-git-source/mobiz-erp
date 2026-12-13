@@ -305,7 +305,7 @@ $(document).ready(function () {
 
     // Prevent form submission on Enter key press
     $(document).on('keydown', '.form-sample', function (event) {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && event.target.tagName !== 'TEXTAREA') {
             event.preventDefault();
         }
     });

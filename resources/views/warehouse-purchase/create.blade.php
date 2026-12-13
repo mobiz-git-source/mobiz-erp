@@ -809,7 +809,7 @@ $(document).on('keyup', '.tax_amt', function() {
 
     // Prevent form submission on Enter key press
     document.querySelector('.form-sample').addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && event.target.tagName !== 'TEXTAREA') {
             event.preventDefault();
         }
     });
