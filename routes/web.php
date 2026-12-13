@@ -623,6 +623,7 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       // wildcard that swallows /invoice/approvals (treating "approvals"
       // as $id) if it comes first. That's why this page was showing
       // cancel()'s bare "return 'ok';" instead of the approval list.
+      Route::get('invoice/customer-search', [MobizErpController::class, 'sales_invoiceCustomerSearch'])->name('invoice.customer-search');   // (2026-12-13) before invoice/{id}
       Route::get('invoice/approvals', [MobizErpController::class, 'sales_approvalList'])->name('invoice.approval-list');
       Route::get('invoice/approvals/{id}/view', [MobizErpController::class, 'sales_approvalView'])->name('invoice.approval-view');
       Route::post('invoice/approvals/{id}/approve', [MobizErpController::class, 'sales_approveInvoice'])->name('invoice.approve');

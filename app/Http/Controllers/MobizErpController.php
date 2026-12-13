@@ -20072,6 +20072,11 @@ private function sales_invoiceEditHasFinancialChange(GoodsOut $vansale, Request 
         return true;
     }
 
+    // (2026-12-13) another customer: the receivable, the outstanding row and the ledger move to that customer
+    if ($request->filled('customer_id') && (int) $request->customer_id !== (int) $vansale->customer_id) {
+        return true;
+    }
+
     // ✅ NEW: a changed invoice date isn't an "amount" change, but
     // account_transactions rows carry their own in_date that has to
     // match the invoice - see postSalesInvoiceAccounting()/
@@ -25087,6 +25092,16 @@ public function sales_invoice_list(Request $request)
     // and the view file can then be deleted. No redirect route is kept, per
     // the same "no redirects required" decision already made for
     // van-cancel/so-cancel (see invoice-cancel route in web.php).
+    /** (2026-12-13) GET invoice/customer-search?q= : customers of the company for the invoice edit page (name or code) */
+    public function sales_invoiceCustomerSearch(Request $request)
+    {
+        $q = trim((string) $request->get('q', ''));
+        $rows = Customer::where('store_id', Auth::user()->store_id)
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('name', 'like', "%{$q}%")->orWhere('code', 'like', "%{$q}%")))
+            ->orderBy('name')->limit(30)->get(['id', 'name', 'code']);
+        return response()->json(['results' => $rows->map(fn ($c) => ['id' => $c->id, 'text' => $c->name . ($c->code ? ' (' . $c->code . ')' : '')])->values()]);
+    }
+
     public function sales_invoice_edit($id)
     {
       try {
@@ -25509,6 +25524,26 @@ public function sales_invoice_list(Request $request)
             $vansale->narration = $request->narration;
             $vansale->remarks = $request->remarks;
             $vansale->if_vat = $request->vat_toggle ?? $vansale->if_vat;
+            // (2026-12-13) customer can be changed (wrong customer picked). Only on an invoice that can be fully edited
+            // (no receipt allocated, not awaiting approval, invoice_edit_allowed = yes: the narration-only path above
+            // already returned otherwise) and not one made from a sales order. The ledger was reversed above and is
+            // posted again below for the new customer; the outstanding row and the lines follow $vansale->customer_id.
+            if ($request->filled('customer_id') && (int) $request->customer_id !== (int) $vansale->customer_id) {
+                if (!empty($vansale->so_reference)) {
+                    throw new \RuntimeException('This invoice was made from sales order ' . $vansale->so_reference . ', so its customer cannot be changed here. Cancel it and invoice again for the right customer.');
+                }
+                $newCustomer = Customer::where('store_id', Auth::user()->store_id)->whereKey((int) $request->customer_id)->first();
+                if (!$newCustomer) {
+                    throw new \RuntimeException('The chosen customer was not found in this company.');
+                }
+                if ($wasPosted && (!$newCustomer->receivable_gl_id)) {
+                    throw new \RuntimeException('Missing Gl Link: Customer GL (' . $newCustomer->name . '). Nothing was saved.');
+                }
+                $oldCustomerName = optional(Customer::find($vansale->customer_id))->name ?? ('#' . $vansale->customer_id);
+                $vansale->customer_id = $newCustomer->id;
+                AuditLog::saveaccount($vansale->invoice_no, $vansale->id, 'Customer: ' . $oldCustomerName . ' -> ' . $newCustomer->name,
+                    'Invoice Edited (Customer)', 'Invoice', $vansale->in_date);
+            }
             // ✅ NEW: same as update() - in_date drives account_transactions'
             // own dating, so it needs to be editable and saved here too.
             if ($request->filled('in_date')) {
