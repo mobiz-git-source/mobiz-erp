@@ -157,7 +157,7 @@
                                                         </select>
                                                     </td>
                                                     <td width="30%">
-                                                        <input type="hidden" class="form-control bom_base_quantity" name="bom_base_quantity[]" value="{{ $detail->base_quandity ?? 1 }}">
+                                                        <input type="hidden" class="form-control bom_base_quantity" name="bom_base_quantity[]" value="{{ (float) $production->quantity > 0 ? round((float) $detail->bom_actual_quantity / (float) $production->quantity, 8) : 0 }}">
                                                         <input type="hidden" class="form-control bom_quantity" name="bom_quantity[]" value="{{ $detail->bom_quantity }}">
                                                         <input type="text" class="form-control bom_actual_quantity" name="bom_actual_quantity[]" value="{{ $detail->bom_actual_quantity }}" readonly>
                                                     </td>
@@ -199,7 +199,7 @@
                                                         </select>
                                                     </td>
                                                     <td width="30%">
-                                                        <input type="hidden" class="form-control by_base_quantity" name="by_base_quantity[]" value="{{ $byDetail->base_quandity ?? 1 }}">
+                                                        <input type="hidden" class="form-control by_base_quantity" name="by_base_quantity[]" value="{{ (float) $production->quantity > 0 ? round((float) $byDetail->by_actual_quantity / (float) $production->quantity, 8) : 0 }}">
                                                         <input type="hidden" class="form-control by_quantity" name="by_quantity[]" value="{{ $byDetail->by_quantity }}">
                                                         <input type="text" class="form-control by_actual_quantity" name="by_actual_quantity[]" value="{{ $byDetail->by_actual_quantity }}" readonly>
                                                     </td>
@@ -409,7 +409,7 @@ $('#bom_no').change(function() {
                 if (response.components && response.components.length > 0) {
                     response.components.forEach(function(component) {
                         // Use bom_quantity instead of bom_quandity
-                        let baseQuantity = parseFloat(component.bom_quantity) || 0;
+                        let baseQuantity = parseFloat(component.base_quandity) || 0;   // per 1 unit made (BOM line ÷ BOM header quantity)
                         let actualQuantity = mainQuantity * baseQuantity;
                         
                         $('#componentTableBody').append(`
@@ -444,7 +444,7 @@ $('#bom_no').change(function() {
                 if (response.byProducts && response.byProducts.length > 0) {
                     response.byProducts.forEach(function(byProduct) {
                         // Use by_quantity instead of by_quandity
-                        let baseQuantity = parseFloat(byProduct.by_quantity) || 0;
+                        let baseQuantity = parseFloat(byProduct.base_quandity) || 0;
                         let actualQuantity = mainQuantity * baseQuantity;
                         
                         $('#byProductsTableBody').append(`

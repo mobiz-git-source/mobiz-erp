@@ -114,7 +114,7 @@
                                     <th>BOM no.</th>
                                     <th>Product</th>
                                     <th>Work center</th>
-                                    <th>Unit</th>
+                                    <th title="Quantity this BOM makes">Makes</th>
                                     <th>Production area</th>
                                     <th style="text-align:center;">Components</th>
                                     <th style="text-align:center;">By-products</th>

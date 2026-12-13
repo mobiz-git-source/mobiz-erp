@@ -466,7 +466,7 @@
                                                         </select>
                                                     </td>
                                                     <td>
-                                                    <input type="hidden" class="form-control bom_base_quantity" name="bom_base_quantity[]" value="1" style="border:none;">
+                                                    <input type="hidden" class="form-control bom_base_quantity" name="bom_base_quantity[]" value="{{ $perUnit['c'][$detail->id] ?? 0 }}" style="border:none;">
                                                         <input type="text" class="form-control bom_quantity" name="bom_quantity[]" value="{{ $detail->bom_quantity }}" readonly>
                                                     </td>
                                                     <td>
@@ -506,7 +506,7 @@
                                                         </select>
                                                     </td>
                                                     <td>
-                                                    <input type="hidden" class="form-control by_base_quantity" name="by_base_quantity[]" value="1" style="border:none;">
+                                                    <input type="hidden" class="form-control by_base_quantity" name="by_base_quantity[]" value="{{ $perUnit['b'][$byDetail->id] ?? 0 }}" style="border:none;">
                                                         <input type="text" class="form-control by_quantity" name="by_quantity[]" value="{{ $byDetail->by_quantity }}" readonly>
                                                     </td>
                                                     <td>
@@ -977,18 +977,13 @@ $(document).ready(function() {
     $('#mainQuantity').on('input', function() {
         let quantity = ((parseFloat($(this).val()) || 0) + (parseFloat($('#damagedQuantity').val()) || 0)) || 1;
         
-        // Update component quantities
-        $('.bom_quantity').each(function() {
-            let row = $(this).closest('tr');
-            let baseQuantity = parseFloat(row.find('.bom_base_quantity').val()) || 1;
-            $(this).val((quantity * baseQuantity).toFixed(3));
-        });
-
-        // Update by-product quantities
-        $('.by_quantity').each(function() {
-            let row = $(this).closest('tr');
-            let baseQuantity = parseFloat(row.find('.by_base_quantity').val()) || 1;
-            $(this).val((quantity * baseQuantity).toFixed(3));
+        // (2026-12-13) standard = quantity × quantity per 1 unit made (BOM line ÷ BOM header quantity)
+        [['.bom_quantity', '.bom_base_quantity'], ['.by_quantity', '.by_base_quantity']].forEach(function (pair) {
+            $(pair[0]).each(function() {
+                let per = parseFloat($(this).closest('tr').find(pair[1]).val());
+                if (!(per > 0)) return;   // per-unit quantity not known: keep the line as it is
+                $(this).val((quantity * per).toFixed(3));
+            });
         });
     });
 

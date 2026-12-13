@@ -160,6 +160,11 @@ public function store(Request $request)
         $order->close_status = 0;
         $order->save();
 
+        // (2026-12-13) the BOM's lines are for its header quantity: required = order quantity × line ÷ header quantity
+        // (it saved the BOM line quantity as the required quantity, whatever the order quantity)
+        $bomHeader = (float) ($bom->getAttributes()['quantity'] ?? 1) > 0 ? (float) $bom->getAttributes()['quantity'] : 1;
+        $orderQty  = (float) $request->quantity;
+
         // BOM details
         foreach ($bom->detail as $bomDetail) {
             ProductionOrderDetail::create([
@@ -168,7 +173,7 @@ public function store(Request $request)
                 'bom_product_id' => $bomDetail->bom_product_id,
                 'bom_unit' => $bomDetail->bom_unit,
                 'bom_quantity' => $bomDetail->bom_quantity,
-                'bom_actual_quantity' => $bomDetail->bom_quantity,
+                'bom_actual_quantity' => round($orderQty * (float) $bomDetail->bom_quantity / $bomHeader, 3),
                 'store_id' => $storeId,
             ]);
         }
@@ -181,7 +186,7 @@ public function store(Request $request)
                 'by_product_id' => $byProductDetail->by_product_id,
                 'by_unit' => $byProductDetail->by_unit,
                 'by_quantity' => $byProductDetail->by_quantity,
-                'by_actual_quantity' => $byProductDetail->by_quantity,
+                'by_actual_quantity' => round($orderQty * (float) $byProductDetail->by_quantity / $bomHeader, 3),
                 'store_id' => $storeId,
             ]);
         }
