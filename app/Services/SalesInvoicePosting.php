@@ -340,7 +340,11 @@ class SalesInvoicePosting
             $productName = $product ? $product->name : ('ID ' . $detail->item_id);
             $lineItemRevenue = round($detail->mrp * $detail->quantity, $dec);
             if ($detail->cost_amount <= 0) {
-                return 'COGS cost missing for product ID: ' . $detail->item_id;
+                // (2026-12-13) name, code and unit instead of "product ID: 13871", and what to do about it
+                $code = $product && !empty($product->code) ? ' (' . $product->code . ')' : '';
+                return "No cost found for {$productName}{$code} in " . self::unitName($detail->unit) . " on " . sys_date($master->in_date) . ".\n" .
+                    "The cost of goods sold comes from its purchases or opening stock up to the invoice date. " .
+                    "Enter its purchase / opening stock cost (or check the unit conversion), then save the invoice again.";
             }
             $cost = round($detail->cost_amount, $dec);
             if ($cost > round($lineItemRevenue * $rate, self::storeDecimals($storeId)) && !$allowCogsExceedsRevenue) {
@@ -490,7 +494,8 @@ class SalesInvoicePosting
             if (self::lineCarriesCost($detail->product_type) && self::isCogsRequired($product, $storeId)) {
                 if ($detail->quantity <= 0) continue;
                 if ($detail->cost_amount <= 0) {
-                    throw new \Exception('COGS cost missing for product: ' . $product->name);
+                    throw new \Exception('No cost found for ' . $product->name . (!empty($product->code) ? ' (' . $product->code . ')' : '')
+                        . ': enter its purchase / opening stock cost, then save again.');
                 }
                 $cogs = round($detail->cost_amount, $baseDec);
                 $costSource = null;
