@@ -50,6 +50,11 @@
   .ie-fact { background:var(--soft); border-radius:12px; padding:10px 12px; min-width:0; }
   .ie-fact .k, .ie-field > label, .ie-tot .k { display:block; font-size:.68rem !important; font-weight:700 !important; letter-spacing:.06em; text-transform:uppercase !important; color:var(--muted) !important; margin:0 0 4px !important; text-align:left !important; }
   .ie-fact .v { font-size:.95rem; font-weight:650; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* (2026-12-13) the customer search takes two columns and cuts a long name with … instead of running into the next field */
+  .ie-cust { grid-column:span 2; min-width:0; }
+  .ie-cust .select2-container { max-width:100%; }
+  .ie-cust .select2-selection__rendered { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-right:28px !important; }
+  @media (max-width:520px) { .ie-cust { grid-column:1 / -1; } }
   .ie .form-control, .ie .form-select { height:38px; border-radius:10px !important; border:1px solid #dfe3ec !important; font-size:.86rem !important; box-shadow:none !important; background-color:#fff; }
   .ie textarea.form-control { height:auto; min-height:70px !important; }
   /* the theme greys select text out (looks disabled); keep it readable */
@@ -197,7 +202,7 @@
               @endif
               @if(!$locked && empty($vansale->so_reference))
                 {{-- (2026-12-13) the customer can be changed: the ledger, outstanding and lines move to the new customer on save --}}
-                <div class="ie-field" style="margin:0;min-width:260px">
+                <div class="ie-field ie-cust" style="margin:0">
                   <label for="customerPick">Customer</label>
                   <select id="customerPick" style="width:100%"><option value="{{ $vansale->customer_id }}" selected>{{ $custName ?: '—' }}</option></select>
                   <div id="customerNote" style="display:none;font-size:.74rem;color:#b45309;margin-top:3px">Prices are kept as they are; change them if this customer has other prices.</div>
