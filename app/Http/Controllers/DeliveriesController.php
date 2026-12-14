@@ -194,7 +194,18 @@ class DeliveriesController extends Controller
         if (!$dn) abort(404);
         if ((int) $dn->status === 0) return back()->with('error', 'Delivery note ' . $dn->invoice_no . ' is already cancelled.');
         if ((int) $dn->convert_to_sale === 1 || !empty($dn->invoice_id)) {
-            return back()->with('error', 'Delivery note ' . $dn->invoice_no . ' is invoiced. Cancel the invoice first (Sales return / invoice cancel).');
+            // (2026-12-14) invoiced only while the linked invoice is live: one cancel path left invoice_id pointing
+            // at the cancelled invoice (status 0), so a DN whose invoice was cancelled could not be cancelled
+            $inv = (int) $dn->invoice_id > 0
+                ? DB::table('goods_out')->where('id', (int) $dn->invoice_id)->first(['id', 'invoice_no', 'status', 'deleted_at'])
+                : null;
+            $live = $inv && $inv->deleted_at === null && (int) $inv->status !== 0;
+            if ($live || ((int) $dn->invoice_id <= 0 && (int) $dn->convert_to_sale === 1)) {
+                return back()->with('error', 'Delivery note ' . $dn->invoice_no . ' is invoiced'
+                    . ($live ? ' on ' . $inv->invoice_no : '') . '. Cancel the invoice first (Sales return / invoice cancel).');
+            }
+            // the invoice is cancelled: clear the stale link, then cancel as usual
+            DB::table('delivery_note')->where('id', $dn->id)->update(['invoice_id' => 0, 'convert_to_sale' => 0, 'updated_at' => now()]);
         }
         DB::transaction(function () use ($dn) {
             // the delivered quantity of each line of this DN (pick_list_detail.delivered_qty, written when the DN was made);

@@ -23425,6 +23425,9 @@ public function sales_invoice_cancel(Request $request)
             $deliveryNotes = DeliveryNote::where('invoice_id', $id)->get();
             foreach ($deliveryNotes as $DeliveryNote) {
                 $DeliveryNote->convert_to_sale = 0;
+                // (2026-12-14) also unlink, like the other cancel paths: the DN kept pointing at the cancelled
+                // invoice, so "Cancel delivery note" still said it was invoiced (DLN15476, store 16)
+                $DeliveryNote->invoice_id = 0;
                 $DeliveryNote->save();
             }
             
