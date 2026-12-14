@@ -25348,7 +25348,17 @@ public function sales_invoice_list(Request $request)
                 $bmOld = strtoupper(trim((string) $bmInvoice->bill_mode));
                 if ($bmNew !== '' && $bmNew !== $bmOld
                     && (in_array($bmNew, ['CASH', 'CREDIT', 'BILLTOBILL'], true) || $bmNew === strtoupper((string) $bmInvoice->bill_mode))) {
-                    GoodsOut::where('id', $id)->update(['bill_mode' => $bmNew]);
+                    $bmSet = ['bill_mode' => $bmNew];
+                    // (2026-12-14) the app's prints show cash_card ("Bill Type"), which the app saves from its
+                    // Cash / Credit choice: keep it in step (RF34983 printed Cash after being changed to credit).
+                    // Not on POS sales, where cash_card is the way the sale was paid.
+                    if (strtoupper((string) $bmInvoice->bill_type) !== 'POS') {
+                        $ccOld = (string) $bmInvoice->cash_card;
+                        $bmSet['cash_card'] = $bmNew === 'CASH'
+                            ? (strcasecmp($ccOld, 'Card') === 0 ? 'Card' : 'Cash')
+                            : 'Credit';
+                    }
+                    GoodsOut::where('id', $id)->update($bmSet);
                     AuditLog::saveaccount($bmInvoice->invoice_no, $bmInvoice->id,
                         'Bill mode: ' . ($bmOld ?: '-') . ' -> ' . $bmNew, 'Invoice Edited (Bill Mode)', 'Invoice', $bmInvoice->in_date);
                 }
