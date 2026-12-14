@@ -108816,6 +108816,21 @@ $customers = collect();
         $statusIds = $this->lead_statuses($storeId)->pluck('id', 'status_name');
         $leads = [];
 
+        // (2026-12-14) one lookup per file, not per row (631 queries for one file): the existing lead names in one
+        // query, and each source / user / option looked up once per distinct value (same case-insensitive match)
+        $norm = fn ($v) => mb_strtolower(rtrim((string) $v));
+        $fileNames = [];
+        foreach ($rows as $i => $r) if ($i > 0 && !empty($r[0])) $fileNames[] = trim((string) $r[0]);
+        $existingNames = [];
+        foreach (array_chunk(array_values(array_unique($fileNames)), 500) as $chunk) {
+            foreach (Lead::where('store_id', $storeId)->whereIn('name', $chunk)->pluck('name') as $n) $existingNames[$norm($n)] = true;
+        }
+        $memo = [];
+        $once = function (string $key, callable $load) use (&$memo) {
+            if (!array_key_exists($key, $memo)) $memo[$key] = $load();
+            return $memo[$key];
+        };
+
         foreach ($rows as $index => $row) {
             if ($index === 0 || empty(array_filter($row))) continue;
 
@@ -108836,14 +108851,14 @@ $customers = collect();
             }
 
             $errors = [];
-            if (Lead::where('store_id', $storeId)->where('name', $name)->exists()) {
+            if (isset($existingNames[$norm($name)])) {
                 $errors[] = 'Lead with this company name already exists';
             }
             $potential = $parseNumeric($row[6] ?? null, $errors, 'Potential Value');
 
             $sourceName = $row[7] ?? null; $source = null;
             if ($sourceName) {
-                $source = LeadSource::where('store_id', $storeId)->where('source_name', $sourceName)->first();
+                $source = $once('src|' . $norm($sourceName), fn () => LeadSource::where('store_id', $storeId)->where('source_name', $sourceName)->first());
                 if (!$source) $errors[] = "Lead Source '$sourceName' does not exist for this store";
             }
             $statusName = $row[8] ?? null; $statusId = null;
@@ -108853,16 +108868,16 @@ $customers = collect();
             }
             $ownerName = $row[9] ?? null; $owner = null;
             if ($ownerName) {
-                $owner = User::where('store_id', $storeId)->where('name', $ownerName)->first();
+                $owner = $once('usr|' . $norm($ownerName), fn () => User::where('store_id', $storeId)->where('name', $ownerName)->first());
                 if (!$owner) $errors[] = "Lead Owner '$ownerName' does not exist for this store";
             }
             $assignedName = $row[10] ?? null; $assigned = null;
             if ($assignedName) {
-                $assigned = User::where('store_id', $storeId)->where('name', $assignedName)->first();
+                $assigned = $once('usr|' . $norm($assignedName), fn () => User::where('store_id', $storeId)->where('name', $assignedName)->first());
                 if (!$assigned) $errors[] = "Assigned To '$assignedName' does not exist for this store";
             }
             foreach ([['service', $row[4] ?? null], ['lead_type', $row[5] ?? null]] as [$kind, $val]) {
-                if ($e = $this->lead_checkOption($storeId, $kind, $val)) $errors[] = $e;
+                if ($e = $once('opt|' . $kind . '|' . (string) $val, fn () => $this->lead_checkOption($storeId, $kind, $val))) $errors[] = $e;
             }
 
             $leads[$name] = [
