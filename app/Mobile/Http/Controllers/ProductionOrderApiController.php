@@ -124,10 +124,17 @@ public function store(Request $request)
         // 👉 GET AUTO INVOICE NUMBER HERE
         $invoice_no = ApiInvoiceNumber::ReturnInvoice('production_order', $storeId);
 
-        // Fetch BOM
+        // (2026-12-14) made in a packing unit of the product
+        if ($e = \App\Http\Controllers\MobizErpController::productionOrderUnitProblem((int) $request->product_id, (int) $request->unit, (int) $storeId)) {
+            return response()->json(['status' => false, 'message' => $e], 422);
+        }
+
+        // Fetch BOM (2026-12-14: the one in the order's unit first)
         $bom = Bom::with(['detail', 'bydetail'])
             ->where('store_id', $storeId)
             ->where('product_id', $request->product_id)
+            ->orderByRaw('unit = ? DESC', [(int) $request->unit])
+            ->orderBy('id')
             ->first();
 
         if (!$bom) {
@@ -262,8 +269,14 @@ public function getFinishedProducts(Request $request)
         })
         ->get();
 
+        // (2026-12-14) each product's packing units (the unit an order is made in): the app lists only these
+        $packingByProduct = \Illuminate\Support\Facades\DB::table('product_detail as pd')->join('units as u', 'u.id', '=', 'pd.unit')
+            ->whereIn('pd.product_id', $products->pluck('id'))->where('pd.store_id', $storeId)->whereNull('pd.deleted_at')
+            ->where('u.is_packing_unit', 1)->orderBy('u.name')->get(['pd.product_id', 'u.id', 'u.name'])
+            ->unique(fn ($r) => $r->product_id . '-' . $r->id)->groupBy('product_id');
+
         // Format the response to include BOM details
-        $formattedProducts = $products->map(function($product) {
+        $formattedProducts = $products->map(function($product) use ($packingByProduct) {
             $boms = $product->boms->map(function($bom) {
                 return [
                     'bom_id' => $bom->id,
@@ -294,11 +307,17 @@ public function getFinishedProducts(Request $request)
                 ];
             });
 
+            // (2026-12-14) the default unit is a packing unit: the base unit when it is one, else the BOM's, else the first
+            $packing = collect($packingByProduct[$product->id] ?? [])->map(fn ($u) => ['id' => (int) $u->id, 'name' => $u->name])->values();
+            $default = $packing->firstWhere('id', (int) $product->base_unit_id)
+                ?? $packing->firstWhere('id', (int) optional($product->boms->first())->unit)
+                ?? $packing->first();
             return [
                 'product_id' => $product->id,
                 'product_name' => $product->name,
-                'base_unit_id' => $product->base_unit_id,
-                'base_unit_name' => $product->baseunit->name ?? '',
+                'base_unit_id' => $default['id'] ?? $product->base_unit_id,
+                'base_unit_name' => $default['name'] ?? ($product->baseunit->name ?? ''),
+                'packing_units' => $packing,
                 'boms' => $boms
             ];
         });

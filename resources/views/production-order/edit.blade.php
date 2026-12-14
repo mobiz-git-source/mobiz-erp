@@ -295,17 +295,23 @@ $(document).ready(function() {
     function loadUnits(productId, selectedUnitId) {
         if(productId != 0) {
             $.ajax({
-                url: '{{ route("get-units", ":productId") }}'.replace(':productId', productId),
+                url: '{{ route("get-units", ":productId") }}'.replace(':productId', productId) + '?packing=1',   // (2026-12-14) packing units only
                 type: 'GET',
                 success: function(data) {
                     $('#unit').empty();
                     $('#unit').append('<option value="">Select Unit</option>');
                     
+                    var found = false;
                     if (data.units && data.units.length > 0) {
                         $.each(data.units, function(index, unit) {
                             var selected = (unit.id == selectedUnitId) ? 'selected' : '';
+                            if (selected) found = true;
                             $('#unit').append('<option value="' + unit.id + '" ' + selected + '>' + unit.name + '</option>');
                         });
+                    }
+                    // (2026-12-14) the order's own unit stays choosable even when it is not a packing unit
+                    if (!found && selectedUnitId && {{ (int) ($production->unit ?? 0) }} == selectedUnitId) {
+                        $('#unit').append($('<option>', { value: selectedUnitId, selected: true, text: @json(optional(\App\Models\Unit::find($production->unit ?? 0))->name ?? 'Current unit') + ' (current)' }));
                     }
                     
                     // Load BOMs after units are loaded
