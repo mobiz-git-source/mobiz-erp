@@ -134,13 +134,7 @@
               <label class="req" for="request_date">Request date</label>
               <input type="date" class="form-control" name="request_date" id="request_date" value="{{ $val('request_date') ? \Carbon\Carbon::parse($val('request_date'))->toDateString() : now()->toDateString() }}" required>
             </div>
-            <div>
-              <label class="req" for="from_warehouse_id">From (store)</label>
-              <select class="form-control" name="from_warehouse_id" id="from_warehouse_id" required>
-                <option value="">Choose</option>
-                @foreach($fromWarehouses as $w)<option value="{{ $w->id }}" {{ (string) $val('from_warehouse_id') === (string) $w->id || ($fromWarehouses->count() === 1 && !$val('from_warehouse_id')) ? 'selected' : '' }}>{{ $w->name }}</option>@endforeach
-              </select>
-            </div>
+            {{-- (2026-12-14) no From location here: the store chooses it when transferring --}}
             <div>
               <label class="req" for="to_warehouse_id">To (production)</label>
               <select class="form-control" name="to_warehouse_id" id="to_warehouse_id" required>

@@ -301,7 +301,7 @@ $(document).ready(function() {
         
         if(productId != 0) {
             $.ajax({
-                url: '{{ route("get-units", ":productId") }}'.replace(':productId', productId),
+                url: '{{ route("get-units", ":productId") }}'.replace(':productId', productId) + '?packing=1',   // (2026-12-14) packing units only
                 type: 'GET',
                 success: function(data) {
                     $('#unit').empty();
@@ -311,6 +311,9 @@ $(document).ready(function() {
                         $.each(data.units, function(index, unit) {
                             $('#unit').append('<option value="' + unit.id + '">' + unit.name + '</option>');
                         });
+                        if (data.units.length === 1) $('#unit').val(String(data.units[0].id)).trigger('change');
+                    } else {
+                        $('#unit').empty().append('<option value="">No packing unit - tick "Packing unit" on one of its units</option>');
                     }
                 },
                 error: function(xhr) {

@@ -52936,7 +52936,7 @@ public function materialRequest_datatable(Request $request)
 
     // Handle ordering for relations
     if ($orderColumn == 'from_warehouse_id') {
-        $query->join('warehouse as from_w', 'material_requests.from_warehouse_id', '=', 'from_w.id')
+        $query->leftJoin('warehouse as from_w', 'material_requests.from_warehouse_id', '=', 'from_w.id')   // (2026-12-14) left: no From until transfer
               ->orderBy('from_w.name', $orderDir)
               ->select('material_requests.*');
     } elseif ($orderColumn == 'to_warehouse_id') {
@@ -53000,7 +53000,7 @@ public function materialRequest_datatable(Request $request)
             e($req->request_no),
             ($req->productionOrder ? e($req->productionOrder->invoice_no) : '<span class="text-muted">—</span>')
                 . (($more[$req->id] ?? 1) > 1 ? ' <span class="text-muted">+' . (($more[$req->id] ?? 1) - 1) . '</span>' : ''),   // (2026-11-28)
-            e($req->fromWarehouse ? $req->fromWarehouse->name : 'N/A'),
+            e($req->fromWarehouse ? $req->fromWarehouse->name : 'At transfer'),
             e($req->toWarehouse ? $req->toWarehouse->name : 'N/A'),
             e($req->workcenter ? $req->workcenter->name : 'N/A'),
             e($req->shift ? $req->shift->name : 'N/A'),
@@ -53521,9 +53521,13 @@ public function materialRequest_draftIndex(Request $request)
                 $lines[$pid]['parts'][] = ['order' => $p['order_no'], 'step' => $p['step'], 'level' => $p['level'], 'required_base' => $p['required_base'], 'pending_base' => $p['pending_base']];
             }
             $stock = [];
-            if ($request->filled('from_warehouse_id') && $lines) {
-                $stock = DB::table('warehouse_stock_balance')->where('store_id', Auth::user()->store_id)
-                    ->where('warehouse_id', (int) $request->from_warehouse_id)->whereIn('item_id', array_keys($lines))
+            // (2026-12-14) the requester does not choose the From location any more: stock in all store locations
+            // (the store chooses where it transfers from); a From location sent still narrows it
+            if ($lines) {
+                $whs = $request->filled('from_warehouse_id') ? [(int) $request->from_warehouse_id]
+                    : Warehouse::Store()->where('location', 'Store')->pluck('id')->map(fn ($v) => (int) $v)->all();
+                if ($whs) $stock = DB::table('warehouse_stock_balance')->where('store_id', Auth::user()->store_id)
+                    ->whereIn('warehouse_id', $whs)->whereIn('item_id', array_keys($lines))
                     ->groupBy('item_id')->selectRaw('item_id, SUM(balance_qty) AS q')->pluck('q', 'item_id')->all();
             }
             foreach ($lines as &$l) $l['stock_base'] = isset($stock[$l['product_id']]) ? (float) $stock[$l['product_id']] : null;
@@ -53592,13 +53596,13 @@ public function materialRequest_draftIndex(Request $request)
             'request_date' => 'required|date',
             'production_order_ids' => 'required|array|min:1',
             'production_order_ids.*' => 'integer',
-            'from_warehouse_id' => 'required|integer',
-            'to_warehouse_id' => 'required|integer|different:from_warehouse_id',
+            // (2026-12-14) the requester does not know the From location: the store chooses it when transferring
+            'from_warehouse_id' => 'nullable|integer',
+            'to_warehouse_id' => 'required|integer' . ($request->filled('from_warehouse_id') ? '|different:from_warehouse_id' : ''),
             'workcenter_id' => 'required|integer',
             'shift_id' => 'required|integer',
         ], [
             'production_order_ids.required' => 'Choose the production order(s) this material is for.',
-            'from_warehouse_id.required' => 'Choose the From location.',
             'to_warehouse_id.required' => 'Choose the To location.',
             'to_warehouse_id.different' => 'From and To locations cannot be the same.',
             'workcenter_id.required' => 'Choose the work center.',
@@ -53678,7 +53682,7 @@ public function materialRequest_draftIndex(Request $request)
                 $mr->request_date = $request->request_date;
                 $mr->request_time = date('H:i:s');
                 $mr->request_no = $requestNo;
-                $mr->from_warehouse_id = $request->from_warehouse_id;
+                $mr->from_warehouse_id = $request->filled('from_warehouse_id') ? (int) $request->from_warehouse_id : null;   // (2026-12-14) chosen at transfer
                 $mr->to_warehouse_id = $request->to_warehouse_id;
                 $mr->production_order_id = $orderIds[0];   // the first order; all of them are in the allocations
                 $mr->narration = $request->narration ?? null;
@@ -53881,7 +53885,8 @@ public function materialRequest_draftIndex(Request $request)
                 $mr->status = $submit ? 'Request' : 'Draft';
                 $mr->request_date = $request->request_date;
                 $mr->production_order_id = $orderIds[0];
-                $mr->from_warehouse_id = $request->from_warehouse_id;
+                // (2026-12-14) the From location is chosen at transfer; one already on the request is kept
+                if ($request->filled('from_warehouse_id')) $mr->from_warehouse_id = (int) $request->from_warehouse_id;
                 $mr->to_warehouse_id = $request->to_warehouse_id;
                 $mr->narration = $request->narration ?? null;
                 $mr->workcenter_id = $request->workcenter_id;
@@ -53911,8 +53916,15 @@ public function materialRequest_confirmPage($id)
             'toWarehouse', 
             'productionOrder'
         ])->store()->findOrFail($id);
-        
-        return view('material-request.confirm', ['request' => $request, 'orderNos' => $this->materialRequest_orderNos($request)]);
+
+        // (2026-12-14) the store chooses where it transfers from (the requester does not know): ?from= reloads the
+        // page with that location's stock and batches
+        $fromWarehouses = Warehouse::Store()->where('location', 'Store')->orderBy('name')->get(['id', 'name']);
+        $fromId = (int) (request('from') ?: $request->from_warehouse_id);
+        if (!$fromId && $fromWarehouses->count() === 1) $fromId = (int) $fromWarehouses->first()->id;
+        if ($fromId && !$fromWarehouses->contains('id', $fromId)) $fromId = 0;
+        return view('material-request.confirm', ['request' => $request, 'orderNos' => $this->materialRequest_orderNos($request),
+            'fromWarehouses' => $fromWarehouses, 'fromId' => $fromId]);
     } catch (\Exception $e) {
         return $e->getMessage();
     }
@@ -53927,6 +53939,18 @@ public function materialRequest_confirmPage($id)
     if ($transferRequest->status !== 'Request') {
         return redirect('material-request/list')
             ->with('error', "Material request {$transferRequest->request_no} is already {$transferRequest->status}.");
+    }
+
+    // (2026-12-14) the From location is chosen here, at transfer (mandatory to approve)
+    if ($action === 'approve') {
+        $fromId = (int) $request->input('from_warehouse_id');
+        $okFrom = $fromId && Warehouse::Store()->where('location', 'Store')->whereKey($fromId)->exists();
+        if (!$okFrom) return back()->withInput()->with('error', 'Choose the From location (the store the material is transferred from).');
+        if ($fromId === (int) $transferRequest->to_warehouse_id) return back()->withInput()->with('error', 'From and To locations cannot be the same.');
+        if ((int) $transferRequest->from_warehouse_id !== $fromId) {
+            $transferRequest->from_warehouse_id = $fromId;
+            $transferRequest->save();
+        }
     }
 
     // =========================================================
@@ -86857,6 +86881,20 @@ $details = $bomDetailsMap[$bom->id] ?? collect();
         return $e->getMessage();
       }
     }
+    /**
+     * (2026-12-14) a production order's unit must be one of the product's packing units (units.is_packing_unit),
+     * the unit it is packed and stocked in. Null = fine. Shared with the app's API.
+     */
+    public static function productionOrderUnitProblem(int $productId, int $unitId, int $storeId): ?string
+    {
+        $packing = DB::table('product_detail as pd')->join('units as u', 'u.id', '=', 'pd.unit')
+            ->where('pd.product_id', $productId)->where('pd.store_id', $storeId)->whereNull('pd.deleted_at')
+            ->where('u.is_packing_unit', 1)->pluck('u.name', 'u.id');
+        if ($packing->isEmpty()) return 'This product has no packing unit. Tick "Packing unit" on one of its units (Units) first.';
+        if (!$packing->has($unitId)) return 'Choose a packing unit of the product: ' . $packing->implode(', ') . '.';
+        return null;
+    }
+
     public function production_orderStore(Request $request)
     {
         //  return $request->all();
@@ -86877,6 +86915,10 @@ $details = $bomDetailsMap[$bom->id] ?? collect();
             ]);
                if ($validator->fails()) {
             return back()->withErrors($validator)->withInput();
+        }
+        // (2026-12-14) a production order is made in a packing unit of the product
+        if ($e = self::productionOrderUnitProblem((int) $request->product_id, (int) $request->unit, (int) Auth::user()->store_id)) {
+            return back()->with('error', $e)->withInput();
         }
       
         DB::transaction(function () use ($request) {
@@ -87013,6 +87055,12 @@ public function production_orderUpdate(Request $request)
 
         if ($validator->fails()) {
             return back()->withErrors($validator)->withInput();
+        }
+        // (2026-12-14) a changed unit must be a packing unit of the product (an order kept in its old unit can still be edited)
+        $poOld = ProductionOrder::find($request->id);
+        if ($poOld && ((int) $poOld->unit !== (int) $request->unit || (int) $poOld->product_id !== (int) $request->product_id)
+            && ($e = self::productionOrderUnitProblem((int) $request->product_id, (int) $request->unit, (int) Auth::user()->store_id))) {
+            return back()->with('error', $e)->withInput();
         }
         $store = Store::find(Auth::user()->store_id);
         DB::transaction(function () use ($request) {
@@ -92167,11 +92215,15 @@ public function production_search(Request $request)
     
     return response()->json($products);
 }
-public function production_getUnits($productId)
+public function production_getUnits($productId, Request $request = null)
 {
+   // (2026-12-14) ?packing=1: only the product's packing units (units.is_packing_unit) - the unit a production order
+   // is made in (production order create / edit)
+   $packingOnly = $request && $request->boolean('packing');
    $units = ProductDetail::store()
     ->where('product_id', $productId)
     ->join('units', 'units.id', '=', 'product_detail.unit')
+    ->when($packingOnly, fn ($q) => $q->where('units.is_packing_unit', 1))
     ->select(
         'units.id',
         'units.name',

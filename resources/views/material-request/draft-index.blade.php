@@ -110,7 +110,7 @@
                                         <td class="name">{{ sys_date($req->request_date) }}</td>
                                         <td class="name">{{ $req->request_no }}</td>
                                         <td>{{ optional($req->productionOrder)->invoice_no ?? '—' }}</td>
-                                        <td>{{ $req->fromWarehouse ? $req->fromWarehouse->name : 'N/A' }}</td>
+                                        <td>{{ $req->fromWarehouse ? $req->fromWarehouse->name : 'At transfer' }}</td>
                                         <td>{{ $req->toWarehouse ? $req->toWarehouse->name : 'N/A' }}</td>
                                         <td>{{ $req->workcenter ? $req->workcenter->name : 'N/A' }}</td>
                                         <td>{{ $req->shift ? $req->shift->name : 'N/A' }}</td>

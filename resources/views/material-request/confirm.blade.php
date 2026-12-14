@@ -216,7 +216,17 @@
                             <table width="100%">
                                 <tr>
                                     <td width="30%"><strong>From Warehouse:</strong></td>
-                                    <td>{{ $request->fromWarehouse->name ?? '-' }}</td>
+                                    <td>
+                                        {{-- (2026-12-14) chosen here, at transfer: the requester does not choose it --}}
+                                        @if($request->status === 'Request')
+                                            <select id="mrFrom" class="form-control form-control-sm" style="max-width:260px;display:inline-block;{{ $fromId ? '' : 'border-color:#dc2626;' }}">
+                                                <option value="">Choose the From location</option>
+                                                @foreach($fromWarehouses as $w)<option value="{{ $w->id }}" {{ (int) $fromId === (int) $w->id ? 'selected' : '' }}>{{ $w->name }}</option>@endforeach
+                                            </select>
+                                        @else
+                                            {{ $request->fromWarehouse->name ?? '-' }}
+                                        @endif
+                                    </td>
                                 </tr>
                                 <tr>
                                     <td width="30%"><strong>To Warehouse:</strong></td>
@@ -238,8 +248,12 @@
                         </div>
                     @endif
 
+                    @if($request->status === 'Request' && !$fromId)
+                        <div class="alert alert-warning" style="margin-bottom:12px;">Choose the <b>From location</b> above: the stock and batches below are of that location, and it is needed to transfer.</div>
+                    @endif
                     <form action="{{ route('material-request.confirm', $request->id) }}" method="POST" id="confirmForm">
                         @csrf
+                        <input type="hidden" name="from_warehouse_id" value="{{ $fromId ?: '' }}">
                         <div class="table-responsive">
                             <table class="table table-hover" id="transfer-table">
                                 <thead>
@@ -276,7 +290,7 @@ if($unitDetail && $unitDetail->qty > 0) {
     $balanceRows = DB::table('warehouse_stock_balance')
         ->where('store_id', auth()->user()->store_id)
         ->where('item_id', $detail->product_id)
-        ->where('warehouse_id', $request->from_warehouse_id)
+        ->where('warehouse_id', $fromId)
         ->where('branch_id', 0)
         ->select('batch_code', 'expiry', 'balance_qty')
         ->get();
@@ -357,7 +371,7 @@ if($remainingToTransfer <= 0) {
                                                 </div>
                                                 <input type="hidden" name="batch_data[{{ $detail->id }}]" id="batch_data_{{ $detail->id }}" value="{{ json_encode($existingBatchData) }}">
                                                 <!-- <button type="button" class="btn btn-sm btn-success mt-2" 
-                                                    onclick="openMultiStockModal({{ $detail->id }}, {{ $detail->product_id }}, {{ $detail->unit_id }}, {{ $request->from_warehouse_id }})">
+                                                    onclick="openMultiStockModal({{ $detail->id }}, {{ $detail->product_id }}, {{ $detail->unit_id }}, {{ (int) $fromId }})">
                                                     <i class="mdi mdi-package-variant"></i> Check Stock
                                                 </button> -->
                                             @else
@@ -405,7 +419,7 @@ if($remainingToTransfer <= 0) {
                                                 <input type="hidden" name="skip_item[{{ $detail->id }}]" value="1">
                                             @else
                                                 <button type="button" class="btn btn-sm btn-success mt-2 check-stock-action-btn"
-                                                    onclick="openMultiStockModal({{ $detail->id }}, {{ $detail->product_id }}, {{ $detail->unit_id }}, {{ $request->from_warehouse_id }})">
+                                                    onclick="openMultiStockModal({{ $detail->id }}, {{ $detail->product_id }}, {{ $detail->unit_id }}, {{ (int) $fromId }})">
                                                     <i class="mdi mdi-package-variant"></i> Select Batches
                                                 </button>
                                             @endif
@@ -464,7 +478,7 @@ if($remainingToTransfer <= 0) {
                                         <strong>Action needed:</strong> for every item highlighted in red below, either select a batch to transfer
                                         <strong>or</strong> tick "Don't transfer this item" — one of the two is required before you can approve.
                                     </div>
-                                    <button type="submit" name="action" value="approve" class="btn btn-success btn-lg" id="approveBtn"
+                                    <button type="submit" name="action" value="approve" class="btn btn-success btn-lg" id="approveBtn" @if(!$fromId) disabled title="Choose the From location first" @endif
                                         onclick="return validateAndConfirm()">
                                         <i class="mdi mdi-check"></i> Approve & Transfer
                                     </button>
@@ -582,6 +596,15 @@ if($remainingToTransfer <= 0) {
 @endsection
 
 @section('script')
+<script>
+// (2026-12-14) From location: chosen at transfer; changing it reloads the page with that location's stock
+var MR_FROM = {{ (int) $fromId }};
+$(document).on('change', '#mrFrom', function () {
+    var u = new URL(window.location.href);
+    if (this.value) u.searchParams.set('from', this.value); else u.searchParams.delete('from');
+    window.location.href = u.toString();
+});
+</script>
 <script>
 var currentDetailId = null;
 var currentProductId = null;
@@ -1249,7 +1272,7 @@ function updateRowResolutionIndicator() {
         }
     });
 
-    $('#approveBtn').prop('disabled', !allResolved);
+    $('#approveBtn').prop('disabled', !allResolved || !MR_FROM);   // (2026-12-14) and a From location chosen
     $('#unresolvedRowsWarning').toggle(!allResolved);
 }
 
