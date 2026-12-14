@@ -35,12 +35,17 @@ class AppAccessController extends Controller
                 'show_on' => in_array($screen, AppAccess::SCREENS, true) ? $screen : $company[(int) $iconId]->screen,
                 'updated_by' => Auth::id(), 'created_at' => now(), 'updated_at' => now()];
         }
-        if (!$rows) return back()->with('error', 'Tick at least one program, or use "Clear list".');
+        // (2026-12-14) nothing ticked = no programs on purpose (a marker row), not "not set" (the app role's programs)
+        $n = count($rows);
+        if (!$rows) $rows[] = ['store_id' => $this->sid(), 'user_id' => $u->id, 'app_icons_id' => AppAccess::NONE_ID, 'show_on' => 'None',
+            'updated_by' => Auth::id(), 'created_at' => now(), 'updated_at' => now()];
         DB::transaction(function () use ($u, $rows) {
             DB::table('app_user_icons')->where('user_id', $u->id)->delete();
             DB::table('app_user_icons')->insert($rows);
         });
-        return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ': ' . count($rows) . ' icon(s) saved. They show in the app at the next start (or after logging in again).');
+        return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $n
+            ? $u->name . ': ' . $n . ' program(s) saved. They show in the app at the next start (or after logging in again).'
+            : $u->name . ': no app programs. The app shows no icons to this user from the next start (or after logging in again).');
     }
 
     public function reset($userId)

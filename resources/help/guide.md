@@ -177,10 +177,10 @@ Keywords: sales return, so return, return from customer, credit for return, conf
 
 ## App access (which programs a user has in the mobile app)
 Keywords: app access, mobile app icons, app permissions, app menu, give app access, remove app icon, driver app, salesman app, management dashboard app, invoice approval app
-1. Open [User Access](/user-access-list), pick the user and open the **App programs** tab (only for users of type App or Both). **app: not set** means they have no list yet and the app shows what their old app role showed.
+1. Open [User Access](/user-access-list), pick the user and open the **App programs** tab (only for users of type App or Both). **app: not set** means they have no list yet and the app shows what their old app role showed; with no app role either, the app shows nothing (**No app access**). **app: none** means they were saved with no programs.
 2. Every program the company has in the app shows by screen (Home, Customer, Driver, Store, and Management for the management dashboard and invoice approval). Tick what the user may use, untick what they may not; **on** chooses the screen an icon shows on.
 3. A note at the top warns when a screen the user's app opens would be empty (for example every Customer program set to show on Home), or when programs are set on a screen their app does not open yet. Fix it before saving.
-4. Click **Save app programs**. The user gets it the next time the app starts or after logging in again. **Copy from** gives them the same list as another user; **Clear list** removes it.
+4. Click **Save app programs**. The user gets it the next time the app starts or after logging in again. **Copy from** gives them the same list as another user; **Clear list** removes it (back to the app role). To take all app programs away, untick everything and save: the app then shows no icons.
 5. Access follows the ticked programs, not the role. Programs set to No for the company (Mobiz admin icon settings) are not listed and nobody gets them. Invoices someone is asked to approve always reach them.
 
 ## Management dashboard in the mobile app
