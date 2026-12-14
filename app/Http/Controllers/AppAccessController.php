@@ -43,6 +43,7 @@ class AppAccessController extends Controller
             DB::table('app_user_icons')->where('user_id', $u->id)->delete();
             DB::table('app_user_icons')->insert($rows);
         });
+        AppAccess::forgetNoAccess((int) $u->id);
         return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $n
             ? $u->name . ': ' . $n . ' program(s) saved. They show in the app at the next start (or after logging in again).'
             : $u->name . ': no app programs. The app shows no icons to this user from the next start (or after logging in again).');
@@ -52,6 +53,7 @@ class AppAccessController extends Controller
     {
         $u = $this->appUsers()->firstWhere('id', (int) $userId) ?? abort(404);
         DB::table('app_user_icons')->where('user_id', $u->id)->delete();
+        AppAccess::forgetNoAccess((int) $u->id);
         return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ': list removed (the old app role applies again).');
     }
 
@@ -66,6 +68,7 @@ class AppAccessController extends Controller
             DB::table('app_user_icons')->where('user_id', $u->id)->delete();
             if ($rows) DB::table('app_user_icons')->insert($rows);
         });
+        AppAccess::forgetNoAccess((int) $u->id);
         return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ' now has the same icons as ' . $from->name . '.');
     }
 }
