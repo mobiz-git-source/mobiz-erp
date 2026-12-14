@@ -20,6 +20,8 @@ class StoreAppiconController extends Controller
             $user = auth('api')->user();
             if (!$user || !\App\Services\AppAccess::ready()) return null;
             $ticks = \App\Services\AppAccess::ticks((int) $user->id);
+            // (2026-12-14) not set and no app role: no programs (same as the App access page)
+            if (!$ticks && !\App\Services\AppAccess::hasRole($user)) return response()->json(['success' => false, 'messages' => ['No data found']]);
             if (!$ticks) return null;
             $ids = array_keys(array_filter($ticks, fn ($on) => $on === $screen));
             // (2026-12-06) same reply shape as the company list below: that list is filtered WITHOUT re-indexing, so

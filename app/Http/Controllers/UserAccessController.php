@@ -51,7 +51,7 @@ class UserAccessController extends Controller
         $webCount = DB::table('menu_details')->where('store_id', $sid)->where('is_admin', 0)->where('checked', 1)
             ->whereIn('secondary_id', $menuIds ?: [0])->groupBy('user_id')->selectRaw('user_id, COUNT(DISTINCT secondary_id) n')->pluck('n', 'user_id');
         $appReady = AppAccess::ready();
-        $appCount = $appReady ? DB::table('app_user_icons')->where('store_id', $sid)->groupBy('user_id')->selectRaw('user_id, COUNT(*) n')->pluck('n', 'user_id') : collect();
+        $appCount = $appReady ? DB::table('app_user_icons')->where('store_id', $sid)->groupBy('user_id')->selectRaw('user_id, SUM(app_icons_id <> ' . AppAccess::NONE_ID . ') n')->pluck('n', 'user_id') : collect();
         $mode = $request->get('mode') === 'menu' ? 'menu' : 'user';
         $data = compact('users', 'webCount', 'appCount', 'appReady', 'mode') + ['sel' => null, 'tab' => null, 'menu' => null];
 

@@ -23,6 +23,11 @@ class AppAccess
     /** programs on the Management screen (SQL 27): their app_icons.url */
     public const MANAGEMENT_DASHBOARD = 'manager_dashboard';
     public const INVOICE_APPROVAL = 'invoice_approvals';
+    /**
+     * (2026-12-14) "no programs" saved on purpose: one app_user_icons row with this icon id (no real icon has id 0).
+     * Without it an empty list meant "not set" (the app role's programs), so access could not be taken away.
+     */
+    public const NONE_ID = 0;
 
     public static function ready(): bool
     {
@@ -54,7 +59,13 @@ class AppAccess
         return $out;
     }
 
-    /** a user's saved ticks: [icon id => screen] (empty = not custom) */
+    /** (2026-12-14) does the user have an app role (that still exists)? */
+    public static function hasRole(object $user): bool
+    {
+        return !empty($user->app_rol_id) && DB::table('app_user_rol')->where('id', (int) $user->app_rol_id)->exists();
+    }
+
+    /** a user's saved ticks: [icon id => screen] (empty = not custom; [0 => 'None'] = no programs on purpose) */
     public static function ticks(int $userId): array
     {
         if (!self::ready()) return [];
@@ -81,7 +92,8 @@ class AppAccess
      */
     public static function has(object $user, string $url): ?bool
     {
-        if (!self::ready() || !($ticks = self::ticks((int) $user->id))) return null;
+        if (!self::ready()) return null;
+        if (!($ticks = self::ticks((int) $user->id))) return self::hasRole($user) ? null : false;   // no list: by role; no role: none
         foreach (self::companyIcons((int) $user->store_id) as $id => $i) if (isset($ticks[$id]) && strcasecmp((string) $i->url, $url) === 0) return true;
         return false;
     }
@@ -95,6 +107,10 @@ class AppAccess
         $icons = array_fill_keys(self::SCREENS, []);
         if ($ticks) {
             foreach ($company as $id => $i) if (isset($ticks[$id])) $icons[in_array($ticks[$id], self::SCREENS, true) ? $ticks[$id] : $i->screen][] = $i;
+        } elseif (!self::hasRole($user)) {
+            // (2026-12-14) not set and no app role: no programs (it fell back to Home + Customer, so a user never given
+            // app access still listed programs - user 97)
+            $screens = [];
         } else {
             foreach ($company as $i) if (in_array($i->screen, $screens, true)) $icons[$i->screen][] = $i;
             // as before: a driver's screen also has the company's Expense (a Home icon)

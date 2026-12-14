@@ -162,7 +162,7 @@
                     @if((int) $u->is_shop_admin === 1)<span class="ua-pill adm">web: admin</span>
                     @else<span class="ua-pill {{ ($webCount[$u->id] ?? 0) ? 'web' : 'none' }}">web: {{ $webCount[$u->id] ?? 0 }}</span>@endif
                   @endif
-                  @if($u->app)<span class="ua-pill {{ isset($appCount[$u->id]) ? 'app' : 'none' }}">app: {{ $appCount[$u->id] ?? 'not set' }}</span>@endif
+                  @if($u->app)<span class="ua-pill {{ isset($appCount[$u->id]) ? 'app' : 'none' }}">app: {{ isset($appCount[$u->id]) ? ((int) $appCount[$u->id] ?: 'none') : 'not set' }}</span>@endif
                 </span>
               </a>
             @empty
@@ -259,8 +259,11 @@
               <form method="post" action="{{ route('app-access.save', $sel->id) }}" id="aaForm">
                 @csrf
                 <div class="aa-tools">
-                  <p>{!! $access['custom'] ? 'Screens with programs: <b>' . e(implode(', ', $screensOf) ?: 'none') . '</b>'
-                    : '<b>Not set yet</b>: ticked below is what the old app role (' . e($sel->app_role ?: 'none') . ') shows. Save to make it this user\'s list.' !!}</p>
+                  <p>{!! $access['custom']
+                    ? ($nOn ? 'Screens with programs: <b>' . e(implode(', ', $screensOf)) . '</b>' : '<b>No app programs</b>: the app shows no icons to this user.')
+                    : ($sel->app_role
+                        ? '<b>Not set yet</b>: ticked below is what the old app role (' . e($sel->app_role) . ') shows. Save to make it this user\'s list.'
+                        : '<b>No app access</b>: no programs and no app role, so the app shows nothing. Tick programs and save to give access.') !!}</p>
                   @if($others->count())
                     <select class="aa-in" id="aaCopyFrom"><option value="">Copy from…</option>@foreach($others as $o)<option value="{{ $o->id }}">{{ $o->name }}</option>@endforeach</select>
                   @endif
@@ -405,7 +408,14 @@
       if (e.target.matches('.aa-row select')) aaSync(e.target.closest('.aa-row').querySelector('input[type=checkbox]'));
       aaWarn();
     });
-    form.addEventListener('submit', function (e) { if (aaWarn() && !confirm('Some screens of this user\'s app will be empty or miss programs (see the note at the top). Save anyway?')) e.preventDefault(); });
+    form.addEventListener('submit', function (e) {
+      // (2026-12-14) nothing ticked is allowed: the user gets no programs
+      if (!form.querySelector('.aa-row input[type=checkbox]:checked')) {
+        if (!confirm('Save with no programs? The app will show no icons to this user.')) e.preventDefault();
+        return;
+      }
+      if (aaWarn() && !confirm('Some screens of this user\'s app will be empty or miss programs (see the note at the top). Save anyway?')) e.preventDefault();
+    });
     aaWarn();
     form.addEventListener('click', function (e) {
       var b = e.target.closest('[data-scrall]'); if (!b) return;
