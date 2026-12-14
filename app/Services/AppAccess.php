@@ -59,6 +59,27 @@ class AppAccess
         return $out;
     }
 
+    /**
+     * (2026-12-14) may this user not use the app at all? Saved with no programs, or no list and no app role
+     * (they could still log in and got an empty app). Cached a minute: the app checks it on every call.
+     */
+    public static function noAccess(object $user): bool
+    {
+        if (!self::ready() || empty($user->id)) return false;
+        return (bool) \Illuminate\Support\Facades\Cache::remember('app_noaccess:' . (int) $user->id, 60, function () use ($user) {
+            $ticks = self::ticks((int) $user->id);
+            if ($ticks) return array_keys($ticks) === [self::NONE_ID];
+            return !self::hasRole($user);
+        });
+    }
+
+    public static function forgetNoAccess(int $userId): void
+    {
+        \Illuminate\Support\Facades\Cache::forget('app_noaccess:' . $userId);
+    }
+
+    public const NO_ACCESS_MESSAGE = 'No app programs are given to this login. Ask your admin to give app access (User Access > App programs).';
+
     /** (2026-12-14) does the user have an app role (that still exists)? */
     public static function hasRole(object $user): bool
     {

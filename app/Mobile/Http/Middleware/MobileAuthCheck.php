@@ -49,8 +49,10 @@ class MobileAuthCheck
         }
         // (2026-12-09) a Web user, or a company without the mobile app, may not use the app: signed-in phones are logged
         // out (401: the app goes back to its login page, where the login itself says why). Always, whatever the mode.
+        // (2026-12-14) + a user with no app programs (App access saved with none, or no list and no app role)
         if (!$problem && $user instanceof \App\Models\User
-            && (strtolower((string) ($user->user_type ?? '')) === 'web' || !\App\Support\StoreApp::allowed((int) $user->store_id))) {
+            && (strtolower((string) ($user->user_type ?? '')) === 'web' || !\App\Support\StoreApp::allowed((int) $user->store_id)
+                || \App\Services\AppAccess::noAccess($user))) {
             return response()->json(['data' => new \stdClass(), 'success' => false,
                 'messages' => ['This login can no longer use the app. Please log in again.']], 401);
         }

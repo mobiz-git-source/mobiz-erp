@@ -116,6 +116,15 @@ if (strtolower((string) ($user->user_type ?? '')) === 'web') {
         'description' => 'This is a web user. Ask your admin to set the User Type to App user or Both to use the app.',
     ], 403);
 }
+// (2026-12-14) an App / Both user with no app programs (saved with none, or no list and no app role) got an empty app
+if (\App\Services\AppAccess::noAccess($user)) {
+    Auth::logout();
+    return response()->json([
+        'status' => 'error',
+        'message' => \App\Services\AppAccess::NO_ACCESS_MESSAGE,
+        'description' => \App\Services\AppAccess::NO_ACCESS_MESSAGE,
+    ], 403);
+}
     // Store multiple Firebase tokens
     if ($request->has('fcm_token') && !empty($request->fcm_token)) {
         try {
