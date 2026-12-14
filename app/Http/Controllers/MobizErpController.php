@@ -92215,11 +92215,12 @@ public function production_search(Request $request)
     
     return response()->json($products);
 }
-public function production_getUnits($productId, Request $request = null)
+public function production_getUnits($productId)
 {
    // (2026-12-14) ?packing=1: only the product's packing units (units.is_packing_unit) - the unit a production order
-   // is made in (production order create / edit)
-   $packingOnly = $request && $request->boolean('packing');
+   // is made in (production order create / edit). Read with request(): a "Request $request = null" parameter is
+   // given null by Laravel's route injection, so the filter never applied.
+   $packingOnly = request()->boolean('packing');
    $units = ProductDetail::store()
     ->where('product_id', $productId)
     ->join('units', 'units.id', '=', 'product_detail.unit')
