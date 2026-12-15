@@ -11,7 +11,7 @@ class LeadContact extends Model
 {
   use HasFactory,SoftDeletes;
      protected $table = 'lead_contacts';
-     protected $fillable = ['lead_id', 'contact_name', 'email', 'phone', 'role','store_id','user_id'];
+     protected $fillable = ['lead_id', 'contact_name', 'email', 'phone', 'role','linkedin','store_id','user_id'];
 
     public function lead() {
         return $this->belongsTo(Lead::class);

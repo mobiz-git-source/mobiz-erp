@@ -116,6 +116,8 @@
 .tag.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:#b45309}
 .tag.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:#047857}
 .tag.mute{background:var(--soft);color:var(--muted)}
+.tag.need-y{background:color-mix(in srgb,var(--ok) 14%,transparent);color:#047857}.tag.need-m{background:color-mix(in srgb,var(--warn) 16%,transparent);color:#b45309}
+.tag.need-n{background:var(--soft);color:var(--muted)}.tag.need-f{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
 #crm.dark .tag.warn{color:#fbbf24}#crm.dark .tag.ok{color:#34d399}
 .empty{color:var(--muted);text-align:center;padding:26px 10px}
 /* list */
@@ -178,6 +180,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
 .kv div{background:var(--soft);border-radius:11px;padding:10px 12px}
 .kv small{display:block;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;font-weight:600}
 .kv b{font-weight:600;word-break:break-word}
+.kv .full{grid-column:1/-1}.kv .full b{font-weight:500;white-space:pre-line}.kv a{color:var(--accent)}
 .sec{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700;margin:18px 0 8px}
 .ct{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
 .ct-a{display:flex;gap:4px}
@@ -279,7 +282,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     <div id="crmSources"></div>
   </div>
   <div class="card">
-    <div class="card-h"><h3>Type of service</h3></div>
+    <div class="card-h"><h3 id="crmServicesT">Type of service</h3></div>
     <div id="crmServices"></div>
   </div>
   <div class="card">
@@ -312,7 +315,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
         <button data-act="view" data-v="table"><span data-ico="list"></span>Table</button>
         <button data-act="view" data-v="board"><span data-ico="board"></span>Board</button>
       </div>
-      <button class="btn sm" data-act="export"><span data-ico="download"></span>Export CSV</button>
+      <button class="btn sm" data-act="export" title="The leads in this list (filters applied) as a formatted Excel file"><span data-ico="download"></span>Export Excel</button>
       <a class="btn sm primary" href="{{ route('leads.create') }}"><span data-ico="plus"></span>New</a>
     </div>
   </div>
@@ -341,7 +344,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
         <div class="muted" style="font-size:12.5px;margin-top:4px">You'll see a preview with validation before anything is saved.</div>
         <input type="file" name="file" accept=".xlsx,.xls,.csv" required hidden id="crmFile">
       </label>
-      <p class="muted" style="margin-top:14px;font-size:13px">Need the format? <a class="link" href="{{ route('leads.download-template') }}">Download the import template</a> — one row per lead; extra contact rows go underneath with the company name left blank.</p>
+      <p class="muted" style="margin-top:14px;font-size:13px">Need the format? <a class="link" href="{{ route('leads.download-template') }}">Download the import template</a> — the same layout as <b>Export Excel</b>. Rows with a <b>Lead ID</b> (from an export) update that lead; rows without one are added as new leads. Empty cells leave a lead as it is.</p>
     </div>
     <div class="md-f"><button type="button" class="btn" data-act="close-all">Cancel</button><button class="btn primary" type="submit"><span data-ico="eye"></span>Preview import</button></div>
   </form>
@@ -388,7 +391,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     <div class="md-h"><h3>CRM settings</h3><button type="button" class="x" data-act="close-all"><span data-ico="x"></span></button></div>
     <div class="tabs" id="setTabs">
       <button data-act="set-tab" data-v="stages">Stages</button>
-      <button data-act="set-tab" data-v="lists">Services &amp; lead types</button>
+      <button data-act="set-tab" data-v="lists">Lists</button>
       <button data-act="set-tab" data-v="integrations">Meta &amp; WhatsApp</button>
     </div>
     <div class="md-b" id="setBody"></div>
@@ -425,6 +428,8 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
 
 {{-- hidden delete forms (idempotency token is set in JS) --}}
 <form method="POST" id="crmDelLead" hidden>@csrf @method('DELETE')<input type="hidden" name="idempotency_token"></form>
+{{-- (2026-12-15) Excel export of the listed leads (ids posted: the filters are applied in the page) --}}
+<form method="POST" id="crmExport" action="{{ route('leads.export') }}" hidden>@csrf<input type="hidden" name="ids"><input type="hidden" name="label"></form>
 <form method="POST" id="crmDelSrc" hidden>@csrf @method('DELETE')<input type="hidden" name="_from" value="dashboard"><input type="hidden" name="idempotency_token"></form>
 
 <div class="toasts" id="crmToasts"></div>
@@ -527,14 +532,24 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   const scol = (id) => SCOL[id] || '#94a3b8';
 
   const IP = !!CRM.ip_fields;   // trademark fields (brands / class / country) switched on for this company
-  const sub = (r) => IP ? [r.brands, r.country].filter(Boolean).join(' · ') : (r.customer ? 'Customer: ' + r.customer : '');
-  const index = (r) => { r._s = [r.name, r.brands, r.country, r.service, r.lead_type, r.source, r.status, r.assigned, r.owner, r.class, r.customer]
-      .concat((r.contacts || []).flatMap(c => [c.name, c.email, c.phone, c.role])).filter(Boolean).join(' ').toLowerCase(); };
+  // (2026-12-15) prospect profile: category, size, presence, need (the store's question, e.g. "Needs Arabiio?") …
+  const PROF = !!CRM.has_profile;
+  const NEED_LABEL = CRM.need_label || 'Need';
+  const HAS_SVC = ROWS.some(r => r.service || r.lead_type) || (CRM.services || []).length > 0;
+  const needTone = (v) => { const u = String(v || '').trim().toUpperCase(); return /^(YES|NOW)$/.test(u) ? 'need-y' : /^(MAYBE|LATER)$/.test(u) ? 'need-m' : /^NO$/.test(u) ? 'need-n' : 'need-f'; };
+  const needTag = (v) => v ? '<span class="tag ' + needTone(v) + '">' + esc(v) + '</span>' : '<span class="muted">—</span>';
+  const igUrl = (v) => { v = String(v || '').trim(); if (!v) return ''; if (/^(https?:\/\/)?(www\.)?instagram\.com\//i.test(v)) return /^https?:/i.test(v) ? v : 'https://' + v; const h = v.replace(/^@/, ''); return /^[A-Za-z0-9._]{1,30}$/.test(h) ? 'https://instagram.com/' + h : ''; };
+  const liUrl = (v) => { v = String(v || '').trim(); return v ? (/^https?:\/\//i.test(v) ? v : 'https://' + v.replace(/^\/+/, '')) : ''; };
+  const sub = (r) => IP ? [r.brands, r.country].filter(Boolean).join(' · ')
+      : (PROF && (r.category || r.size || r.presence) ? [r.category, r.size, r.presence].filter(Boolean).join(' · ') : (r.customer ? 'Customer: ' + r.customer : ''));
+  const index = (r) => { r._s = [r.name, r.brands, r.country, r.service, r.lead_type, r.source, r.status, r.assigned, r.owner, r.class, r.customer,
+      r.category, r.size, r.presence, r.need, r.budget, r.why, r.ask_for, r.instagram]
+      .concat((r.contacts || []).flatMap(c => [c.name, c.email, c.phone, c.role, c.linkedin])).filter(Boolean).join(' ').toLowerCase(); };
   ROWS.forEach(index);
 
   /* ---------- state ---------- */
-  const FKEYS = ['q', 'status', 'source', 'service', 'assigned', 'lead_type', 'quick', 'month'];
-  const S = { q: '', status: '', source: '', service: '', assigned: '', lead_type: '', quick: '', month: '', sort: 'created', dir: 'desc', page: 1, size: 25, view: store.get('crm.view') || 'table', sel: new Set(), drawer: null, actType: 'Call' };
+  const FKEYS = ['q', 'status', 'source', 'service', 'assigned', 'lead_type', 'category', 'need', 'quick', 'month'];
+  const S = { q: '', status: '', source: '', service: '', assigned: '', lead_type: '', category: '', need: '', quick: '', month: '', sort: 'created', dir: 'desc', page: 1, size: 25, view: store.get('crm.view') || 'table', sel: new Set(), drawer: null, actType: 'Call' };
   const qs = new URLSearchParams(location.search);
   FKEYS.forEach(k => { if (qs.get(k)) S[k] = qs.get(k); });
   if (qs.get('view')) S.view = qs.get('view');
@@ -563,6 +578,8 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
       (!S.assigned || eq(r.assigned_id, S.assigned)) &&
       (!S.service || eq(r.service, S.service)) &&
       (!S.lead_type || eq(r.lead_type, S.lead_type)) &&
+      (!S.category || eq(r.category, S.category)) &&
+      (!S.need || eq(r.need, S.need)) &&
       (!S.month || (r.created || '').startsWith(S.month)) &&
       (!S.quick || !QUICK[S.quick] || QUICK[S.quick].fn(r)) &&
       terms.every(t => r._s.includes(t))
@@ -570,7 +587,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   }
   const SORT = {
     name: r => (r.name || '').toLowerCase(), status: r => (r.status || '~').toLowerCase(), source: r => (r.source || '~').toLowerCase(),
-    value: r => r.value || 0, assigned: r => (r.assigned || '~').toLowerCase(), follow_up: r => r.follow_up || '9999', created: r => (r.created || '') + String(r.id).padStart(9, '0'),
+    value: r => r.value || 0, need: r => (r.need || '~').toLowerCase(), assigned: r => (r.assigned || '~').toLowerCase(), follow_up: r => r.follow_up || '9999', created: r => (r.created || '') + String(r.id).padStart(9, '0'),
   };
   function sorted(list) {
     const f = SORT[S.sort] || SORT.created, d = S.dir === 'asc' ? 1 : -1;
@@ -748,9 +765,12 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     SOURCES.forEach(s => { if (!src.find(x => x.v === String(s.id))) src.push({ v: String(s.id), label: s.name, n: 0, val: 0, won: 0 }); });
     src.forEach((s, i) => s.c = PAL[i % PAL.length]);
     $('#crmSources').innerHTML = bars(src, 'source');
-    const svc = groupBy(r => r.service, r => r.service, 'Not specified');
+    // (2026-12-15) a company that does not use services sees its categories here
+    const byCat = PROF && !HAS_SVC;
+    const svc = byCat ? groupBy(r => r.category, r => r.category, 'No category') : groupBy(r => r.service, r => r.service, 'Not specified');
     svc.forEach((s, i) => s.c = PAL[(i + 3) % PAL.length]);
-    $('#crmServices').innerHTML = bars(svc, 'service');
+    $('#crmServicesT').textContent = byCat ? 'Category' : 'Type of service';
+    $('#crmServices').innerHTML = bars(svc, byCat ? 'category' : 'service');
     $('#crmTeam').innerHTML = bars(groupBy(r => r.assigned_id, r => r.assigned || 'User #' + r.assigned_id, 'Unassigned'), 'assigned', { avatar: true });
   }
   function renderFollow() {
@@ -777,14 +797,17 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     $('#crmFilters').innerHTML =
       '<select data-f="status">' + opt('', 'All stages', S.status) + STATUSES.map(s => opt(s.id, s.name, S.status)).join('') + opt('none', 'No status', S.status) + '</select>' +
       '<select data-f="source">' + opt('', 'All sources', S.source) + SOURCES.map(s => opt(s.id, s.name, S.source)).join('') + opt('none', 'No source', S.source) + '</select>' +
-      '<select data-f="service">' + opt('', 'All services', S.service) + uniq(r => r.service).map(s => opt(s, s, S.service)).join('') + '</select>' +
-      '<select data-f="lead_type">' + opt('', 'All lead types', S.lead_type) + uniq(r => r.lead_type).map(s => opt(s, s, S.lead_type)).join('') + '</select>' +
+      (PROF ? '<select data-f="category">' + opt('', 'All categories', S.category) + [...new Set((CRM.categories || []).concat(uniq(r => r.category)))].map(s => opt(s, s, S.category)).join('') + opt('none', 'No category', S.category) + '</select>' +
+        '<select data-f="need" title="' + esc(NEED_LABEL) + '">' + opt('', NEED_LABEL + ' — any', S.need) + [...new Set((CRM.needs || []).concat(uniq(r => r.need)))].map(s => opt(s, s, S.need)).join('') + opt('none', 'Not asked', S.need) + '</select>' : '') +
+      (HAS_SVC ? '<select data-f="service">' + opt('', 'All services', S.service) + uniq(r => r.service).map(s => opt(s, s, S.service)).join('') + '</select>' +
+      '<select data-f="lead_type">' + opt('', 'All lead types', S.lead_type) + uniq(r => r.lead_type).map(s => opt(s, s, S.lead_type)).join('') + '</select>' : '') +
       '<select data-f="assigned">' + opt('', 'Anyone', S.assigned) + users.map(u => opt(u.v, u.label, S.assigned)).join('') + '</select>' +
       '<select data-f="quick">' + opt('', 'Quick view…', S.quick) + Object.keys(QUICK).map(k => opt(k, QUICK[k].label, S.quick)).join('') + '</select>';
   }
   function renderChips(count) {
     const lab = { q: v => 'Search: “' + v + '”', status: v => 'Stage: ' + statusName(v), source: v => 'Source: ' + sourceName(v), service: v => 'Service: ' + (v === 'none' ? 'Not specified' : v),
-      assigned: v => 'Assigned: ' + userName(v), lead_type: v => 'Type: ' + v, quick: v => (QUICK[v] || {}).label || v, month: v => 'Created: ' + monthName(v) };
+      assigned: v => 'Assigned: ' + userName(v), lead_type: v => 'Type: ' + v,
+      category: v => 'Category: ' + (v === 'none' ? 'not set' : v), need: v => NEED_LABEL + ' ' + (v === 'none' ? 'not asked' : v), quick: v => (QUICK[v] || {}).label || v, month: v => 'Created: ' + monthName(v) };
     const act = FKEYS.filter(k => S[k]);
     $('#crmChips').innerHTML = act.map(k => '<button class="chip" data-act="unfilter" data-k="' + k + '">' + esc(lab[k](S[k])) + ico('x') + '</button>').join('') +
       (act.length > 1 ? '<button class="link" data-act="quick" data-v="">Clear all</button>' : '');
@@ -819,14 +842,15 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     }
     $('#crmTable').innerHTML = '<div class="tw"><table class="lt"><thead><tr>' +
       '<th style="width:36px"><input type="checkbox" data-act="sel-page"' + (allSel ? ' checked' : '') + '></th>' +
-      th('name', 'Company') + '<th>Contact</th><th>Service</th>' + th('source', 'Source') + th('status', 'Stage') + th('value', 'Value', 'text-align:right') + th('assigned', 'Assigned') + th('follow_up', 'Next follow-up') + th('created', 'Created') + '<th></th></tr></thead><tbody>' +
+      th('name', 'Company') + '<th>Contact</th>' + (PROF ? th('need', esc(NEED_LABEL)) : '') + (HAS_SVC ? '<th>Service</th>' : '') + th('source', 'Source') + th('status', 'Stage') + th('value', 'Value', 'text-align:right') + th('assigned', 'Assigned') + th('follow_up', 'Next follow-up') + th('created', 'Created') + '<th></th></tr></thead><tbody>' +
       page.map(r => {
         const c = (r.contacts || [])[0];
         return '<tr data-act="drawer" data-id="' + r.id + '" class="' + (S.sel.has(r.id) ? 'sel' : '') + '">' +
           '<td><input type="checkbox" data-act="sel" data-id="' + r.id + '"' + (S.sel.has(r.id) ? ' checked' : '') + '></td>' +
           '<td><div class="co">' + avatar(r.name, 32) + '<div><div class="co-n">' + esc(r.name) + '</div><div class="co-s">' + esc(sub(r) || '—') + '</div></div></div></td>' +
           '<td>' + (c ? '<div>' + esc(c.name || '—') + '</div><div class="co-s">' + esc(c.email || c.phone || '') + (r.contacts.length > 1 ? ' +' + (r.contacts.length - 1) : '') + '</div>' : '<span class="muted">—</span>') + '</td>' +
-          '<td>' + esc(r.service || '—') + (r.lead_type ? '<div class="co-s">' + esc(r.lead_type) + '</div>' : '') + '</td>' +
+          (PROF ? '<td>' + needTag(r.need) + '</td>' : '') +
+          (HAS_SVC ? '<td>' + esc(r.service || '—') + (r.lead_type ? '<div class="co-s">' + esc(r.lead_type) + '</div>' : '') + '</td>' : '') +
           '<td>' + esc(r.source || '—') + '</td>' +
           '<td><span class="pill" style="--c:' + scol(r.status_id) + '"><span class="dot"></span>' + esc(r.status || 'No status') + '</span></td>' +
           '<td style="text-align:right;font-weight:600">' + (r.value ? money(r.value) : '<span class="muted">—</span>') + '</td>' +
@@ -858,7 +882,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
       '<div class="col" style="--c:' + x.c + '" data-col="' + x.id + '"><div class="col-h"><span style="display:flex;gap:7px;align-items:center"><span class="dot"></span>' + esc(x.name) + ' <small>' + x.rows.length + '</small></span><small>' + short(x.rows.reduce((t, r) => t + (r.value || 0), 0)) + '</small></div>' +
       '<div class="col-b">' + (x.rows.slice(0, 60).map(r =>
         '<div class="bc" draggable="true" data-id="' + r.id + '" data-act="drawer">' +
-        '<div class="bc-n">' + esc(r.name) + '</div><div class="co-s">' + esc([r.service, r.source].filter(Boolean).join(' · ') || '—') + '</div>' +
+        '<div class="bc-n">' + esc(r.name) + '</div><div class="co-s">' + esc([r.category, r.service, r.source].filter(Boolean).join(' · ') || '—') + '</div>' + (PROF && r.need ? '<div style="margin-top:4px">' + needTag(r.need) + '</div>' : '') +
         '<div class="bc-m"><span style="font-weight:650;color:var(--ink)">' + (r.value ? short(r.value) : '—') + '</span>' +
         (r.follow_up && isOpen(r) ? '<span class="tag ' + (r.follow_up < TODAY ? 'bad' : r.follow_up === TODAY ? 'warn' : 'mute') + '">' + rel(r.follow_up) + '</span>' : '') +
         (r.assigned ? avatar(r.assigned, 22) : '') + '</div></div>').join('') || '<div class="muted" style="text-align:center;padding:14px;font-size:12.5px">Drop leads here</div>') +
@@ -893,7 +917,12 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
       '<span style="font-size:20px;font-weight:750">' + (r.value ? money(r.value) : '<span class="muted" style="font-size:14px;font-weight:500">No value set</span>') + '</span></div></div>' +
       '<div class="dr-b">' +
       '<div class="kv">' +
-        '<div><small>Service</small><b>' + esc(r.service || '—') + '</b></div><div><small>Lead type</small><b>' + esc(r.lead_type || '—') + '</b></div>' +
+        (PROF ? '<div><small>Category</small><b>' + esc(r.category || '—') + '</b></div><div><small>' + esc(NEED_LABEL) + '</small><b>' + needTag(r.need) + '</b></div>' +
+          '<div><small>Size</small><b>' + esc(r.size || '—') + '</b></div><div><small>Emirate / presence</small><b>' + esc(r.presence || '—') + '</b></div>' +
+          '<div><small>Budget signal</small><b>' + esc(r.budget || '—') + '</b></div><div><small>Who to ask for</small><b>' + esc(r.ask_for || '—') + '</b></div>' +
+          (r.instagram ? '<div class="full"><small>Instagram</small><b>' + (igUrl(r.instagram) ? '<a href="' + esc(igUrl(r.instagram)) + '" target="_blank" rel="noopener">' + esc(r.instagram) + '</a>' : esc(r.instagram)) + '</b></div>' : '') +
+          (r.why ? '<div class="full"><small>Why it qualifies</small><b>' + esc(r.why) + '</b></div>' : '') : '') +
+        (HAS_SVC ? '<div><small>Service</small><b>' + esc(r.service || '—') + '</b></div><div><small>Lead type</small><b>' + esc(r.lead_type || '—') + '</b></div>' : '') +
         '<div><small>Source</small><b>' + esc(r.source || '—') + '</b></div>' + (IP ? '<div><small>Class</small><b>' + esc(r.class || '—') + '</b></div>' : '<div><small>Contacts</small><b>' + (r.contacts || []).length + '</b></div>') +
         '<div><small>Assigned to</small><b>' + esc(r.assigned || 'Unassigned') + '</b></div><div><small>Lead owner</small><b>' + esc(r.owner || '—') + '</b></div>' +
         '<div><small>Next follow-up</small><b>' + (r.follow_up ? fdate(r.follow_up) + ' (' + rel(r.follow_up) + ')' : '—') + '</b></div><div><small>Created</small><b>' + fdate(r.created) + '</b></div>' +
@@ -908,7 +937,8 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
         '<div class="co-s">' + esc([c.email, c.phone].filter(Boolean).join(' · ') || 'No details') + '</div></div></div><div class="ct-a">' +
         (c.phone ? '<a href="tel:' + esc(c.phone) + '" title="Call">' + ico('phone') + '</a>' : '') +
         (c.phone && wa(c.phone) ? '<a href="https://wa.me/' + wa(c.phone) + '" target="_blank" rel="noopener" title="WhatsApp">' + ico('chat') + '</a>' : '') +
-        (c.email ? '<a href="mailto:' + esc(c.email) + '" title="Email">' + ico('mail') + '</a>' : '') + '</div></div>').join('') : '<div class="muted">No contacts — add them from Edit.</div>') +
+        (c.email ? '<a href="mailto:' + esc(c.email) + '" title="Email">' + ico('mail') + '</a>' : '') +
+        (c.linkedin ? '<a href="' + esc(liUrl(c.linkedin)) + '" target="_blank" rel="noopener" title="LinkedIn">' + ico('link') + '</a>' : '') + '</div></div>').join('') : '<div class="muted">No contacts — add them from Edit.</div>') +
       '<div class="sec">Log activity</div>' +
       '<form class="qa" id="drAct"><div class="full types">' + types.map(t => '<button type="button" data-act="atype" data-v="' + t + '" class="' + (S.actType === t ? 'on' : '') + '">' + t + '</button>').join('') + '</div>' +
         '<div class="full"><textarea name="description" rows="2" placeholder="What happened? Notes, outcome, next step…"></textarea></div>' +
@@ -998,16 +1028,14 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   function submitDelete(formSel, url) {
     const f = $(formSel); f.action = url; f.querySelector('[name=idempotency_token]').value = token(); f.submit();
   }
-  function exportCsv(list, name) {
-    const cols = [['Company', 'name'], ['Brands', 'brands'], ['Class', 'class'], ['Country', 'country'], ['Service', 'service'], ['Lead type', 'lead_type'], ['Value', 'value'], ['Source', 'source'], ['Stage', 'status'], ['Owner', 'owner'], ['Assigned to', 'assigned'], ['Next follow-up', 'follow_up'], ['Last activity', 'last_activity'], ['Customer', 'customer'], ['Created', 'created']];
-    const q = (v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const lines = [cols.map(c => c[0]).concat(['Contact', 'Email', 'Phone']).join(',')].concat(list.map(r => {
-      const c = (r.contacts || [])[0] || {};
-      return cols.map(x => q(r[x[1]])).concat([q(c.name), q(c.email), q(c.phone)]).join(',');
-    }));
-    const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name || ('leads-' + TODAY + '.csv'); document.body.appendChild(a); a.click(); a.remove();
-    toast('Exported ' + list.length + ' leads', 'ok');
+  // (2026-12-15) formatted Excel from the server (was a plain CSV built here)
+  function exportXlsx(list, label) {
+    if (!list.length) return toast('No leads to export — clear a filter first.', 'bad');
+    const f = $('#crmExport');
+    f.querySelector('[name=ids]').value = JSON.stringify(list.map(r => r.id));
+    f.querySelector('[name=label]').value = label || '';
+    f.submit();
+    toast('Preparing ' + list.length + ' lead' + (list.length === 1 ? '' : 's') + ' for Excel…', 'ok');
   }
   const scrollToList = () => { const el = $('#crmList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
@@ -1036,11 +1064,13 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   }
 
   /* ================= SETTINGS ================= */
-  const SET = { tab: '', stages: [], services: [], lead_types: [], ip_fields: false, assignee: '', loaded: false };
+  const SET = { tab: '', stages: [], services: [], lead_types: [], categories: [], sizes: [], presences: [], needs: [], need_label: '', ip_fields: false, assignee: '', loaded: false };
   function setLoad() {
     if (SET.loaded) return;
     SET.stages = STATUSES.map(s => ({ id: s.id, name: s.name, kind: KIND[s.id] || 'open' }));
     SET.services = (CRM.services || []).slice(); SET.lead_types = (CRM.lead_types || []).slice();
+    ['categories', 'sizes', 'presences', 'needs'].forEach(k => { SET[k] = (CRM[k] || []).slice(); });
+    SET.need_label = CRM.need_label_saved || '';
     SET.ip_fields = !!CRM.ip_fields; SET.assignee = CRM.default_assigned_to || ''; SET.loaded = true;
   }
   // keep what was typed before re-rendering
@@ -1048,6 +1078,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     root.querySelectorAll('#setBody .st-row').forEach((row, i) => { if (SET.stages[i]) { SET.stages[i].name = row.querySelector('input').value; SET.stages[i].kind = row.querySelector('select').value; } });
     const ip = root.querySelector('#setIp'); if (ip) SET.ip_fields = ip.checked;
     const as = root.querySelector('#setAssignee'); if (as) SET.assignee = as.value;
+    const nl = root.querySelector('#setNeedLabel'); if (nl) SET.need_label = nl.value;
   }
   function renderSettings() {
     root.querySelectorAll('#setTabs button').forEach(b => b.classList.toggle('on', b.dataset.v === SET.tab));
@@ -1064,10 +1095,15 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
         '<button class="btn sm" data-act="st-add" style="margin-top:6px">' + ico('plus') + 'Add stage</button>';
     } else if (SET.tab === 'lists') {
       $('#setNote').textContent = 'An empty list allows any text on the lead form.';
-      const block = (k, title, ph) => '<div class="sec" style="margin-top:' + (k === 'services' ? 0 : 18) + 'px">' + title + '</div>' +
+      const block = (k, title, ph) => '<div class="sec" style="margin-top:' + (k === 'categories' || (!PROF && k === 'services') ? 0 : 18) + 'px">' + title + '</div>' +
         '<div class="opt-list">' + (SET[k].length ? SET[k].map((o, i) => '<span class="opt">' + esc(o) + '<button data-act="opt-del" data-k="' + k + '" data-v="' + i + '" title="Remove">' + ico('x') + '</button></span>').join('') : '<span class="muted">None — free text</span>') + '</div>' +
         '<div class="copy"><input id="opt-' + k + '" data-opt-input="' + k + '" placeholder="' + ph + '" maxlength="100"><button class="btn sm" data-act="opt-add" data-k="' + k + '">' + ico('plus') + 'Add</button></div>';
-      body.innerHTML = block('services', 'Type of service', 'e.g. Social media management') + block('lead_types', 'Lead type', 'e.g. Retainer, One-off project') +
+      body.innerHTML = (PROF ? block('categories', 'Category', 'e.g. Healthcare') + block('sizes', 'Size (staff)', 'e.g. 10-50') +
+          block('presences', 'Emirate / presence', 'e.g. Dubai, Abu Dhabi, YES / NO') +
+          '<div class="sec">Need question</div><input id="setNeedLabel" value="' + esc(SET.need_label) + '" maxlength="60" placeholder="e.g. Needs Arabiio?">' +
+          '<div class="hint" style="margin:4px 0 0">Shown as the column title on the leads page and in Excel.</div>' +
+          block('needs', 'Answers', 'e.g. YES, NO, MAYBE, ADD TO FUTURE PIPELINE') : '') +
+        block('services', 'Type of service', 'e.g. Social media management') + block('lead_types', 'Lead type', 'e.g. Retainer, One-off project') +
         '<div class="sec">Other</div>' +
         '<label style="display:flex;gap:8px;align-items:center;font-weight:550"><input type="checkbox" id="setIp" style="width:16px;height:16px"' + (SET.ip_fields ? ' checked' : '') + '> Show trademark fields (brands, class, country)</label>' +
         '<div style="margin-top:12px"><label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:4px">Assign leads from Meta / WhatsApp to</label><select id="setAssignee"><option value="">Nobody (unassigned)</option>' +
@@ -1101,7 +1137,8 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
         if (SET.stages.some(s => !s.name.trim())) throw new Error('Every stage needs a name.');
         await post(R.setStages, { stages: SET.stages.map(s => ({ id: s.id, name: s.name.trim(), kind: s.kind })) });
       } else if (SET.tab === 'lists') {
-        await post(R.setOptions, { services: SET.services, lead_types: SET.lead_types, ip_fields: SET.ip_fields, default_assigned_to: SET.assignee || null });
+        await post(R.setOptions, Object.assign({ services: SET.services, lead_types: SET.lead_types, ip_fields: SET.ip_fields, default_assigned_to: SET.assignee || null },
+          PROF ? { categories: SET.categories, sizes: SET.sizes, presences: SET.presences, needs: SET.needs, need_label: (SET.need_label || '').trim() || null } : {}));
       } else {
         const g = (id) => (root.querySelector('#' + id).value || '').trim() || null;
         await post(R.setInteg, { meta_page_id: g('inPage'), meta_page_token: g('inPageTok'), meta_app_secret: g('inSecret'),
@@ -1168,8 +1205,8 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
         list.forEach(r => t.checked ? S.sel.add(r.id) : S.sel.delete(r.id)); return renderList();
       }
       case 'clear-sel': S.sel.clear(); return renderList();
-      case 'export': return exportCsv(sorted(filtered()));
-      case 'export-sel': return exportCsv(ROWS.filter(r => S.sel.has(r.id)), 'leads-selected-' + TODAY + '.csv');
+      case 'export': { const l = sorted(filtered()); return exportXlsx(l, l.length === ROWS.length ? '' : 'filtered'); }
+      case 'export-sel': return exportXlsx(ROWS.filter(r => S.sel.has(r.id)), 'selected');
       case 'del': {
         const r = ROWS.find(x => String(x.id) === String(id));
         return confirmDel('Delete ' + (r ? r.name : 'this lead') + '?', 'Its contacts and activities will be deleted too. This can’t be undone.', () => submitDelete('#crmDelLead', R.destroy.replace('__ID__', id)));

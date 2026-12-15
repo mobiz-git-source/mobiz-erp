@@ -108798,7 +108798,44 @@ $customers = collect();
         if ($value === null || $value === '' || $value === $keep) return null;
         $list = $this->lead_options($storeId, $kind);
         if (!$list || in_array($value, $list, true)) return null;
-        return ($kind === 'service' ? 'Type of Service' : 'Lead Type') . " '{$value}' is not in this store's list";
+        $label = ['service' => 'Type of Service', 'lead_type' => 'Lead Type', 'category' => 'Category', 'size' => 'Size',
+            'presence' => 'Emirate / presence', 'need' => 'Need'][$kind] ?? $kind;
+        return $label . " '{$value}' is not in this store's list";
+    }
+
+    /**
+     * (2026-12-15) Prospect profile: category, size, emirate / presence, need (with the store's own question, e.g.
+     * "Needs Arabiio?"), budget signal, why it qualifies, who to ask for, Instagram; LinkedIn on contacts. The columns
+     * come with SQL 98 — until it has run, the fields are simply not offered or saved.
+     */
+    private const LEAD_PROFILE = ['category', 'company_size', 'presence', 'need', 'budget_signal', 'qualify_reason', 'ask_for', 'instagram'];
+    /** crm_options kind for each profile field that has a list */
+    private const LEAD_PROFILE_LISTS = ['category' => 'category', 'company_size' => 'size', 'presence' => 'presence', 'need' => 'need'];
+
+    private function lead_hasProfile(): bool
+    {
+        static $has = null;
+        return $has ??= Schema::hasColumn('leads', 'category');
+    }
+
+    private function lead_hasLinkedin(): bool
+    {
+        static $has = null;
+        return $has ??= Schema::hasColumn('lead_contacts', 'linkedin');
+    }
+
+    private function lead_needLabel(int $storeId): string
+    {
+        $label = trim((string) ($this->lead_settings($storeId)->need_label ?? ''));
+        return $label !== '' ? $label : 'Needs us?';
+    }
+
+    /** the profile lists: field => values */
+    private function lead_profileLists(int $storeId): array
+    {
+        $out = [];
+        foreach (self::LEAD_PROFILE_LISTS as $field => $kind) $out[$field] = $this->lead_options($storeId, $kind);
+        return $out;
     }
 
     private function lead_formData(int $storeId): array
@@ -108807,6 +108844,10 @@ $customers = collect();
             'services'  => $this->lead_options($storeId, 'service'),
             'leadTypes' => $this->lead_options($storeId, 'lead_type'),
             'ipFields'  => (int) $this->lead_settings($storeId)->ip_fields === 1,
+            'hasProfile'   => $this->lead_hasProfile(),
+            'hasLinkedin'  => $this->lead_hasLinkedin(),
+            'profileLists' => $this->lead_profileLists($storeId),
+            'needLabel'    => $this->lead_needLabel($storeId),
         ];
     }
 
@@ -108852,106 +108893,344 @@ $customers = collect();
     // ------------------------------------------------------------------
     // IMPORT
     // ------------------------------------------------------------------
+    /*
+     * (2026-12-15) Import, export and template share one layout (App\Services\LeadExcel): Category, Company, Size,
+     * Emirate / presence, Needs …?, Budget signal, Why it qualifies, Who to ask for, Contact 1, Contact 2, Instagram,
+     * Lead Status, Lead Source, then assignee / owner / value and read-only tracking columns, Lead ID last.
+     * The import finds its columns by their header text, so the old template (Company Name*, Brands, …, Contact Name,
+     * Contact Email, Contact Phone, Contact Role) still imports. A row with a Lead ID updates that lead; filled cells
+     * change it, empty cells leave it as it is, and contacts not already on the lead are added.
+     */
+    private function lead_excelOptions(int $storeId, string $title): array
+    {
+        $settings = $this->lead_settings($storeId);
+        return [
+            'need_label' => $this->lead_needLabel($storeId),
+            'services'   => (bool) ($this->lead_options($storeId, 'service') || $this->lead_options($storeId, 'lead_type')
+                || Lead::where('store_id', $storeId)->where(fn ($q) => $q->whereNotNull('type_of_service')->where('type_of_service', '<>', '')
+                    ->orWhere(fn ($q2) => $q2->whereNotNull('lead_type')->where('lead_type', '<>', '')))->exists()),
+            'ip'         => (int) $settings->ip_fields === 1,
+            'title'      => $title,
+            'url'        => route('leads.show', '__ID__'),
+            'today_label'=> Carbon::now()->format('d-M-Y H:i'),
+        ];
+    }
+
+    private function lead_excelLists(int $storeId): array
+    {
+        return [
+            'category' => $this->lead_options($storeId, 'category'),
+            'size'     => $this->lead_options($storeId, 'size'),
+            'presence' => $this->lead_options($storeId, 'presence'),
+            'need'     => $this->lead_options($storeId, 'need'),
+            'status'   => $this->lead_statuses($storeId)->pluck('status_name')->all(),
+            'source'   => LeadSource::where('store_id', $storeId)->orderBy('source_name')->pluck('source_name')->all(),
+            'users'    => User::where('store_id', $storeId)->orderBy('name')->pluck('name')->all(),
+            'service'  => $this->lead_options($storeId, 'service'),
+            'lead_type'=> $this->lead_options($storeId, 'lead_type'),
+        ];
+    }
+
+    /** the leads as LeadExcel rows; $ids = null for all of the store's leads */
+    private function lead_exportRows(int $storeId, ?array $ids): array
+    {
+        $q = Lead::with(['source', 'contacts'])->where('store_id', $storeId);
+        if ($ids !== null) $q->whereIn('id', $ids ?: [0]);
+        $leads = $q->orderBy('name')->get();
+        if ($leads->isEmpty()) return [];
+
+        $statusNames = $this->lead_statuses($storeId)->pluck('status_name', 'id');
+        $users = User::where('store_id', $storeId)->pluck('name', 'id');
+        $customers = Customer::where('store_id', $storeId)->whereIn('id', $leads->pluck('customer_id')->filter()->unique())->pluck('name', 'id');
+        $acts = LeadActivity::whereIn('lead_id', $leads->pluck('id'))->orderByDesc('activity_date')->orderByDesc('id')
+            ->get(['lead_id', 'activity_date', 'follow_up_date', 'description', 'activity_type'])->groupBy('lead_id');
+        $hasProfile = $this->lead_hasProfile();
+
+        return $leads->map(function ($l) use ($statusNames, $users, $customers, $acts, $hasProfile) {
+            $a = $acts->get($l->id, collect());
+            $last = $a->first();
+            $cts = $l->contacts->values();
+            $ct = fn ($c) => $c ? ['name' => $c->contact_name, 'role' => $c->role, 'phone' => $c->phone, 'email' => $c->email, 'linkedin' => $c->linkedin ?? null] : null;
+            $extra = $cts->slice(2)->map(fn ($c) => \App\Services\LeadExcel::contactText($ct($c)))->implode("\n\n");
+            $c2 = $ct($cts->get(1));
+            if ($extra !== '') $c2 = trim(\App\Services\LeadExcel::contactText($c2) . "\n\n" . $extra);   // contacts 3+ go under contact 2
+            return [
+                'id' => $l->id, 'name' => $l->name,
+                'category' => $hasProfile ? $l->category : null, 'company_size' => $hasProfile ? $l->company_size : null,
+                'presence' => $hasProfile ? $l->presence : null, 'need' => $hasProfile ? $l->need : null,
+                'budget_signal' => $hasProfile ? $l->budget_signal : null, 'qualify_reason' => $hasProfile ? $l->qualify_reason : null,
+                'ask_for' => $hasProfile ? $l->ask_for : null, 'instagram' => $hasProfile ? $l->instagram : null,
+                'contact1' => $ct($cts->get(0)), 'contact2' => $c2,
+                'status' => $statusNames[$l->status_id] ?? null, 'source' => optional($l->source)->source_name,
+                'service' => $l->type_of_service, 'lead_type' => $l->lead_type,
+                'brands' => $l->brands, 'class' => $l->class, 'country' => $l->country_jurisdiction,
+                'assigned' => $users[$l->assigned_to] ?? null, 'owner' => $users[$l->lead_owner] ?? null,
+                'value' => $l->potential_value !== null ? (float) $l->potential_value : null,
+                'follow_up' => $last ? $this->lead_toDate($last->follow_up_date) : null,
+                'last_activity' => $last ? $this->lead_toDate($last->activity_date) : null,
+                'last_note' => $last ? trim(($last->activity_type ? $last->activity_type . ': ' : '') . \Illuminate\Support\Str::limit((string) $last->description, 300)) : null,
+                'activities' => $a->count(),
+                'customer' => $l->customer_id ? ($customers[$l->customer_id] ?? ('#' . $l->customer_id)) : null,
+                'created' => $this->lead_toDate($l->created_at),
+            ];
+        })->all();
+    }
+
+    private function lead_xlsxResponse(\PhpOffice\PhpSpreadsheet\Spreadsheet $book, string $file)
+    {
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book);
+        return response()->streamDownload(fn () => $writer->save('php://output'), $file, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    /** POST leads/export — the leads shown on the dashboard (ids = JSON list; none = all) as a formatted workbook */
+    public function lead_export(Request $request)
+    {
+        $storeId = (int) Auth::user()->store_id;
+        $ids = null;
+        if ($request->filled('ids')) {
+            $raw = $request->input('ids');
+            $ids = array_values(array_unique(array_filter(array_map('intval', is_array($raw) ? $raw : (array) json_decode((string) $raw, true)))));
+        }
+        try {
+            $store = trim((string) (optional(Store::find($storeId))->name ?? ''));
+            $rows = $this->lead_exportRows($storeId, $ids);
+            $label = $request->input('label');
+            $title = 'Leads' . ($store !== '' ? ' — ' . $store : '') . ($label ? ' (' . mb_substr(strip_tags((string) $label), 0, 60) . ')' : '');
+            $book = \App\Services\LeadExcel::workbook($rows, $this->lead_excelLists($storeId), $this->lead_excelOptions($storeId, $title));
+            return $this->lead_xlsxResponse($book, 'leads-' . Carbon::now()->format('Y-m-d') . '.xlsx');
+        } catch (\Throwable $e) {
+            Log::error('Lead export failed: ' . $e->getMessage(), ['line' => $e->getLine(), 'file' => $e->getFile()]);
+            return back()->with('error', 'Export failed: ' . $e->getMessage());
+        }
+    }
+
+    public function lead_downloadTemplate()
+    {
+        try {
+            $storeId = (int) Auth::user()->store_id;
+            $book = \App\Services\LeadExcel::workbook([], $this->lead_excelLists($storeId), $this->lead_excelOptions($storeId, 'Leads — import template'));
+            return $this->lead_xlsxResponse($book, 'lead_import_template.xlsx');
+        } catch (\Throwable $e) {
+            Log::error('Lead template download failed: ' . $e->getMessage());
+            return back()->with('error', 'Failed to download template: ' . $e->getMessage());
+        }
+    }
+
     public function lead_preview(Request $request)
     {
-        $request->validate(['file' => 'required|file|mimes:xlsx,xls,csv']);
+        $request->validate(['file' => 'required|file|mimes:xlsx,xls,csv|max:10240']);
 
-        $rows    = IOFactory::load($request->file('file')->getPathname())->getActiveSheet()->toArray();
+        $book    = IOFactory::load($request->file('file')->getPathname());
+        $sheet   = $book->getSheetByName('Leads') ?? $book->getSheet(0);
+        // formatted values: a date stays "15-Dec-2026", a size "1-10" stays text, numbers without Excel's float noise
+        $rows    = $sheet->toArray(null, true, true, false);
         $storeId = (int) Auth::user()->store_id;
+        $needLabel = $this->lead_needLabel($storeId);
+        $hasProfile = $this->lead_hasProfile();
+        $hasLinkedin = $this->lead_hasLinkedin();
 
-        $parseNumeric = function ($value, &$errors, $fieldName) {
-            if ($value === null || $value === '') return null;
-            $value = str_replace(',', '', trim((string) $value));
-            if (!is_numeric($value)) { $errors[] = "Invalid $fieldName: '$value'"; return null; }
-            return (float) $value;
-        };
-
-        $statusIds = $this->lead_statuses($storeId)->pluck('id', 'status_name');
-        $leads = [];
-
-        // (2026-12-14) one lookup per file, not per row (631 queries for one file): the existing lead names in one
-        // query, and each source / user / option looked up once per distinct value (same case-insensitive match)
-        $norm = fn ($v) => mb_strtolower(rtrim((string) $v));
-        $fileNames = [];
-        foreach ($rows as $i => $r) if ($i > 0 && !empty($r[0])) $fileNames[] = trim((string) $r[0]);
-        $existingNames = [];
-        foreach (array_chunk(array_values(array_unique($fileNames)), 500) as $chunk) {
-            foreach (Lead::where('store_id', $storeId)->whereIn('name', $chunk)->pluck('name') as $n) $existingNames[$norm($n)] = true;
+        [$headRow, $col] = \App\Services\LeadExcel::headerMap($rows, $needLabel);
+        if ($headRow < 0) {
+            return back()->with('error', 'No "Company" column was found in the first rows of the file. Use the import template or an export from this page.');
         }
-        $memo = [];
-        $once = function (string $key, callable $load) use (&$memo) {
-            if (!array_key_exists($key, $memo)) $memo[$key] = $load();
-            return $memo[$key];
+        $cell = function (array $row, string $key) use ($col) {
+            if (!isset($col[$key])) return null;
+            $v = $row[$col[$key]] ?? null;
+            if ($v === null) return null;
+            $v = trim(preg_replace("/\r\n?/", "\n", (string) $v));
+            return $v === '' ? null : $v;
         };
 
+        $norm = fn ($v) => mb_strtolower(trim((string) $v));
+        $statusIds = [];
+        foreach ($this->lead_statuses($storeId) as $st) $statusIds[$norm($st->status_name)] = $st->id;
+        $sourceIds = [];
+        foreach (LeadSource::where('store_id', $storeId)->get(['id', 'source_name']) as $sr) $sourceIds[$norm($sr->source_name)] = $sr->id;
+        $userIds = [];
+        foreach (User::where('store_id', $storeId)->get(['id', 'name']) as $u) $userIds[$norm($u->name)] ??= $u->id;
+        $optionLists = [];
+        $checkList = function (string $kind, $value) use (&$optionLists, $storeId, $norm) {
+            if ($value === null) return [null, null];
+            $optionLists[$kind] ??= $this->lead_options($storeId, $kind);
+            if (!$optionLists[$kind]) return [$value, null];
+            foreach ($optionLists[$kind] as $o) if ($norm($o) === $norm($value)) return [$o, null];   // the list's spelling
+            return [$value, $this->lead_checkOption($storeId, $kind, $value)];
+        };
+
+        // existing leads: by id (updates) and by name (duplicates), in two queries
+        $fileIds = []; $fileNames = [];
+        foreach ($rows as $i => $r) {
+            if ($i <= $headRow) continue;
+            if (($id = $cell($r, 'id')) && ctype_digit($id)) $fileIds[] = (int) $id;
+            if ($n = $cell($r, 'name')) $fileNames[] = $n;
+        }
+        $byId = $fileIds ? Lead::with('contacts')->where('store_id', $storeId)->whereIn('id', array_unique($fileIds))->get()->keyBy('id') : collect();
+        $byName = [];
+        foreach (array_chunk(array_values(array_unique($fileNames)), 500) as $chunk) {
+            foreach (Lead::where('store_id', $storeId)->whereIn('name', $chunk)->get(['id', 'name']) as $l) $byName[$norm($l->name)][] = $l->id;
+        }
+
+        $leads = [];
+        $seen = [];
+        $keyFor = null;
         foreach ($rows as $index => $row) {
-            if ($index === 0 || empty(array_filter($row))) continue;
+            if ($index <= $headRow || empty(array_filter(array_map(fn ($v) => trim((string) $v), (array) $row), 'strlen'))) continue;
+            if ($index === $headRow + 1 && \App\Services\LeadExcel::isHintRow((array) $row)) continue;
 
-            $name    = !empty($row[0]) ? trim($row[0]) : null;
-            $contact = [
-                'contact_name' => $row[11] ?? null, 'email' => $row[12] ?? null,
-                'phone' => $row[13] ?? null, 'role' => $row[14] ?? null,
-            ];
-            $hasContact = $contact['contact_name'] || $contact['email'] || $contact['phone'] || $contact['role'];
-
-            if (!$name) {   // contact row for the lead above
-                if ($leads && $hasContact) $leads[array_key_last($leads)]['contacts'][] = $contact;
-                continue;
+            // contacts on this row: Contact 1 / Contact 2 cells, or the old template's separate columns
+            $contacts = [];
+            foreach (['contact1', 'contact2'] as $ck) {
+                $txt = $cell($row, $ck);
+                if ($txt === null) continue;
+                foreach (preg_split('/\n\s*\n/', $txt) as $block) {   // blank line = next contact (contacts 3+ in an export)
+                    if ($c = \App\Services\LeadExcel::parseContact($block)) $contacts[] = $c;
+                }
             }
-            if (isset($leads[$name])) {   // same company again in the file: extra contact
-                if ($hasContact) $leads[$name]['contacts'][] = $contact;
+            $old = ['contact_name' => $cell($row, 'contact_name'), 'email' => $cell($row, 'contact_email'),
+                'phone' => $cell($row, 'contact_phone'), 'role' => $cell($row, 'contact_role'), 'linkedin' => null];
+            if ($old['contact_name'] || $old['email'] || $old['phone']) $contacts[] = $old;
+            if (!$hasLinkedin) foreach ($contacts as &$cc) unset($cc['linkedin']);
+            unset($cc);
+
+            $name = $cell($row, 'name');
+            $idTxt = $cell($row, 'id');
+            if (!$name && !$idTxt) {   // contact row for the lead above
+                if ($keyFor !== null && $contacts) $leads[$keyFor]['contacts'] = array_merge($leads[$keyFor]['contacts'], $contacts);
                 continue;
             }
 
             $errors = [];
-            if (isset($existingNames[$norm($name)])) {
-                $errors[] = 'Lead with this company name already exists';
+            $lead = null;
+            if ($idTxt !== null) {
+                if (!ctype_digit($idTxt) || !($lead = $byId->get((int) $idTxt))) $errors[] = "Lead ID '{$idTxt}' is not one of this company's leads";
             }
-            $potential = $parseNumeric($row[6] ?? null, $errors, 'Potential Value');
-
-            $sourceName = $row[7] ?? null; $source = null;
-            if ($sourceName) {
-                $source = $once('src|' . $norm($sourceName), fn () => LeadSource::where('store_id', $storeId)->where('source_name', $sourceName)->first());
-                if (!$source) $errors[] = "Lead Source '$sourceName' does not exist for this store";
+            $key = $lead ? 'id:' . $lead->id : 'n:' . $norm($name);
+            if (isset($seen[$key])) {   // same lead again in the file: its contacts are added
+                $leads[$seen[$key]]['contacts'] = array_merge($leads[$seen[$key]]['contacts'], $contacts);
+                $keyFor = $seen[$key];
+                continue;
             }
-            $statusName = $row[8] ?? null; $statusId = null;
-            if ($statusName) {
-                $statusId = $statusIds[$statusName] ?? null;
-                if (!$statusId) $errors[] = "Lead Status '$statusName' does not exist";
+            if (!$name && !$lead) $errors[] = 'Company is empty';
+            if ($name && !$lead && !empty($byName[$norm($name)])) {
+                $errors[] = 'A lead with this company name already exists — to update it, export it and import with its Lead ID';
             }
-            $ownerName = $row[9] ?? null; $owner = null;
-            if ($ownerName) {
-                $owner = $once('usr|' . $norm($ownerName), fn () => User::where('store_id', $storeId)->where('name', $ownerName)->first());
-                if (!$owner) $errors[] = "Lead Owner '$ownerName' does not exist for this store";
-            }
-            $assignedName = $row[10] ?? null; $assigned = null;
-            if ($assignedName) {
-                $assigned = $once('usr|' . $norm($assignedName), fn () => User::where('store_id', $storeId)->where('name', $assignedName)->first());
-                if (!$assigned) $errors[] = "Assigned To '$assignedName' does not exist for this store";
-            }
-            foreach ([['service', $row[4] ?? null], ['lead_type', $row[5] ?? null]] as [$kind, $val]) {
-                if ($e = $once('opt|' . $kind . '|' . (string) $val, fn () => $this->lead_checkOption($storeId, $kind, $val))) $errors[] = $e;
+            if ($name && $lead && $norm($name) !== $norm($lead->name)) {
+                foreach ($byName[$norm($name)] ?? [] as $other) if ($other !== $lead->id) { $errors[] = "Another lead is already called '{$name}'"; break; }
             }
 
-            $leads[$name] = [
-                'row' => 'Lead', 'name' => $name, 'brands' => $row[1] ?? null, 'class' => $row[2] ?? null,
-                'country' => $row[3] ?? null, 'type_of_service' => $row[4] ?? null, 'lead_type' => $row[5] ?? null,
-                'potential_value' => $potential,
-                'source_name' => $sourceName, 'source_id' => optional($source)->id,
-                'status_name' => $statusName, 'status_id' => $statusId,
-                'lead_owner_name' => $ownerName, 'lead_owner_id' => optional($owner)->id,
-                'assigned_to_name' => $assignedName, 'assigned_to_id' => optional($assigned)->id,
-                'contacts' => $hasContact ? [$contact] : [],
+            $fields = [];
+            $set = function (string $field, $value) use (&$fields) { if ($value !== null && $value !== '') $fields[$field] = $value; };
+            $set('name', $name);
+            foreach (['service' => ['type_of_service', 'service'], 'lead_type' => ['lead_type', 'lead_type']] as $k => [$field, $kind]) {
+                [$v, $e] = $checkList($kind, $cell($row, $k));
+                if ($e) $errors[] = $e;
+                $set($field, $v);
+            }
+            $set('brands', $cell($row, 'brands'));
+            $set('class', $cell($row, 'class'));
+            $set('country_jurisdiction', $cell($row, 'country'));
+            if ($hasProfile) {
+                foreach (['category' => 'category', 'company_size' => 'size', 'presence' => 'presence', 'need' => 'need'] as $field => $kind) {
+                    $key2 = $field;
+                    [$v, $e] = $checkList($kind, $cell($row, $key2));
+                    if ($e) $errors[] = $e;
+                    $set($field, $v);
+                }
+                foreach (['budget_signal', 'qualify_reason', 'ask_for', 'instagram'] as $field) {
+                    $v = $cell($row, $field);
+                    $set($field, $v !== null ? mb_substr($v, 0, $field === 'qualify_reason' ? 2000 : 255) : null);
+                }
+            }
+            if (($v = $cell($row, 'value')) !== null) {
+                $num = str_replace([',', ' ', 'AED'], '', $v);
+                if (is_numeric($num) && (float) $num >= 0) $fields['potential_value'] = round((float) $num, 2);
+                else $errors[] = "Potential value '{$v}' is not a number";
+            }
+            $labels = [];
+            if (($v = $cell($row, 'status')) !== null) {
+                if (isset($statusIds[$norm($v)])) { $fields['status_id'] = $statusIds[$norm($v)]; $labels['status'] = $v; }
+                else $errors[] = "Lead Status '{$v}' is not one of this company's stages";
+            }
+            if (($v = $cell($row, 'source')) !== null) {
+                if (isset($sourceIds[$norm($v)])) { $fields['source_id'] = $sourceIds[$norm($v)]; $labels['source'] = $v; }
+                else $errors[] = "Lead Source '{$v}' does not exist for this company (add it under Sources)";
+            }
+            foreach (['owner' => ['lead_owner', 'Lead owner'], 'assigned' => ['assigned_to', 'Assigned to']] as $k => [$field, $label]) {
+                if (($v = $cell($row, $k)) === null) continue;
+                if (isset($userIds[$norm($v)])) { $fields[$field] = $userIds[$norm($v)]; $labels[$k] = $v; }
+                else $errors[] = "{$label} '{$v}' is not a user of this company";
+            }
+
+            $existingContacts = [];
+            if ($lead) {
+                foreach ($lead->contacts as $ec) $existingContacts[] = $this->lead_contactKey($ec->contact_name, $ec->phone, $ec->email);
+            }
+            $newContacts = [];
+            foreach ($contacts as $c) {
+                $k = $this->lead_contactKey($c['contact_name'] ?? null, $c['phone'] ?? null, $c['email'] ?? null);
+                if (in_array($k, $existingContacts, true)) continue;
+                $existingContacts[] = $k;
+                $newContacts[] = $c;
+            }
+
+            $leads[$key] = [
+                'action' => $lead ? 'Update' : 'New', 'lead_id' => $lead->id ?? null,
+                'name' => $name ?? optional($lead)->name, 'fields' => $fields, 'labels' => $labels,
+                'changes' => $lead ? $this->lead_changeList($lead, $fields) : [],
+                'contacts' => $newContacts,
                 'status' => $errors ? 'Error' : 'OK', 'errors' => $errors,
             ];
+            $seen[$key] = $key;
+            $keyFor = $key;
         }
+
+        // contacts added from later rows: drop the ones already on the lead or repeated
+        foreach ($leads as &$l) {
+            $keys = []; $keep = [];
+            $have = $l['lead_id'] ? ($byId->get($l['lead_id'])->contacts ?? collect())->map(fn ($ec) => $this->lead_contactKey($ec->contact_name, $ec->phone, $ec->email))->all() : [];
+            foreach ($l['contacts'] as $c) {
+                $k = $this->lead_contactKey($c['contact_name'] ?? null, $c['phone'] ?? null, $c['email'] ?? null);
+                if (in_array($k, $have, true) || in_array($k, $keys, true)) continue;
+                $keys[] = $k; $keep[] = $c;
+            }
+            $l['contacts'] = $keep;
+        }
+        unset($l);
 
         $preview   = array_values($leads);
         $hasErrors = collect($preview)->contains(fn ($r) => $r['status'] === 'Error');
         // the confirm step imports THIS list, kept on the server
         session(['lead_import_preview' => ['store_id' => $storeId, 'rows' => $preview]]);
 
-        return view('lead.preview', compact('preview', 'hasErrors'));
+        return view('lead.preview', compact('preview', 'hasErrors', 'needLabel'));
+    }
+
+    /** a contact's identity for "already on the lead": email, else phone digits, else name */
+    private function lead_contactKey($name, $phone, $email): string
+    {
+        if ($email && trim($email) !== '') return 'e:' . mb_strtolower(trim($email));
+        $d = preg_replace('/\D/', '', (string) $phone);
+        if (strlen($d) >= 7) return 'p:' . substr($d, -9);
+        return 'n:' . mb_strtolower(trim((string) $name));
+    }
+
+    /** what an update would change: field label => [old, new] */
+    private function lead_changeList(Lead $lead, array $fields): array
+    {
+        $labels = ['name' => 'Company', 'category' => 'Category', 'company_size' => 'Size', 'presence' => 'Presence', 'need' => 'Need',
+            'budget_signal' => 'Budget signal', 'qualify_reason' => 'Why it qualifies', 'ask_for' => 'Who to ask for', 'instagram' => 'Instagram',
+            'type_of_service' => 'Service', 'lead_type' => 'Lead type', 'brands' => 'Brands', 'class' => 'Class', 'country_jurisdiction' => 'Country',
+            'potential_value' => 'Value', 'status_id' => 'Stage', 'source_id' => 'Source', 'lead_owner' => 'Owner', 'assigned_to' => 'Assigned'];
+        $out = [];
+        foreach ($fields as $f => $new) {
+            $old = $lead->{$f};
+            if ($f === 'potential_value' ? round((float) $old, 2) === round((float) $new, 2) : (string) $old === (string) $new) continue;
+            $out[] = $labels[$f] ?? $f;
+        }
+        return $out;
     }
 
     public function lead_importConfirm(Request $request)
@@ -108959,87 +109238,39 @@ $customers = collect();
         $saved   = session('lead_import_preview');
         $storeId = (int) Auth::user()->store_id;
         $rows    = ($saved && (int) $saved['store_id'] === $storeId) ? $saved['rows'] : null;
-        if (!$rows) {
+        if (!$rows || !isset($rows[0]['fields'])) {
             return back()->with('error', 'No preview found — please upload the file again.');
         }
         if (collect($rows)->contains(fn ($r) => $r['status'] === 'Error')) {
             return back()->with('error', 'Errors exist in file. Please correct and re-upload.');
         }
 
+        $made = 0; $changed = 0; $contacts = 0;
         DB::beginTransaction();
         try {
             foreach ($rows as $row) {
-                $lead = Lead::create([
-                    'name' => $row['name'], 'brands' => $row['brands'], 'class' => $row['class'],
-                    'country_jurisdiction' => $row['country'], 'type_of_service' => $row['type_of_service'],
-                    'lead_type' => $row['lead_type'], 'potential_value' => $row['potential_value'],
-                    'source_id' => $row['source_id'], 'status_id' => $row['status_id'],
-                    'lead_owner' => $row['lead_owner_id'], 'assigned_to' => $row['assigned_to_id'],
-                    'store_id' => $storeId, 'user_id' => Auth::id(),
-                ]);
+                if ($row['action'] === 'Update') {
+                    $lead = Lead::where('store_id', $storeId)->lockForUpdate()->find($row['lead_id']);
+                    if (!$lead) throw new \RuntimeException("Lead #{$row['lead_id']} was deleted after the preview — upload the file again.");
+                    if ($row['changes']) { $lead->update($row['fields']); $changed++; }
+                } else {
+                    $lead = Lead::create($row['fields'] + ['store_id' => $storeId, 'user_id' => Auth::id()]);
+                    $made++;
+                }
                 foreach ($row['contacts'] as $c) {
-                    if (empty($c['contact_name']) && empty($c['email']) && empty($c['phone'])) continue;
-                    LeadContact::create([
-                        'lead_id' => $lead->id, 'contact_name' => $c['contact_name'], 'email' => $c['email'],
-                        'phone' => $c['phone'], 'role' => $c['role'], 'store_id' => $storeId, 'user_id' => Auth::id(),
-                    ]);
+                    LeadContact::create(array_intersect_key($c, array_flip(['contact_name', 'email', 'phone', 'role', 'linkedin']))
+                        + ['lead_id' => $lead->id, 'store_id' => $storeId, 'user_id' => Auth::id()]);
+                    $contacts++;
                 }
             }
             DB::commit();
             session()->forget('lead_import_preview');
-            return redirect()->route('leads.index')->with('success', count($rows) . ' leads imported with their contacts.');
+            $msg = collect([$made ? "{$made} lead(s) added" : null, $changed ? "{$changed} updated" : null, $contacts ? "{$contacts} contact(s) added" : null])->filter()->implode(', ');
+            return redirect()->route('leads.index')->with('success', ($msg ?: 'Nothing to change') . '.');
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Lead import failed: ' . $e->getMessage());
             return back()->with('error', 'Import failed: ' . $e->getMessage());
-        }
-    }
-
-    public function lead_downloadTemplate()
-    {
-        try {
-            $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
-            $sheet = $spreadsheet->getActiveSheet();
-            $headers = ['Company Name*', 'Brands', 'Class', 'Country/Jurisdiction', 'Type of Service', 'Lead Type',
-                'Potential Value', 'Source Name', 'Status Name', 'Lead Owner Name', 'Assigned To Name',
-                'Contact Name', 'Contact Email', 'Contact Phone', 'Contact Role'];
-            foreach ($headers as $i => $h) {
-                $sheet->setCellValue(chr(65 + $i) . '1', $h);
-            }
-            foreach (range('A', 'O') as $col) {
-                $sheet->getColumnDimension($col)->setAutoSize(true);
-            }
-            $sheet->getStyle('A1:O1')->applyFromArray([
-                'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-                'fill' => ['fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID, 'startColor' => ['rgb' => '4F81BD']],
-            ]);
-            $sheet->freezePane('A2');
-
-            // allowed values for this store, on a second sheet
-            $storeId = (int) Auth::user()->store_id;
-            $ref = $spreadsheet->createSheet()->setTitle('Allowed values');
-            $lists = [
-                'Type of Service' => $this->lead_options($storeId, 'service'),
-                'Lead Type'       => $this->lead_options($storeId, 'lead_type'),
-                'Source Name'     => LeadSource::where('store_id', $storeId)->orderBy('source_name')->pluck('source_name')->all(),
-                'Status Name'     => $this->lead_statuses($storeId)->pluck('status_name')->all(),
-            ];
-            $c = 0;
-            foreach ($lists as $title => $vals) {
-                $col = chr(65 + $c++);
-                $ref->setCellValue($col . '1', $title);
-                foreach (array_values($vals) as $i => $v) $ref->setCellValue($col . ($i + 2), $v);
-                $ref->getColumnDimension($col)->setAutoSize(true);
-            }
-            $spreadsheet->setActiveSheetIndex(0);
-
-            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-            return response()->streamDownload(fn () => $writer->save('php://output'), 'lead_import_template.xlsx', [
-                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            ]);
-        } catch (\Exception $e) {
-            Log::error('Lead template download failed: ' . $e->getMessage());
-            return back()->with('error', 'Failed to download template: ' . $e->getMessage());
         }
     }
 
@@ -109251,6 +109482,15 @@ Campaign: " . $d['utm'] : '')),
             'assigned_to' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('users', 'id')->where('store_id', $storeId)],
             'lead_owner' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('users', 'id')->where('store_id', $storeId)],
             'potential_value' => 'nullable|numeric|min:0',
+            'category' => 'nullable|string|max:100',
+            'company_size' => 'nullable|string|max:50',
+            'presence' => 'nullable|string|max:100',
+            'need' => 'nullable|string|max:50',
+            'budget_signal' => 'nullable|string|max:255',
+            'qualify_reason' => 'nullable|string|max:2000',
+            'ask_for' => 'nullable|string|max:255',
+            'instagram' => 'nullable|string|max:255',
+            'linkedin.*' => 'nullable|string|max:255',
             'contact_name.*' => 'nullable|string|max:255',
             'email.*' => 'nullable|email|max:255',
             'phone.*' => 'nullable|string|max:50',
@@ -109268,6 +109508,11 @@ Campaign: " . $d['utm'] : '')),
             'type_of_service' => $this->lead_checkOption($storeId, 'service', $request->type_of_service, optional($lead)->type_of_service),
             'lead_type'       => $this->lead_checkOption($storeId, 'lead_type', $request->lead_type, optional($lead)->lead_type),
         ]);
+        if ($this->lead_hasProfile()) {
+            foreach (self::LEAD_PROFILE_LISTS as $field => $kind) {
+                if ($e = $this->lead_checkOption($storeId, $kind, $request->input($field), optional($lead)->{$field})) $errors[$field] = $e;
+            }
+        }
         return $errors ? redirect()->back()->withErrors($errors)->withInput() : null;
     }
 
@@ -109279,7 +109524,26 @@ Campaign: " . $d['utm'] : '')),
             'lead_type' => $request->lead_type, 'source_id' => $request->source_id, 'status_id' => $request->status_id,
             'assigned_to' => $request->assigned_to, 'lead_owner' => $request->lead_owner,
             'potential_value' => $request->potential_value,
-        ];
+        ] + ($this->lead_hasProfile() ? collect(self::LEAD_PROFILE)->mapWithKeys(fn ($f) => [$f => ($v = trim((string) $request->input($f))) === '' ? null : $v])->all() : []);
+    }
+
+    /** contact rows from the form; a contact needs at least one of name / email / phone / LinkedIn */
+    private function lead_formContacts(Request $request): array
+    {
+        $out = [];
+        $n = max(count((array) $request->contact_name), count((array) $request->email), count((array) $request->phone));
+        for ($i = 0; $i < $n; $i++) {
+            $c = [
+                'contact_name' => trim((string) ($request->contact_name[$i] ?? '')) ?: null,
+                'email' => trim((string) ($request->email[$i] ?? '')) ?: null,
+                'phone' => trim((string) ($request->full_phone[$i] ?? ($request->phone[$i] ?? ''))) ?: null,
+                'role' => trim((string) ($request->role[$i] ?? '')) ?: null,
+            ];
+            if ($this->lead_hasLinkedin()) $c['linkedin'] = trim((string) ($request->linkedin[$i] ?? '')) ?: null;
+            if (!array_filter($c)) continue;
+            $out[] = ['id' => (int) ($request->contact_id[$i] ?? 0), 'data' => $c];
+        }
+        return $out;
     }
 
     public function lead_store(Request $request)
@@ -109296,18 +109560,15 @@ Campaign: " . $d['utm'] : '')),
         try {
             $lead = Lead::create($this->lead_fields($request) + ['store_id' => $storeId, 'user_id' => Auth::id()]);
 
-            foreach ((array) $request->contact_name as $i => $contactName) {
-                if (empty($contactName)) continue;
-                LeadContact::create([
-                    'lead_id' => $lead->id, 'contact_name' => $contactName, 'email' => $request->email[$i] ?? null,
-                    'phone' => $request->full_phone[$i] ?? ($request->phone[$i] ?? null), 'role' => $request->role[$i] ?? null,
-                    'store_id' => $storeId, 'user_id' => Auth::id(),
-                ]);
+            // (2026-12-15) a contact with only a phone / email / LinkedIn is kept (was dropped without a name)
+            foreach ($this->lead_formContacts($request) as $c) {
+                LeadContact::create($c['data'] + ['lead_id' => $lead->id, 'store_id' => $storeId, 'user_id' => Auth::id()]);
             }
             foreach ((array) $request->activity_type as $i => $type) {
                 if (empty($type)) continue;
                 LeadActivity::create([
-                    'lead_id' => $lead->id, 'activity_type' => $type,
+                    // (2026-12-15) "WhatsApp" was not in the database's list and failed the save (lead_activityType falls back)
+                    'lead_id' => $lead->id, 'activity_type' => $this->lead_activityType($type),
                     'activity_date' => ($request->activity_date[$i] ?? null) ?: now(),
                     'description' => $request->description[$i] ?? null,
                     'follow_up_date' => $request->next_follow_up_date[$i] ?? null,
@@ -109362,13 +109623,9 @@ Campaign: " . $d['utm'] : '')),
             $ownContacts = $lead->contacts->pluck('id')->all();
             $keep = array_values(array_intersect(array_map('intval', (array) $request->contact_id), $ownContacts));
             LeadContact::where('lead_id', $lead->id)->whereNotIn('id', $keep ?: [0])->delete();
-            foreach ((array) $request->contact_name as $i => $name) {
-                if (empty($name)) continue;
-                $cid = (int) ($request->contact_id[$i] ?? 0);
-                $data = [
-                    'contact_name' => $name, 'email' => $request->email[$i] ?? null,
-                    'phone' => $request->full_phone[$i] ?? ($request->phone[$i] ?? null), 'role' => $request->role[$i] ?? null,
-                ];
+            foreach ($this->lead_formContacts($request) as $c) {
+                $cid = $c['id'];
+                $data = $c['data'];
                 if ($cid && in_array($cid, $ownContacts, true)) {
                     LeadContact::where('id', $cid)->update($data);
                 } else {
@@ -109384,7 +109641,7 @@ Campaign: " . $d['utm'] : '')),
                 if (empty($type)) continue;
                 $aid = (int) ($request->activity_id[$i] ?? 0);
                 $data = [
-                    'activity_type' => $type, 'activity_date' => ($request->activity_date[$i] ?? null) ?: now(),
+                    'activity_type' => $this->lead_activityType($type), 'activity_date' => ($request->activity_date[$i] ?? null) ?: now(),
                     'description' => $request->description[$i] ?? null,
                     'follow_up_date' => $request->next_follow_up_date[$i] ?? null,
                 ];
@@ -109462,7 +109719,8 @@ Campaign: " . $d['utm'] : '')),
         $leadNames = $leads->pluck('name', 'id');
         $customerNames = Customer::where('store_id', $storeId)->whereIn('id', $leads->pluck('customer_id')->filter()->unique())->pluck('name', 'id');
 
-        $rows = $leads->map(function ($l) use ($actByLead, $users, $statusNames, $customerNames) {
+        $hasProfile = $this->lead_hasProfile();
+        $rows = $leads->map(function ($l) use ($actByLead, $users, $statusNames, $customerNames, $hasProfile) {
             $acts = $actByLead->get($l->id, collect());
             $last = $acts->first();
             return [
@@ -109474,7 +109732,11 @@ Campaign: " . $d['utm'] : '')),
                 'owner_id' => $l->lead_owner, 'owner' => optional($users->get($l->lead_owner))->name,
                 'assigned_id' => $l->assigned_to, 'assigned' => optional($users->get($l->assigned_to))->name,
                 'customer_id' => $l->customer_id, 'customer' => $l->customer_id ? ($customerNames[$l->customer_id] ?? ('#' . $l->customer_id)) : null,
-                'contacts' => $l->contacts->map(fn ($c) => ['name' => $c->contact_name, 'email' => $c->email, 'phone' => $c->phone, 'role' => $c->role])->values(),
+                'contacts' => $l->contacts->map(fn ($c) => ['name' => $c->contact_name, 'email' => $c->email, 'phone' => $c->phone, 'role' => $c->role, 'linkedin' => $c->linkedin ?? null])->values(),
+                'category' => $hasProfile ? $l->category : null, 'size' => $hasProfile ? $l->company_size : null,
+                'presence' => $hasProfile ? $l->presence : null, 'need' => $hasProfile ? $l->need : null,
+                'budget' => $hasProfile ? $l->budget_signal : null, 'why' => $hasProfile ? $l->qualify_reason : null,
+                'ask_for' => $hasProfile ? $l->ask_for : null, 'instagram' => $hasProfile ? $l->instagram : null,
                 'activities' => $acts->take(5)->map(fn ($a) => $this->lead_activityPayload($a, $users))->values(),
                 'activity_count' => $acts->count(),
                 'last_activity' => $last ? $this->lead_toDate($last->activity_date) : null,
@@ -109495,6 +109757,13 @@ Campaign: " . $d['utm'] : '')),
             'ip_fields'  => (int) $settings->ip_fields === 1,
             'services'   => $this->lead_options($storeId, 'service'),
             'lead_types' => $this->lead_options($storeId, 'lead_type'),
+            'has_profile' => $hasProfile,
+            'need_label'  => $this->lead_needLabel($storeId),
+            'need_label_saved' => $settings->need_label ?? null,
+            'categories'  => $this->lead_options($storeId, 'category'),
+            'sizes'       => $this->lead_options($storeId, 'size'),
+            'presences'   => $this->lead_options($storeId, 'presence'),
+            'needs'       => $this->lead_options($storeId, 'need'),
             'default_assigned_to' => $settings->default_assigned_to,
             'integrations' => [
                 'meta_webhook'      => url('/webhooks/meta'),
@@ -109547,7 +109816,7 @@ Campaign: " . $d['utm'] : '')),
         try {
             $lead = $this->lead_findOrFail($id);
             $activity = LeadActivity::create([
-                'lead_id' => $lead->id, 'activity_type' => $data['activity_type'],
+                'lead_id' => $lead->id, 'activity_type' => $this->lead_activityType($data['activity_type']),
                 'activity_date' => $data['activity_date'] ?? now(), 'description' => $data['description'] ?? null,
                 'follow_up_date' => $data['follow_up_date'] ?? null, 'created_by' => Auth::id(),
                 'store_id' => $lead->store_id, 'user_id' => Auth::id(),
@@ -109658,11 +109927,21 @@ Campaign: " . $d['utm'] : '')),
         $data = $request->validate([
             'services' => 'present|array', 'services.*' => 'required|string|max:100',
             'lead_types' => 'present|array', 'lead_types.*' => 'required|string|max:100',
+            // (2026-12-15) prospect profile lists and the need question (optional: older pages do not send them)
+            'categories' => 'sometimes|array', 'categories.*' => 'required|string|max:100',
+            'sizes' => 'sometimes|array', 'sizes.*' => 'required|string|max:100',
+            'presences' => 'sometimes|array', 'presences.*' => 'required|string|max:100',
+            'needs' => 'sometimes|array', 'needs.*' => 'required|string|max:50',
+            'need_label' => 'nullable|string|max:60',
             'ip_fields' => 'required|boolean',
             'default_assigned_to' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('users', 'id')->where('store_id', $storeId)],
         ]);
         DB::transaction(function () use ($data, $storeId) {
-            foreach (['service' => $data['services'], 'lead_type' => $data['lead_types']] as $kind => $names) {
+            $lists = ['service' => $data['services'], 'lead_type' => $data['lead_types']];
+            foreach (['category' => 'categories', 'size' => 'sizes', 'presence' => 'presences', 'need' => 'needs'] as $kind => $k) {
+                if (array_key_exists($k, $data)) $lists[$kind] = $data[$k];
+            }
+            foreach ($lists as $kind => $names) {
                 $names = array_values(array_unique(array_map('trim', $names)));
                 DB::table('crm_options')->where('store_id', $storeId)->where('kind', $kind)->whereNotIn('name', $names ?: [''])->update(['is_active' => 0, 'updated_at' => now()]);
                 foreach ($names as $i => $n) {
@@ -109677,7 +109956,8 @@ Campaign: " . $d['utm'] : '')),
                 'ip_fields' => $data['ip_fields'] ? 1 : 0,
                 'default_assigned_to' => $data['default_assigned_to'] ?? null,
                 'updated_at' => now(),
-            ]);
+            ] + (array_key_exists('need_label', $data) && Schema::hasColumn('crm_settings', 'need_label')
+                ? ['need_label' => trim((string) $data['need_label']) ?: null] : []));
         });
         return response()->json(['success' => true]);
     }
