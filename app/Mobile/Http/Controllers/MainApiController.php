@@ -1093,6 +1093,10 @@ public function customer_edit_post(Request $request)
             // Fill them in from the signed-in user instead.
             $storeId = $request->store_id;
             $routeId = $request->route_id;
+            // (2026-12-15) Cheque collection asks without a route (and may send all=1): a cheque can be collected from any
+            // customer of the company on the way, not only the salesman's route. The Shops screens always send route_id.
+            $wholeStore = !$request->has('route_id') || $request->boolean('all');
+            if ($wholeStore) $routeId = 0;
             if (!is_numeric($storeId) || !is_numeric($routeId)) {
                 try {
                     $u = \Illuminate\Support\Facades\Auth::guard('api')->user();
