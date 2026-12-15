@@ -9,6 +9,8 @@
     $kind      = optional(\Illuminate\Support\Facades\DB::table('lead_status')->where('id', $lead->status_id)->first())->kind ?? 'open';
     $owner     = $lead->lead_owner ? \App\Models\User::where('id', $lead->lead_owner)->value('name') : null;
     $phoneDigits = fn ($p) => preg_replace('/\D/', '', (string) $p);
+    $igUrl = ($hasProfile ?? false) && $lead->instagram ? \App\Services\LeadExcel::instagramUrl($lead->instagram) : null;
+    $needTone = ['YES' => 'won', 'NOW' => 'won', 'NO' => 'lost', 'MAYBE' => 'maybe', 'LATER' => 'maybe'][strtoupper(trim((string) ($lead->need ?? '')))] ?? 'open';
 @endphp
 <style>
   .lv-grid { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:16px; }
@@ -36,6 +38,10 @@
   .pill.open { background:#eef0ff; color:var(--accent); }
   .mz-kpi.bad b, .mz-kpi.bad small { color:var(--bad); }
   .lv-del { border:1px solid #f1c9c6; background:#fff; color:var(--bad); }
+  .pill.maybe { background:var(--amber-soft); color:#92400e; }
+  .lv-kv .full { grid-column:1 / -1; }
+  .lv-kv .full b { white-space:pre-line; font-weight:500; }
+  .lv-kv a { color:var(--accent); text-decoration:none; }
 </style>
 
 <div class="main-panel mz-panel">
@@ -86,6 +92,22 @@
             </div>
           </div>
 
+          @if($hasProfile ?? false)
+            <div class="mz-card" style="overflow:hidden;margin-bottom:16px">
+              <div class="mz-card-h"><h3>Prospect profile</h3></div>
+              <div class="lv-kv">
+                <div><small>Category</small><b>{{ $lead->category ?: '—' }}</b></div>
+                <div><small>Size</small><b>{{ $lead->company_size ?: '—' }}</b></div>
+                <div><small>Emirate / presence</small><b>{{ $lead->presence ?: '—' }}</b></div>
+                <div><small>{{ $needLabel }}</small><b>@if($lead->need)<span class="pill {{ $needTone }}">{{ $lead->need }}</span>@else — @endif</b></div>
+                <div><small>Budget signal</small><b>{{ $lead->budget_signal ?: '—' }}</b></div>
+                <div><small>Who to ask for</small><b>{{ $lead->ask_for ?: '—' }}</b></div>
+                <div class="full"><small>Instagram</small><b>@if($igUrl)<a href="{{ $igUrl }}" target="_blank" rel="noopener"><i class="mdi mdi-instagram"></i> {{ $lead->instagram }}</a>@else{{ $lead->instagram ?: '—' }}@endif</b></div>
+                <div class="full"><small>Why it qualifies</small><b>{{ $lead->qualify_reason ?: '—' }}</b></div>
+              </div>
+            </div>
+          @endif
+
           <div class="mz-card" style="overflow:hidden">
             <div class="mz-card-h"><h3>Contacts ({{ $lead->contacts->count() }})</h3></div>
             {{-- (2026-11-22) contacts as a plain table: name, mobile, email, quick buttons (the flex row was squeezed) --}}
@@ -103,6 +125,7 @@
                         @if($c->phone)<a href="tel:{{ $c->phone }}" title="Call" aria-label="Call"><i class="mdi mdi-phone"></i></a>@endif
                         @if(strlen($phoneDigits($c->phone)) >= 7)<a href="https://wa.me/{{ $phoneDigits($c->phone) }}" target="_blank" rel="noopener" title="WhatsApp" aria-label="WhatsApp"><i class="mdi mdi-whatsapp"></i></a>@endif
                         @if($c->email)<a href="mailto:{{ $c->email }}" title="Email" aria-label="Email"><i class="mdi mdi-email-outline"></i></a>@endif
+                        @if(!empty($c->linkedin))<a href="{{ preg_match('~^https?://~i', $c->linkedin) ? $c->linkedin : 'https://' . ltrim($c->linkedin, '/') }}" target="_blank" rel="noopener" title="LinkedIn" aria-label="LinkedIn"><i class="mdi mdi-linkedin"></i></a>@endif
                       </td>
                     </tr>
                   @endforeach

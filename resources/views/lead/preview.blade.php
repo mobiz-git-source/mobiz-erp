@@ -2,9 +2,13 @@
 @section('content')
 @include('partials.mz-style')
 @php
+    // (2026-12-15) rows carry 'action' (New / Update), 'fields' (what will be saved) and 'labels' (names as typed)
     $errorRows = collect($preview)->where('status', 'Error')->count();
     $contacts  = collect($preview)->sum(fn ($r) => count($r['contacts']));
-    $ip        = collect($preview)->contains(fn ($r) => !empty($r['brands']) || !empty($r['class']) || !empty($r['country']));
+    $newRows   = collect($preview)->where('action', 'New')->count();
+    $updRows   = collect($preview)->where('action', 'Update')->count();
+    $f = fn ($r, $k) => $r['fields'][$k] ?? null;
+    $needLabel = $needLabel ?? 'Need';
 @endphp
 <style>
   .pv-err { background:var(--bad-soft) !important; }
@@ -29,7 +33,8 @@
       @if(session('error'))<div class="mz-alert err">{{ session('error') }}</div>@endif
 
       <div class="mz-kpis">
-        <div class="mz-kpi"><span>Leads in file</span><b>{{ count($preview) }}</b><small>one per company</small></div>
+        <div class="mz-kpi"><span>New leads</span><b>{{ $newRows }}</b><small>will be added</small></div>
+        @if($updRows)<div class="mz-kpi"><span>Updates</span><b>{{ $updRows }}</b><small>rows with a Lead ID</small></div>@endif
         <div class="mz-kpi"><span>Contacts</span><b>{{ $contacts }}</b><small>across all leads</small></div>
         @if($errorRows)<div class="mz-kpi bad"><span>Rows with errors</span><b>{{ $errorRows }}</b><small>must be fixed first</small></div>@endif
       </div>
@@ -41,28 +46,30 @@
           <div class="mz-card" style="overflow:hidden">
             <div class="mz-scroll" style="max-height:620px">
               <table class="mz-tbl">
-                <thead><tr><th class="no">#</th><th>Company</th>@if($ip)<th>Brands</th><th>Class</th><th>Country</th>@endif<th>Service</th><th>Lead type</th><th class="n">Value</th><th>Source</th><th>Stage</th><th>Owner</th><th>Assigned</th><th>Contacts</th><th>Check</th></tr></thead>
+                <thead><tr><th class="no">#</th><th></th><th>Company</th><th>{{ $needLabel }}</th><th>Stage / source</th><th>Assigned / owner</th><th class="n">Value</th><th>Contacts to add</th><th>Check</th></tr></thead>
                 <tbody>
                   @foreach($preview as $i => $row)
                     <tr class="{{ $row['status'] === 'Error' ? 'pv-err' : '' }}">
                       <td class="no">{{ $i + 1 }}</td>
-                      <td><b>{{ $row['name'] }}</b></td>
-                      @if($ip)<td>{{ $row['brands'] ?: '—' }}</td><td>{{ $row['class'] ?: '—' }}</td><td>{{ $row['country'] ?: '—' }}</td>@endif
-                      <td>{{ $row['type_of_service'] ?: '—' }}</td>
-                      <td>{{ $row['lead_type'] ?: '—' }}</td>
-                      <td class="n">{{ $row['potential_value'] !== null ? number_format((float) $row['potential_value'], 2) : '—' }}</td>
-                      <td>{{ $row['source_name'] ?: '—' }}</td>
-                      <td>{{ $row['status_name'] ?: '—' }}</td>
-                      <td>{{ $row['lead_owner_name'] ?: '—' }}</td>
-                      <td>{{ $row['assigned_to_name'] ?: '—' }}</td>
+                      <td><span class="pill {{ $row['action'] === 'Update' ? 'draft' : 'ok' }}">{{ $row['action'] }}</span></td>
+                      <td style="white-space:normal;min-width:180px"><b>{{ $row['name'] ?: '—' }}</b>
+                        <div class="mz-note">{{ collect([$f($row, 'category'), $f($row, 'company_size'), $f($row, 'presence'), $f($row, 'type_of_service')])->filter()->implode(' · ') }}</div></td>
+                      <td>{{ $f($row, 'need') ?: '—' }}</td>
+                      <td>{{ $row['labels']['status'] ?? '—' }}<div class="mz-note">{{ $row['labels']['source'] ?? '' }}</div></td>
+                      <td>{{ $row['labels']['assigned'] ?? '—' }}<div class="mz-note">{{ isset($row['labels']['owner']) ? 'owner ' . $row['labels']['owner'] : '' }}</div></td>
+                      <td class="n">{{ $f($row, 'potential_value') !== null ? number_format((float) $f($row, 'potential_value'), 2) : '—' }}</td>
                       <td>
                         @forelse($row['contacts'] as $c)
-                          <div class="pv-ct"><b>{{ $c['contact_name'] ?: '—' }}</b>@if($c['role']) · {{ $c['role'] }}@endif<br>{{ collect([$c['email'], $c['phone']])->filter()->implode(' · ') ?: 'no details' }}</div>
+                          <div class="pv-ct"><b>{{ $c['contact_name'] ?: '—' }}</b>@if(!empty($c['role'])) · {{ $c['role'] }}@endif<br>{{ collect([$c['phone'] ?? null, $c['email'] ?? null, $c['linkedin'] ?? null])->filter()->implode(' · ') ?: 'no details' }}</div>
                         @empty <span class="mz-note">none</span> @endforelse
                       </td>
-                      <td>
-                        @if($row['status'] === 'OK')<span class="pill ok">OK</span>
-                        @else<ul class="pv-errs">@foreach($row['errors'] as $e)<li>{{ $e }}</li>@endforeach</ul>@endif
+                      <td style="white-space:normal">
+                        @if($row['status'] !== 'OK')<ul class="pv-errs">@foreach($row['errors'] as $e)<li>{{ $e }}</li>@endforeach</ul>
+                        @elseif($row['action'] === 'Update')
+                          @if($row['changes'])<span class="pill ok">OK</span><div class="mz-note">changes: {{ implode(', ', $row['changes']) }}</div>
+                          @elseif($row['contacts'])<span class="pill ok">OK</span><div class="mz-note">contacts only</div>
+                          @else<span class="mz-note">no change</span>@endif
+                        @else<span class="pill ok">OK</span>@endif
                       </td>
                     </tr>
                   @endforeach
@@ -70,16 +77,16 @@
               </table>
             </div>
             <div class="pv-foot">
-              <span class="mz-sub">{{ $hasErrors ? 'Fix the highlighted rows in the Excel file and upload it again.' : count($preview) . ' lead(s) with ' . $contacts . ' contact(s) will be created.' }}</span>
+              <span class="mz-sub">{{ $hasErrors ? 'Fix the highlighted rows in the Excel file and upload it again.' : collect([$newRows ? $newRows . ' new lead(s)' : null, $updRows ? $updRows . ' update(s)' : null, $contacts ? $contacts . ' contact(s) to add' : null])->filter()->implode(' · ') . '. Empty cells leave a lead as it is.' }}</span>
               <span style="display:flex;gap:8px">
                 <a href="{{ route('leads.index') }}" class="pv-btn">Cancel</a>
-                @unless($hasErrors)<button type="submit" class="pv-btn pri" id="pvGo"><i class="mdi mdi-check"></i> Import {{ count($preview) }} lead(s)</button>@endunless
+                @unless($hasErrors)<button type="submit" class="pv-btn pri" id="pvGo"><i class="mdi mdi-check"></i> Import {{ count($preview) }} row(s)</button>@endunless
               </span>
             </div>
           </div>
         </form>
       @else
-        <div class="mz-card"><div class="mz-empty">The file has no lead rows. Use the import template — the company name goes in column A.</div></div>
+        <div class="mz-card"><div class="mz-empty">The file has no lead rows. Use the import template or an export from the leads page.</div></div>
       @endif
     </div>
   </div>

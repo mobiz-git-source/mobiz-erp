@@ -2068,6 +2068,7 @@ Route::post('/check-name-exists', [MobizErpController::class, 'lead_checkNameExi
 Route::post('leads/preview', [MobizErpController::class, 'lead_preview'])->name('leads.preview');
 Route::post('leads/import-confirm', [MobizErpController::class, 'lead_importConfirm'])->name('leads.importConfirm');
 Route::get('leads/download-template', [MobizErpController::class, 'lead_downloadTemplate'])->name('leads.download-template');
+Route::post('leads/export', [MobizErpController::class, 'lead_export'])->name('leads.export');   // (2026-12-15) formatted Excel
 Route::get('leads-list', [MobizErpController::class, 'lead_list'])->name('leads.list');
 Route::get('leads/customer-search', [MobizErpController::class, 'lead_customerSearch'])->name('leads.customer-search');
 Route::post('leads/settings/stages', [MobizErpController::class, 'lead_settingsStages'])->name('leads.settings.stages');

@@ -1,5 +1,6 @@
 {{-- Lead form — shared by lead.create and lead.edit (2026-11-10).
-     Needs: $sources, $statuses, $users, $services, $leadTypes, $ipFields, $countries, $defaultCountry; $lead on edit. --}}
+     Needs: $sources, $statuses, $users, $services, $leadTypes, $ipFields, $countries, $defaultCountry; $lead on edit.
+     (2026-12-15) + $hasProfile, $hasLinkedin, $profileLists, $needLabel (prospect profile, SQL 98). --}}
 @php
     $lead      = $lead ?? null;
     $v         = fn ($k, $d = null) => old($k, $lead ? $lead->{$k} : $d);
@@ -8,6 +9,9 @@
     // a select whose saved value is no longer in the store's list still shows it
     $phoneDigitsMap = $countries->mapWithKeys(fn ($c) => [strtolower($c->iso_code) => (int) $c->phone_digits]);
     $withCur   = fn (array $list, $cur) => ($cur !== null && $cur !== '' && !in_array($cur, $list, true)) ? array_merge($list, [$cur]) : $list;
+    $hasProfile  = $hasProfile ?? false;
+    $hasLinkedin = $hasLinkedin ?? false;
+    $profileLists = $profileLists ?? [];
 @endphp
 <style>
   .lf-grid { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px 16px; padding:16px 18px; }
@@ -37,6 +41,17 @@
   .lf .iti input.fc { padding-left:92px !important; }
   .lf input.fu-over { border-color:var(--bad); background:var(--bad-soft); }
   .lf input.fu-soon { border-color:#e3a33a; background:var(--amber-soft); }
+  .lf-sec { grid-column:1 / -1; display:flex; align-items:center; gap:10px; margin-top:4px; font-size:.78rem; font-weight:700; color:var(--accent); }
+  .lf-sec::after { content:""; flex:1; height:1px; background:var(--line); }
+  .lf-need { display:flex; flex-wrap:wrap; gap:6px; }
+  .lf-need label { display:inline-flex; align-items:center; margin:0; padding:0 12px; height:34px; border:1px solid #e3e7ef; border-radius:99px; font-size:.8rem; font-weight:600;
+    letter-spacing:0; text-transform:none; color:#334155; cursor:pointer; background:#fff; }
+  .lf-need input { position:absolute; opacity:0; pointer-events:none; }
+  .lf-need input:checked + span { color:var(--accent); }
+  .lf-need label:has(input:checked) { border-color:var(--accent); background:#eef0ff; }
+  .lf-need label:has(input:focus-visible) { box-shadow:var(--mz-focus-ring); }
+  .lf .ig { position:relative; } .lf .ig span { position:absolute; left:11px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:.86rem; }
+  .lf .ig input { padding-left:26px; }
 </style>
 
 <div class="mz-card lf" style="overflow:hidden">
@@ -112,6 +127,52 @@
       <label>Potential value</label>
       <input type="number" step="0.01" min="0" name="potential_value" class="fc" value="{{ $v('potential_value') }}" style="text-align:right">
     </div>
+
+    @if($hasProfile)
+      @php
+        $pick = function (string $field, string $label) use ($profileLists, $v, $withCur) {
+            $list = $profileLists[$field] ?? [];
+            if (!count($list)) {
+                return '<label>' . e($label) . '</label><input type="text" name="' . $field . '" class="fc" value="' . e($v($field)) . '" maxlength="100">';
+            }
+            $html = '<label>' . e($label) . '</label><select name="' . $field . '" class="fc"><option value="">— select —</option>';
+            foreach ($withCur($list, $v($field)) as $o) $html .= '<option value="' . e($o) . '"' . ($v($field) === $o ? ' selected' : '') . '>' . e($o) . '</option>';
+            return $html . '</select>';
+        };
+        $needs = $withCur($profileLists['need'] ?? [], $v('need'));
+      @endphp
+      <div class="lf-sec">Prospect profile</div>
+      <div>{!! $pick('category', 'Category') !!}</div>
+      <div>{!! $pick('company_size', 'Size (staff)') !!}</div>
+      <div>{!! $pick('presence', 'Emirate / presence') !!}</div>
+      <div>
+        <label>Budget signal</label>
+        <input type="text" name="budget_signal" class="fc" value="{{ $v('budget_signal') }}" maxlength="255" placeholder="e.g. Runs paid ads, new branch opening">
+      </div>
+      <div class="w2">
+        <label>{{ $needLabel }} <span style="text-transform:none;letter-spacing:0;font-weight:500">(now / later)</span></label>
+        @if(count($needs))
+          <div class="lf-need" role="radiogroup">
+            <label><input type="radio" name="need" value="" @checked(($v('need') ?? '') === '')><span>Not asked</span></label>
+            @foreach($needs as $o)<label><input type="radio" name="need" value="{{ $o }}" @checked($v('need') === $o)><span>{{ $o }}</span></label>@endforeach
+          </div>
+        @else
+          <input type="text" name="need" class="fc" value="{{ $v('need') }}" maxlength="50">
+        @endif
+      </div>
+      <div>
+        <label>Who to ask for</label>
+        <input type="text" name="ask_for" class="fc" value="{{ $v('ask_for') }}" maxlength="255" placeholder="e.g. Marketing manager">
+      </div>
+      <div>
+        <label>Instagram</label>
+        <div class="ig"><span>@</span><input type="text" name="instagram" class="fc" value="{{ ltrim((string) $v('instagram'), '@') }}" maxlength="255" placeholder="handle or link"></div>
+      </div>
+      <div style="grid-column:1 / -1">
+        <label>Why it qualifies</label>
+        <textarea name="qualify_reason" class="fc" rows="2" maxlength="2000" placeholder="What makes this company a good fit">{{ $v('qualify_reason') }}</textarea>
+      </div>
+    @endif
   </div>
 
   <div class="lf-tabs">
@@ -122,7 +183,7 @@
   <div class="lf-pane" id="pane-contacts">
     <div class="mz-scroll">
       <table class="mz-tbl" id="contactTable">
-        <thead><tr><th>Name</th><th>Email</th><th style="width:260px">Phone</th><th>Role</th><th style="width:40px"></th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th style="width:260px">Phone</th><th>Role</th>@if($hasLinkedin)<th>LinkedIn</th>@endif<th style="width:40px"></th></tr></thead>
         <tbody>
           @foreach(optional($lead)->contacts ?? [] as $c)
             <tr>
@@ -130,6 +191,7 @@
               <td><input type="email" name="email[]" class="fc" value="{{ $c->email }}" maxlength="255"></td>
               <td><input type="tel" name="phone[]" class="fc contact-phone-input" data-value="{{ $c->phone }}"><input type="hidden" name="full_phone[]" class="contact-full-phone" value="{{ $c->phone }}"></td>
               <td><input type="text" name="role[]" class="fc" value="{{ $c->role }}" maxlength="100"></td>
+              @if($hasLinkedin)<td><input type="text" name="linkedin[]" class="fc" value="{{ $c->linkedin }}" maxlength="255" placeholder="linkedin.com/in/…"></td>@endif
               <td><button type="button" class="lf-rm" title="Remove"><i class="mdi mdi-close"></i></button></td>
             </tr>
           @endforeach
@@ -174,6 +236,7 @@
     <td><input type="email" name="email[]" class="fc" maxlength="255"></td>
     <td><input type="tel" name="phone[]" class="fc contact-phone-input"><input type="hidden" name="full_phone[]" class="contact-full-phone"></td>
     <td><input type="text" name="role[]" class="fc" maxlength="100"></td>
+    @if($hasLinkedin)<td><input type="text" name="linkedin[]" class="fc" maxlength="255" placeholder="linkedin.com/in/…"></td>@endif
     <td><button type="button" class="lf-rm" title="Remove"><i class="mdi mdi-close"></i></button></td>
   </tr>
 </template>
