@@ -100,4 +100,24 @@ class ProformaInvoiceDetail extends Model
         
    return $this->hasMany(ProductType::class,'id','product_type');
 }
+
+    /*
+     * (2026-12-15) The prints showed item_id (the product's number) instead of its name.
+     * load 'product' with the lines to avoid a query per line. item_id is text: a line whose item_id is
+     * not a product number shows it as it is.
+     */
+    public function getItemNameAttribute(): string
+    {
+        $p = $this->relationLoaded('product') ? $this->product->first() : (ctype_digit((string) $this->item_id) ? Product::find((int) $this->item_id) : null);
+        return $p ? (string) $p->name : (string) $this->item_id;
+    }
+
+    /** the barcode of this product in this unit (empty when none) */
+    public function getUnitBarcodeAttribute(): string
+    {
+        if (!ctype_digit((string) $this->item_id)) return '';
+        // ProformaInvoice::detail() joins units: there 'unit' is the unit's NAME and 'unit_id' its id
+        $unitId = $this->getAttribute('unit_id') ?? $this->getAttribute('unit');
+        return (string) (ProductDetail::where('product_id', (int) $this->item_id)->where('unit', (int) $unitId)->whereNull('deleted_at')->value('barcode') ?? '');
+    }
 }

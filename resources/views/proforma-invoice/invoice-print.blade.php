@@ -143,9 +143,9 @@
   @foreach($results->detail as $key=>$detail)
     <tr>
         <td style="border-left: 1px solid; border-right: 1px solid; vertical-align: top;" align="center">{{$key+1}}</td>
-        <td style="border-left: 1px solid; border-right: 1px solid; vertical-align: top;" align="left">{{$detail->item_id}} </td>
+        <td style="border-left: 1px solid; border-right: 1px solid; vertical-align: top;" align="left">{{ $detail->item_name }}@if($detail->product_description)<br><small>{{ $detail->product_description }}</small>@endif</td>
         @if($storeSettings->barcode_in_invoice=='Yes')
-        <td style="border-left: 1px solid; border-right: 1px solid;" align="left">{{$detail->base_unit_barcode}}</td>
+        <td style="border-left: 1px solid; border-right: 1px solid;" align="left">{{ $detail->unit_barcode }}</td>
         @endif
         <td style="border-left: 1px solid; border-right: 1px solid;" align="center">{{$detail->unit}}</td>
         <td style="border-left: 1px solid; border-right: 1px solid;" align="center">{{$detail->quantity}}</td>

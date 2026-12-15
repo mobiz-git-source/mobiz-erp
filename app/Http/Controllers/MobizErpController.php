@@ -146992,7 +146992,7 @@ GROUP BY item_id, invoice_number, unit, unit_name
 // (2026-12-05) proforma_create() removed: Quotations & proformas desk / builder (SalesQuoteController).
 public function proforma_view($id)
     {
-        $posSalesDetail = ProformaInvoiceDetail::with('units')->where('goods_out_id',$id)->get();
+        $posSalesDetail = ProformaInvoiceDetail::with('units', 'product')->where('goods_out_id',$id)->where('store_id', Auth::user()->store_id)->get();
         return view('proforma-invoice.view', compact('posSalesDetail'));
     }
 
@@ -147341,7 +147341,8 @@ public function proforma_print_logo($id)
     {
   
         try {
-            $results=ProformaInvoice::with('detail','van','user')->find($id);
+            // (2026-12-15) the line's product for its name (detail() already joins the unit name); this company's proforma only
+            $results=ProformaInvoice::with('detail.product','van','user','customer')->where('store_id', Auth::user()->store_id)->findOrFail($id);
             $store=Store::find(Auth::user()->store_id);
              $storeSettings=StoreSettings::where('store_id',Auth::user()->store_id)->first();
                 $currencyDecimals = \App\Models\Currancy::Store()
@@ -147364,7 +147365,7 @@ public function proforma_print_withoutlogo($id)
     {
   
         try {
-            $results=ProformaInvoice::with('detail','van','user','customer')->find($id);
+            $results=ProformaInvoice::with('detail.product','van','user','customer')->where('store_id', Auth::user()->store_id)->findOrFail($id);
             $store=Store::find(Auth::user()->store_id);
             $storeSettings=StoreSettings::where('store_id',Auth::user()->store_id)->first();
                $currencyDecimals = \App\Models\Currancy::Store()

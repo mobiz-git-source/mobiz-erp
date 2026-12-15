@@ -40,7 +40,7 @@
                         @foreach($posSalesDetail as $key=>$detail)
                         <tr>
                          
-                            <td class="name">{{$detail->item_id}}</td>
+                            <td class="name">{{ $detail->item_name }}</td>
                             <td class="name">@foreach($detail->units as $unit){{$unit->name}} @endforeach</td>
                             <td class="name">{{$detail->quantity}} </td>
                             <td class="name">{{$detail->mrp}} </td>
