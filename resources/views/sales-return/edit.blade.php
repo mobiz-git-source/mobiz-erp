@@ -265,7 +265,8 @@
                                 <div class="summary-item">
                                     <label for="discount_type">Discount Type</label>
                                     <select class="form-control" id="discount_type" disabled>
-                                        @if($vansale->discount_type==1)
+                                        @php $isPct = \App\Support\Discount::isPercentType($vansale->discount_type); @endphp
+                                        @if($isPct)
                                             <option selected value="1">Percentage</option>
                                             <option value="0">Amount</option>
                                         @else
@@ -273,7 +274,7 @@
                                             <option selected value="0">Amount</option>
                                         @endif
                                     </select>
-                                    <input type="hidden" name="discount_type" value="{{ $vansale->discount_type }}">
+                                    <input type="hidden" name="discount_type" value="{{ $isPct ? 1 : 0 }}">
                                 </div>
                                 <div class="summary-item">
                                     <label for="discount">Discount Value</label>
@@ -282,8 +283,8 @@
                                 <div class="summary-item">
                                     <label for="sub_total">Sub Total</label>
                                     @php
-                                        if ($vansale->discount_type == 1) {
-                                            $discountAmt = ($vansale->total * $vansale->discount) / 100;
+                                        if ($isPct) {
+                                            $discountAmt = round(($vansale->total * $vansale->discount) / 100, $currencyDecimals ?? 2);
                                             $subTotal = $vansale->total - $discountAmt;
                                         } else {
                                             $subTotal = $vansale->total - $vansale->discount;

@@ -30163,7 +30163,7 @@ public function sales_getProductStock(Request $request)
         // Discount and round-off are locked on the screen: take them from
         // the saved return, not from the form.
         $discount     = (float) $goodsOutReturn->discount;
-        $discountType = (int) $goodsOutReturn->discount_type;
+        $discountType = \App\Support\Discount::isPercentType($goodsOutReturn->discount_type) ? 1 : 0;   // 'percentage' (app) or 1
         $round_off    = (float) $goodsOutReturn->round_off;
 
         $calc = $this->sales_buildReturnLines($request, $goodsOutReturn);

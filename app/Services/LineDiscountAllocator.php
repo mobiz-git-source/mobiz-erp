@@ -212,7 +212,7 @@ class LineDiscountAllocator
 
         $total    = (float) $master->total;
         $discount = (float) $master->discount;
-        $discountAmount = ((int) $master->discount_type === 1)
+        $discountAmount = \App\Support\Discount::isPercentType($master->discount_type)
             ? round(($total * $discount) / 100, $decimals)
             : $discount;
 

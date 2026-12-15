@@ -186,7 +186,7 @@
                                         <td class="name">
                                             @if((float) $res->discount == 0)
                                                 -
-                                            @elseif((int) $res->discount_type === 1)
+                                            @elseif(\App\Support\Discount::isPercentType($res->discount_type))
                                                 Percentage
                                             @else
                                                 Amount

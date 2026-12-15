@@ -170,6 +170,10 @@ class GoodsOutReturnApi extends Model
 
         $request['status'] = 1;
         $request['bill_mode'] = $customer->payment_terms;
+        // (2026-12-15) The app sends discount_type 'percentage' / 'amount', but every return screen, the allocator
+        // and the posting read it as 1 / 0. Stored as sent, (int) 'percentage' is 0, so a 10% discount was taken as
+        // 10.00 and round_off swallowed the difference (SR5818: 10% of 36.25, round off 6.37). Store 1 / 0.
+        $request['discount_type'] = \App\Support\Discount::isPercentType($request->discount_type) ? 1 : 0;
         
         // Create master record
         $master = self::create($request->all());
@@ -222,7 +226,7 @@ class GoodsOutReturnApi extends Model
         // the real money amount is discount_amount. Everything below that
         // does money math must use $discountAmount, never the raw $discount
         // (SR5424: 10% of 88.70 is 8.87, not 10.00).
-        $discountType = (int) ($master->discount_type ?? 0);
+        $discountType = \App\Support\Discount::isPercentType($master->discount_type) ? 1 : 0;
         $discountAmount = ($discountType === 1)
             ? round(($total * $discount) / 100, $decimals)
             : $discount;

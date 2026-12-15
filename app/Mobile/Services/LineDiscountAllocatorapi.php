@@ -197,7 +197,7 @@ class LineDiscountAllocatorapi
         // factor (SR5424: 10% of 88.70 is 8.87, not 10.00). Resolve the real
         // amount here; for type 0/NULL `discount` already is the amount.
         $decimals = self::decimalsFor((int) $invoice->store_id);
-        $discountAmount = ((int) ($invoice->discount_type ?? 0) === 1)
+        $discountAmount = \App\Support\Discount::isPercentType($invoice->discount_type)
             ? round(((float) $invoice->total * (float) $invoice->discount) / 100, $decimals)
             : (float) $invoice->discount;
 
