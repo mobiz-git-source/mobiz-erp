@@ -49,7 +49,7 @@
           <div class="dn-grid">
             <div><label for="in_date">Delivery date</label>
               <input type="date" id="in_date" name="in_date" required value="{{ old('in_date', substr((string) $dn->in_date, 0, 10)) }}"
-                     min="{{ $minDate }}" max="{{ date('Y-m-d') }}" {{ $why ? 'disabled' : '' }}></div>
+                     max="{{ date('Y-m-d') }}" {{ $why ? 'disabled' : '' }}></div>
             @if($dd)
               <div><label for="ref_no">Supplier's delivery note no.</label>
                 <input type="text" id="ref_no" name="ref_no" maxlength="100" value="{{ old('ref_no', $grn->ref_no ?? $dd->supplier_ref) }}" {{ $why ? 'disabled' : '' }}></div>
