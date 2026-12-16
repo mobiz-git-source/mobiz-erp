@@ -93,6 +93,13 @@ Route::get('management/receivables/{id}', [\App\Mobile\Http\Controllers\Manageme
 Route::get('management/attention/{kind}', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'attention'])->where('kind', 'draft_invoices|draft_purchases|docs_expired|docs_soon');
 Route::get('management/credit-requests', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'creditRequests']);
 Route::post('management/credit-requests/{id}/{decision}', [\App\Mobile\Http\Controllers\ManagementDashboardApiController::class, 'creditDecide'])->whereNumber('id')->where('decision', 'approve|reject');
+// (2026-12-16) production entry + labour allocation in the app
+Route::get('production/board', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'board']);
+Route::get('production/form', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'form']);
+Route::post('production/save', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'save']);
+Route::get('labour/board', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'labourBoard']);
+Route::get('labour/employees', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'labourEmployees']);
+Route::post('labour/save', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'labourSave']);
 
 Route::get('vanrequest.index', [VanRequestApiController::class,'index']);
 Route::get('vanrequest.index.search', [VanRequestApiController::class,'index_search']);

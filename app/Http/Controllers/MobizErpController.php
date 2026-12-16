@@ -106288,6 +106288,12 @@ $customers = collect();
     /** GET work-center-labor-allocations : list + productions with no labour allocation. */
     public function laborAlloc_index(Request $request)
     {
+        return view('work-center-labor-allocations.index', $this->laborAlloc_indexData($request));
+    }
+
+    /** (2026-12-16) the index's figures (also the app's labour board) */
+    private function laborAlloc_indexData(Request $request): array
+    {
         $sid = $this->laborAlloc_sid();
         $from = $request->input('from_date') ?: Carbon::today()->subDays(6)->toDateString();
         $to = $request->input('to_date') ?: Carbon::today()->toDateString();
@@ -106339,12 +106345,12 @@ $customers = collect();
         foreach ($prod as $p) $prodKeys[$p->d . '|' . $p->shift_id . '|' . $p->work_center_id] = (int) $p->n;
         $missing = $prod->filter(fn ($p) => !isset($have[$p->d . '|' . $p->shift_id . '|' . $p->work_center_id]))->sortByDesc('d')->values();
 
-        return view('work-center-labor-allocations.index', [
+        return [
             'rows' => $rows, 'counts' => $counts, 'shared' => $shared, 'prodKeys' => $prodKeys, 'missing' => $missing,
             'fromDate' => $from, 'toDate' => $to, 'wcId' => $wcId, 'shiftId' => $shiftId,
             'shifts' => Shift::Store()->where('status', 1)->orderBy('name')->get(['id', 'name']),
             'workCenters' => WorkCenter::Store()->where('status', 1)->orderBy('name')->get(['id', 'name']),
-        ]);
+        ];
     }
 
     /** GET create (and edit, same form). Query string date / shift_id / work_center_id prefill it. */
@@ -106635,6 +106641,261 @@ $customers = collect();
         }
         DB::table('idempotency_tokens')->where('token', $request->input('idempotency_token'))->update(['result_invoice_no' => $master->id, 'updated_at' => now()]);
         return redirect()->route('work-center-labor-allocations.index')->with('success', 'Labour allocation deleted.');
+    }
+
+
+    // =====================================================================
+    // (2026-12-16) production entry + labour allocation for the mobile app (ProductionApiController).
+    // The same rules as the web pages: the app's save goes through production_store / laborAlloc_save.
+    // =====================================================================
+
+    /** The current shift of the user's production location, its work date and the batch no. of the day. */
+    private function production_appShift(): array
+    {
+        [$shift, $date] = $this->production_shiftPosition();
+        return [$shift, $date, $date->format('Ymd') . strtoupper(substr((string) $shift->name, 0, 1))];
+    }
+
+    /**
+     * GET production/board : the current shift, the open production orders with the items to make (the order's
+     * product and its semi-finished parts, as on the web "Production" list), and this shift's entries.
+     */
+    public function production_appBoard(Request $request): array
+    {
+        [$shift, $shiftDate, $batch] = $this->production_appShift();
+        $userArea = Auth::user()->production_store;
+        $orders = ProductionOrder::with(['products', 'units'])->WithProductionStore()->store()
+            ->where('close_status', 0)->whereColumn('quantity', '>', 'produced_qty')->orderByDesc('id')->get();
+        $ids = $this->production_orderCollectAllProductIds($orders->pluck('product_id')->unique());
+        $products = Product::whereIn('id', $ids)->get()->keyBy('id');
+        $boms = Bom::store()->whereIn('product_id', $ids)->where('production_area', $userArea)->get()->keyBy('product_id');
+        $wcs = WorkCenter::where('store_id', Auth::user()->store_id)->get()->keyBy('id');
+        $bomDetails = BomDetail::whereIn('bom_master', $boms->pluck('id')->filter()->unique()->values())->get()->groupBy('bom_master');
+        $made = Production::where('shift_id', $shift->id)->whereIn('production_order_id', $orders->pluck('id'))
+            ->where('production_status', 0)->get();
+
+        $out = [];
+        foreach ($orders as $o) {
+            $items = $this->production_orderGetBomDetailsOptimized($o, $products, $boms, $wcs, $made, $shift->id, $bomDetails);
+            $out[] = [
+                'id' => $o->id, 'invoice_no' => $o->invoice_no, 'date' => substr((string) $o->in_date, 0, 10),
+                'product_id' => (int) $o->product_id, 'product' => optional($o->products->first())->name,
+                'unit' => optional($o->units->first())->name,
+                'quantity' => (float) $o->quantity, 'produced' => (float) $o->produced_qty,
+                'balance' => max(0, round((float) $o->quantity - (float) $o->produced_qty, 3)),
+                'items' => array_map(fn ($i) => [
+                    'product_id' => (int) $i['product_id'], 'product' => $i['product_name'], 'bom_id' => $i['bom_id'] ? (int) $i['bom_id'] : null,
+                    'bom_no' => $i['bom_no'], 'work_center' => $i['workcenter'], 'made_this_shift' => (float) $i['producedQty'],
+                ], $items),
+            ];
+        }
+
+        $entries = DB::table('production_master as p')->leftJoin('products as pr', 'pr.id', '=', 'p.product_id')
+            ->leftJoin('units as u', 'u.id', '=', 'p.unit')->leftJoin('work_center as w', 'w.id', '=', 'p.work_center_id')
+            ->leftJoin('production_order_master as o', 'o.id', '=', 'p.production_order_id')
+            ->where('p.store_id', Auth::user()->store_id)->whereNull('p.deleted_at')
+            ->where('p.shift_id', $shift->id)->where('p.production_status', 0)
+            ->orderByDesc('p.id')->limit(200)
+            ->get(['p.id', 'p.invoice_no', 'p.in_time', 'p.quantity', 'p.damaged_quantity', 'p.batch_no', 'p.status',
+                'pr.name as product', 'u.name as unit', 'w.name as work_center', 'o.invoice_no as order_no', 'p.user_id'])
+            ->map(fn ($r) => [
+                'id' => (int) $r->id, 'invoice_no' => $r->invoice_no, 'time' => substr((string) $r->in_time, 0, 5),
+                'product' => $r->product, 'unit' => $r->unit, 'quantity' => (float) $r->quantity,
+                'damaged' => (float) ($r->damaged_quantity ?? 0), 'batch_no' => $r->batch_no, 'work_center' => $r->work_center,
+                'order_no' => $r->order_no, 'mine' => (int) $r->user_id === (int) Auth::id(),
+                'status' => match ((int) $r->status) { 0 => 'Cancelled', 2 => 'Confirmed', 5 => 'Awaiting approval', default => 'Pending' },
+            ])->values();
+
+        return [
+            'shift' => ['id' => (int) $shift->id, 'name' => $shift->name, 'date' => $shiftDate->toDateString(), 'batch_no' => $batch],
+            'orders' => $out,
+            'entries' => $entries,
+            'dec' => 3,
+        ];
+    }
+
+    /**
+     * GET production/form?product_id=&order_id=&bom_id= : what the entry form needs for one item: the BOMs of the
+     * shift's area, the chosen BOM's unit, components and by-products (per 1 unit made), work center, batch, expiry.
+     */
+    public function production_appForm(Request $request): array
+    {
+        [$shift, $shiftDate, $batch] = $this->production_appShift();
+        $productId = (int) $request->input('product_id');
+        $product = Product::store()->find($productId);
+        if (!$product) throw new \RuntimeException('That product was not found.');
+        $area = (int) $shift->production_store;
+        $bomList = Bom::store()->where('product_id', $productId)->orderByDesc('id')->get(['id', 'invoice_no', 'production_area', 'unit', 'work_center', 'quantity']);
+        $areaBoms = $area ? $bomList->filter(fn ($b) => (int) $b->production_area === $area)->values() : $bomList;
+        $bom = $request->filled('bom_id') ? $bomList->firstWhere('id', (int) $request->input('bom_id')) : $areaBoms->first();
+
+        $components = collect();
+        $byProducts = collect();
+        $units = collect();
+        $wc = null;
+        if ($bom) {
+            $components = BomDetail::join('products', 'products.id', '=', 'bom_detail.bom_product_id')
+                ->join('units', 'units.id', '=', 'bom_detail.bom_unit')
+                ->where('bom_detail.bom_master', $bom->id)
+                ->get(['bom_detail.bom_product_id', 'bom_detail.bom_unit', 'bom_detail.bom_quantity', 'units.name as unit_name', 'products.name as product_name']);
+            $byProducts = ByProductDetail::join('products', 'products.id', '=', 'bom_by_product_detail.by_product_id')
+                ->join('units', 'units.id', '=', 'bom_by_product_detail.by_unit')
+                ->where('bom_by_product_detail.bom_master', $bom->id)
+                ->get(['bom_by_product_detail.by_product_id', 'bom_by_product_detail.by_unit', 'bom_by_product_detail.by_quantity', 'units.name as unit_name', 'products.name as product_name']);
+            $this->production_bomSetPerUnit($components, $bom, 'bom_quantity');
+            $this->production_bomSetPerUnit($byProducts, $bom, 'by_quantity');
+            $wc = WorkCenter::find($bom->work_center);
+            $units = ProductDetail::Store()->where('product_id', $productId)->where('unit', $bom->unit)
+                ->join('units', 'units.id', '=', 'product_detail.unit')->get(['units.id', 'units.name']);
+        }
+
+        // expiry as the web form: shift date + shelf life - 1 day
+        $expiry = null;
+        $val = (float) ($product->shelf_life_value ?? 0);
+        $unit = strtolower((string) ($product->shelf_life_unit ?? ''));
+        if ($val > 0 && in_array($unit, ['days', 'months', 'years'], true)) {
+            $d = $shiftDate->copy();
+            $d = $unit === 'days' ? $d->addDays((int) $val) : $d->addMonthsNoOverflow((int) ($unit === 'years' ? $val * 12 : $val));
+            $expiry = $d->subDay()->toDateString();
+        }
+
+        return [
+            'shift' => ['id' => (int) $shift->id, 'name' => $shift->name, 'date' => $shiftDate->toDateString()],
+            'product' => ['id' => (int) $product->id, 'name' => $product->name, 'type' => $product->product_type],
+            'boms' => $areaBoms->map(fn ($b) => ['id' => (int) $b->id, 'no' => $b->invoice_no])->values(),
+            'bom' => $bom ? ['id' => (int) $bom->id, 'no' => $bom->invoice_no, 'per' => $this->production_bomHeaderQty($bom)] : null,
+            'problem' => $bom ? $this->production_bomUnitProblem($bom)
+                : ($bomList->isEmpty() ? 'This product has no BOM. Create one on the web first.'
+                    : 'This product has no BOM for this shift\'s production area. Create one on the web first.'),
+            'units' => $units->map(fn ($u) => ['id' => (int) $u->id, 'name' => $u->name])->values(),
+            'work_center' => $wc ? ['id' => (int) $wc->id, 'name' => $wc->name, 'packing' => self::production_isPackingValue($wc->is_packing),
+                'by_product_required' => (int) ($wc->by_product_required ?? 0) === 1] : null,
+            'components' => $components->map(fn ($c) => ['product_id' => (int) $c->bom_product_id, 'product' => $c->product_name,
+                'unit_id' => (int) $c->bom_unit, 'unit' => $c->unit_name, 'per_unit' => (float) $c->base_quandity])->values(),
+            'by_products' => $byProducts->map(fn ($c) => ['product_id' => (int) $c->by_product_id, 'product' => $c->product_name,
+                'unit_id' => (int) $c->by_unit, 'unit' => $c->unit_name, 'per_unit' => (float) $c->base_quandity])->values(),
+            'batch_no' => $batch,
+            'expiry_date' => $expiry,
+        ];
+    }
+
+    /**
+     * POST production/save : one production entry from the app, saved by production_store (all its checks).
+     * Body: order_id, product_id, bom_id, unit, quantity, damaged_quantity, components[{product_id, unit_id, actual}],
+     * by_products[{product_id, unit_id, actual}]. The standard quantities come from the BOM (per unit x made).
+     * Returns ['ok' => bool, 'message' => ..., 'invoice_no' => ...].
+     */
+    public function production_appSave(Request $request): array
+    {
+        $form = $this->production_appForm(new Request(['product_id' => $request->input('product_id'), 'bom_id' => $request->input('bom_id')]));
+        if (!$form['bom']) return ['ok' => false, 'message' => $form['problem']];
+        if ($form['problem']) return ['ok' => false, 'message' => $form['problem']];
+        $qty = round((float) $request->input('quantity'), 3);
+        $damaged = round(max(0, (float) $request->input('damaged_quantity', 0)), 3);
+        if ($qty <= 0) return ['ok' => false, 'message' => 'Enter the good quantity made.'];
+        $made = $qty + $damaged;
+        $actual = fn (string $key) => collect((array) $request->input($key, []))->mapWithKeys(fn ($r) => [
+            ((int) ($r['product_id'] ?? 0)) . '-' . ((int) ($r['unit_id'] ?? 0)) => (float) ($r['actual'] ?? 0)]);
+        $compActual = $actual('components');
+        $byActual = $actual('by_products');
+
+        $post = [
+            'production_no' => (int) $request->input('order_id') ?: null,
+            'shift_id' => $form['shift']['id'],
+            'shift_date' => $form['shift']['date'],
+            'product_id' => $form['product']['id'],
+            'unit' => (int) ($request->input('unit') ?: ($form['units'][0]['id'] ?? 0)),
+            'bom_no' => $form['bom']['id'],
+            'quantity' => $qty,
+            'damaged_quantity' => $damaged,
+            'batch_no' => $form['batch_no'],
+            'expiry_date' => $form['expiry_date'],
+            'bom_product_id' => [], 'bom_unit' => [], 'bom_quantity' => [], 'bom_actual_quantity' => [],
+            'by_product_id' => [], 'by_unit' => [], 'by_quantity' => [], 'by_actual_quantity' => [],
+        ];
+        foreach ($form['components'] as $c) {
+            $post['bom_product_id'][] = $c['product_id'];
+            $post['bom_unit'][] = $c['unit_id'];
+            $post['bom_quantity'][] = round($c['per_unit'] * $made, 2);
+            $post['bom_actual_quantity'][] = $compActual[$c['product_id'] . '-' . $c['unit_id']] ?? 0;
+        }
+        foreach ($form['by_products'] as $c) {
+            $post['by_product_id'][] = $c['product_id'];
+            $post['by_unit'][] = $c['unit_id'];
+            $post['by_quantity'][] = round($c['per_unit'] * $made, 2);
+            $post['by_actual_quantity'][] = $byActual[$c['product_id'] . '-' . $c['unit_id']] ?? 0;
+        }
+        if (!$post['by_product_id']) unset($post['by_product_id'], $post['by_unit'], $post['by_quantity'], $post['by_actual_quantity']);
+
+        // production_store answers with a redirect and a flashed message: run it and read what it flashed
+        $session = app('session')->driver();
+        foreach (['jsAlert', 'errors', 'success', 'invoice_no'] as $k) $session->forget($k);
+        $sub = Request::create('/production-store', 'POST', $post);
+        $sub->setLaravelSession($session);
+        $this->production_store($sub);
+        $no = $session->get('invoice_no');
+        if ($session->get('success') && $no) {
+            return ['ok' => true, 'message' => "Production {$no} saved.", 'invoice_no' => $no];
+        }
+        $msg = $session->get('jsAlert');
+        if (!$msg && ($errors = $session->get('errors'))) {
+            $msg = method_exists($errors, 'all') ? implode(' ', $errors->all()) : (string) $errors;
+        }
+        return ['ok' => false, 'message' => $msg ?: 'The production could not be saved.'];
+    }
+
+    /**
+     * GET labour/board?date=&work_center_id=&shift_id= : allocations of the day and the productions still without
+     * labour (the web index for one day), plus the shifts and work centers to pick from.
+     */
+    public function laborAlloc_appBoard(Request $request): array
+    {
+        $date = $request->input('date') ?: Carbon::today()->toDateString();
+        $d = $this->laborAlloc_indexData(new Request(['from_date' => $date, 'to_date' => $date]));
+        return [
+            'date' => $date,
+            'shifts' => $d['shifts']->map(fn ($s) => ['id' => (int) $s->id, 'name' => $s->name])->values(),
+            'work_centers' => $d['workCenters']->map(fn ($w) => ['id' => (int) $w->id, 'name' => $w->name])->values(),
+            'allocations' => $d['rows']->map(fn ($r) => [
+                'id' => (int) $r->id, 'date' => $r->d, 'shift_id' => (int) $r->shift_id, 'shift' => $r->shift,
+                'work_center_id' => (int) $r->work_center_id, 'work_center' => $r->work_center,
+                'supervisor' => $r->supervisor, 'present' => (int) ($d['counts'][$r->id] ?? 0),
+                'shared' => (int) ($d['shared'][$r->id] ?? 0), 'qty_kg' => (float) $r->total_qty_kg,
+                'productions' => (int) ($d['prodKeys'][$r->d . '|' . $r->shift_id . '|' . $r->work_center_id] ?? 0),
+            ])->values(),
+            'missing' => $d['missing']->map(fn ($p) => [
+                'date' => $p->d, 'shift_id' => (int) $p->shift_id, 'shift' => $p->shift,
+                'work_center_id' => (int) $p->work_center_id, 'work_center' => $p->work_center, 'productions' => (int) $p->n,
+            ])->values(),
+        ];
+    }
+
+    /** POST labour/save : the allocation of a date + shift + work center (new, or the one that is there). */
+    public function laborAlloc_appSave(Request $request): array
+    {
+        $v = \Illuminate\Support\Facades\Validator::make($request->all(), $this->laborAlloc_rules());
+        if ($v->fails()) return ['ok' => false, 'message' => implode(' ', $v->errors()->all())];
+        try {
+            $master = DB::transaction(function () use ($request) {
+                $existing = $this->laborAlloc_existing($request->date, (int) $request->shift_id, (int) $request->work_center_id);
+                if ($existing) {
+                    // the app sends the people only: keep what the web set (machines, supervisor, manager, remarks)
+                    if (!$request->has('machines')) {
+                        $request->merge(['machines' => \App\Models\WorkCenterMachineAllocation::where('master_id', $existing->id)
+                            ->get(['machine_id', 'hours', 'notes'])->map(fn ($m) => $m->only(['machine_id', 'hours', 'notes']))->all()]);
+                    }
+                    foreach (['supervisor_id', 'production_manager_id', 'remarks'] as $k) {
+                        if (!$request->has($k)) $request->merge([$k => $existing->{$k}]);
+                    }
+                }
+                return $this->laborAlloc_save($request, $existing
+                    ? WorkCenterLaborAllocationMaster::where('id', $existing->id)->lockForUpdate()->first() : null);
+            });
+        } catch (\RuntimeException $e) {
+            return ['ok' => false, 'message' => $e->getMessage()];
+        }
+        $present = DB::table('work_center_labor_allocation_details')->where('master_id', $master->id)->where('is_present', 1)->count();
+        return ['ok' => true, 'id' => (int) $master->id, 'present' => $present, 'message' => "Labour allocation saved ({$present} present)."];
     }
 
     // =====================================================================
