@@ -455,12 +455,7 @@ function formatCurrency(value) {
         }
         
         // Date picker initialization (if using flatpickr)
-        if (typeof flatpickr !== 'undefined') {
-            flatpickr("#date", {
-                dateFormat: "Y-m-d",
-                defaultDate: "today"
-            });
-        }
+        // (2026-12-16) no own date picker: the layout's date box handles #date. This one also reset the saved date to today.
     });
 </script>
 @endsection

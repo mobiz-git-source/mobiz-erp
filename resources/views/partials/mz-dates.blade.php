@@ -26,6 +26,19 @@
 (function () {
   if (!window.flatpickr) { console.warn('Date picker not loaded: date boxes keep the browser format.'); return; }
   var FMT = @json($mzFmt);
+  // (2026-12-16) a page that starts its own flatpickr on a box this file already handles got a second picker that
+  // removed the visible box (Material expense: no date could be picked). Such a call now returns the existing picker.
+  (function () {
+    var orig = window.flatpickr;
+    var guarded = function (sel, cfg) {
+      var els = typeof sel === 'string' ? document.querySelectorAll(sel) : (sel && sel.length !== undefined && !sel.nodeType ? sel : [sel]);
+      if (els && els.length === 1 && els[0] && els[0].__mzDate && els[0]._flatpickr) return els[0]._flatpickr;
+      return orig.apply(this, arguments);
+    };
+    for (var k in orig) { try { guarded[k] = orig[k]; } catch (e) {} }
+    ['l10ns', 'localize', 'setDefaults', 'parseDate', 'formatDate', 'defaultConfig'].forEach(function (k) { if (orig[k] !== undefined) guarded[k] = orig[k]; });
+    window.flatpickr = guarded;
+  })();
   // (2026-11-27) the calendar that opens is the browser's own one (as users had before), only the box shows the company
   // format. DATE_CALENDAR=company in .env brings back the picker's own calendar.
   var NATIVE_CAL = @json(config('app.date_calendar', 'browser') !== 'company');
