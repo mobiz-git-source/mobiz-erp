@@ -20,9 +20,8 @@ class StoreAppiconController extends Controller
             $user = auth('api')->user();
             if (!$user || !\App\Services\AppAccess::ready()) return null;
             $ticks = \App\Services\AppAccess::ticks((int) $user->id);
-            // (2026-12-14) not set and no app role: no programs (same as the App access page)
-            if (!$ticks && !\App\Services\AppAccess::hasRole($user)) return response()->json(['success' => false, 'messages' => ['No data found']]);
-            if (!$ticks) return null;
+            // (2026-12-16) no list: no programs (the app role no longer gives any)
+            if (!$ticks) return response()->json(['success' => false, 'messages' => ['No data found']]);
             $ids = array_keys(array_filter($ticks, fn ($on) => $on === $screen));
             // (2026-12-06) same reply shape as the company list below: that list is filtered WITHOUT re-indexing, so
             // a screen whose icons are not the first rows of the company replies with an object keyed by position

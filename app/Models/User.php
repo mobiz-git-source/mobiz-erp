@@ -94,13 +94,22 @@ class User extends Authenticatable implements JWTSubject
         return $query->where('users.store_id', $sid)->where(function ($w) use ($sid) {
             $w->whereIn('users.id', fn ($q) => $q->select('user_id')->from('goods_out_order')->where('store_id', $sid)->whereNotNull('user_id'))
               ->orWhereIn('users.app_rol_id', fn ($q) => $q->select('id')->from('app_user_rol')->where('name', 'like', '%sale%'))
-              ->orWhere('users.rol_id', 2);
+              ->orWhere('users.rol_id', 2)
+              // (2026-12-16) app users are salesmen by program now (no app role): given the Salesman dashboard
+              ->orWhereIn('users.id', self::salesmanDashboardUsers());
         });
+    }
+
+    /** (2026-12-16) ids of the users given the app's Salesman dashboard program (subquery) */
+    public static function salesmanDashboardUsers(): \Closure
+    {
+        return fn ($q) => $q->select('ui.user_id')->from('app_user_icons as ui')->join('app_icons as ai', 'ai.id', '=', 'ui.app_icons_id')
+            ->where('ai.url', \App\Services\AppAccess::SALESMAN_DASHBOARD)->whereNull('ai.deleted_at');
     }
 
     public function scopeSalesExecutive($query)
     {
-        return $query->where('app_rol_id', 5)->orWhere('app_rol_id', 2);
+        return $query->where('app_rol_id', 5)->orWhere('app_rol_id', 2)->orWhereIn('id', self::salesmanDashboardUsers());
     }
     public function rol(){
         
@@ -239,7 +248,7 @@ class User extends Authenticatable implements JWTSubject
  public function scopeSaleManandExecutive($query)
 {
     return $query->where(function ($q) {
-        $q->whereIn('app_rol_id', [2, 4, 5]);
+        $q->whereIn('app_rol_id', [2, 4, 5])->orWhereIn('id', self::salesmanDashboardUsers());   // (2026-12-16)
     });
 }
 

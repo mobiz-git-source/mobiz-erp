@@ -189,7 +189,10 @@ if (\App\Services\AppAccess::noAccess($user)) {
                 $screens[$sc] = array_map(fn ($i) => ['id' => (int) $i->id, 'name' => $i->name, 'url' => $i->url, 'icon' => $i->icon, 'image' => $i->image,
                     'screen' => $sc, 'home_screen' => $i->screen], $a['icons'][$sc]);
             }
-            return ['custom' => $a['custom'], 'role_screens' => $a['screens'], 'screens' => $screens];
+            // (2026-12-16) + allowed, as GET /api/app-access: the app checks each program against it right after login
+            $all = array_merge(...array_values($screens));
+            return ['custom' => $a['custom'], 'programs_only' => true, 'role_screens' => $a['screens'], 'screens' => $screens,
+                'allowed' => array_values(array_unique(array_map(fn ($i) => $i['url'] ?: $i['name'], $all)))];
         } catch (\Throwable $e) {
             return null;
         }

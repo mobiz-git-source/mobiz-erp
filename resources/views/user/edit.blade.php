@@ -113,24 +113,12 @@
 
 <div class="col-md-12" id="appRoleDiv">
     <div class="form-group row">
-        <label class="col-sm-2 col-form-label">App Role</label>
-        <div class="col-sm-9">
-
-            <select class="form-control form-control-lg"
-                    name="app_rol_id"
-                    id="app_rol_id">
-
-                <option value="">Select App Role</option>
-
-                @foreach($appRoles as $appRole)
-                    <option value="{{ $appRole->id }}"
-                        {{ $user->app_rol_id == $appRole->id ? 'selected' : '' }}>
-                        {{ $appRole->name }}
-                    </option>
-                @endforeach
-
-            </select>
-
+        <label class="col-sm-2 col-form-label">App</label>
+        <div class="col-sm-9" style="padding-top:8px;font-size:.85rem;color:#64748b">
+            {{-- (2026-12-16) no app role: the app shows only the programs given on User access > App programs --}}
+            The app shows only the programs given to this user on <b>User access &gt; App programs</b> (<a href="{{ route('user.access', ['user' => $user->id, 'tab' => 'app']) }}">open</a>).
+            {{-- kept for app versions before 3.4.164, which still open a screen by it --}}
+            <input type="hidden" name="app_rol_id" value="{{ $user->app_rol_id }}">
         </div>
     </div>
 </div>

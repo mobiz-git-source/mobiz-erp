@@ -6,7 +6,7 @@ Add or correct articles here; the assistant reads this file as it is (no restart
 ## Create a new user
 Keywords: user, new user, add user, login, staff account, create user, employee login
 1. Open [Users](/user) and click **New**.
-2. Fill **Name**, **User Type**, **Role**, **App Role** (only for the mobile app), **Location**, **Department** and **Designation**.
+2. Fill **Name**, **User Type**, **Role**, **Location**, **Department** and **Designation**. What an app user gets in the mobile app is set on [User Access](/user-access-list) (App programs), not by a role.
 3. Enter the **User Name** (used to sign in) and the **Password** twice, then click **Submit**.
 4. Give the user the menus they need in [User Access](/user-access-list) (see "Give a user access to menus").
 A user only sees the menus ticked for them. A shop admin sees every menu that is switched on for the store.
@@ -177,11 +177,12 @@ Keywords: sales return, so return, return from customer, credit for return, conf
 
 ## App access (which programs a user has in the mobile app)
 Keywords: app access, mobile app icons, app permissions, app menu, give app access, remove app icon, driver app, salesman app, management dashboard app, invoice approval app
-1. Open [User Access](/user-access-list), pick the user and open the **App programs** tab (only for users of type App or Both). **app: not set** means they have no list yet and the app shows what their old app role showed; with no app role either, the app shows nothing (**No app access**). **app: none** means they were saved with no programs.
-2. Every program the company has in the app shows by screen (Home, Customer, Driver, Store, and Management for the management dashboard and invoice approval). Tick what the user may use, untick what they may not; **on** chooses the screen an icon shows on.
-3. A note at the top warns when a screen the user's app opens would be empty (for example every Customer program set to show on Home), or when programs are set on a screen their app does not open yet. Fix it before saving.
-4. Click **Save app programs**. The user gets it the next time the app starts or after logging in again. **Copy from** gives them the same list as another user; **Clear list** removes it (back to the app role). To take all app programs away, untick everything and save. A user with no programs (saved with none, or no list and no app role) cannot log in to the app: the app says no app programs are given, and a phone already signed in is logged out within a minute.
-5. Access follows the ticked programs, not the role. Programs set to No for the company (Mobiz admin icon settings) are not listed and nobody gets them. Invoices someone is asked to approve always reach them.
+1. Open [User Access](/user-access-list), pick the user and open the **App programs** tab (only for users of type App or Both). There is no app role: the app shows exactly the ticked programs. **app: none** means no programs (the user cannot log in to the app).
+2. The company's programs are listed by where the app shows them: **Home screen**, **Customer page** (on a customer's page), **Management** (management dashboard, invoice approval). Where each program shows is set once in Mobiz admin, not per user. Production, store and driver programs are on the home screen too.
+3. **Salesman dashboard** is a program: the sales figures at the top of the home screen (today's sales, cash in hand, visits, orders, invoices, collections), which need a van. Give it to salesmen; without it the home screen shows only the programs and never asks for a van. "Van not allocated" is shown only when a van program (Van stock, Customers, Products) is opened by a user without a van.
+4. **Management dashboard**: given, the app opens on it (with **My programs** in its side menu for the home screen); the home screen's side menu has **Management dashboard** for users who have both.
+5. Click **Save app programs**. The user gets it the next time the app starts or after logging in again. **Copy from** gives them the same list as another user. To take all app programs away, untick everything and save: the user cannot log in to the app, and a phone already signed in is logged out within a minute.
+6. Programs set to No for the company (Mobiz admin icon settings) are not listed and nobody gets them. Invoices someone is asked to approve always reach them.
 
 ## Management dashboard in the mobile app
 Keywords: management app, manager dashboard, app dashboard, pdc app, cheques app, today sale app, collection app

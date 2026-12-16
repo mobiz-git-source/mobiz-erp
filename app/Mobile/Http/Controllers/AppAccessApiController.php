@@ -25,7 +25,8 @@ class AppAccessApiController extends Controller
         $all = array_merge(...array_values($screens));
         return response()->json([
             'success' => true,
-            'custom' => $a['custom'],                    // true: set for this user on App access; false: by app role
+            'custom' => $a['custom'],
+            'programs_only' => true,                     // (2026-12-16) no app role: the app opens by these programs
             'role_screens' => $a['screens'],             // the screens of the user's app role
             'screens' => $screens,                       // Home / Customer / Driver / Store => icons to show there
             'allowed' => array_values(array_unique(array_map(fn ($i) => $i['url'] ?: $i['name'], $all))),   // quick "may I open X?" list
