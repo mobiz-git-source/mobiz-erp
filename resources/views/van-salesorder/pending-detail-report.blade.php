@@ -12,6 +12,7 @@
   .bo-kpis .mz-kpi.sel { background:#eef2ff; border-color:#e0e7ff; } .bo-kpis .mz-kpi.sel b { color:#3730a3; }
   .bo-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); }
   .bo-left, .bo-right { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .bo-acts { white-space:nowrap; } .bo-acts .mz-btn { margin-left:4px; }
   .bo-bar .mz-btn { height:32px; padding:0 12px; font-size:.78rem; }
   .bo-bar .mz-btn[disabled] { opacity:.5; cursor:not-allowed; filter:none; }
   .bo-selinfo { font-size:.78rem; color:var(--muted); }
@@ -46,7 +47,7 @@
       <div class="mz-hero">
         <div>
           <h1>Sales Backorders</h1>
-          <p>Sales order lines delivered in part (invoiced, or on a delivery note not invoiced yet) &mdash; tick lines to make a pick list for the rest</p>
+          <p>Sales order lines delivered in part (invoiced, or on a delivery note not invoiced yet) &mdash; tick lines to make a pick list for the rest, or use <b>Direct delivery</b> when the supplier delivers it to the customer</p>
         </div>
         <div class="mz-right">
           <button type="button" class="mz-hb" id="boExcel"><i class="mdi mdi-file-excel-outline"></i> Excel</button>
@@ -118,6 +119,7 @@
   var URL_ROWS = @json(route('sales-backorders.rows'));
   var URL_CLOSE = @json(url('close')) + '/';
   var URL_SO = @json(url('van-salesorder')) + '/';
+  var URL_DD = @json(\Illuminate\Support\Facades\Route::has('direct-delivery.create') ? route('direct-delivery.create') : null);   // (2026-12-16)
   var st = { page: 1, per: 25, q: '', sort: '', dir: 'desc' };
   var sel = {};                       // ticked line id -> 1 (kept across pages and searches)
   var last = null, timer = null, seq = 0;
@@ -168,7 +170,9 @@
           + '<td class="n">' + qty(r.invoiced) + '</td>'
           + '<td class="n">' + (r.open ? qty(r.open) : '&ndash;') + '</td>'
           + '<td class="n pend"><b>' + qty(pend) + '</b></td>'
-          + '<td class="n"><a class="mz-btn warn boClose" href="' + URL_CLOSE + r.id + '/so" data-so="' + esc(r.so_no) + '">Close SO</a></td>'
+          + '<td class="n bo-acts">'
+          + (URL_DD ? '<a class="mz-btn" href="' + URL_DD + '?so_id=' + r.so_id + '" title="The supplier delivers the rest straight to the customer">Direct delivery</a> ' : '')
+          + '<a class="mz-btn warn boClose" href="' + URL_CLOSE + r.id + '/so" data-so="' + esc(r.so_no) + '">Close SO</a></td>'
           + '</tr>';
       }).join('');
     }
