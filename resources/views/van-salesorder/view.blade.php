@@ -255,7 +255,10 @@
           <ul>
             @forelse($dns as $dn)
               @php $dnSt = (int) ($dn->status ?? 1) === 0 ? 'cancelled' : ((int) ($dn->convert_to_sale ?? 0) === 1 ? 'invoiced' : 'to invoice'); @endphp
-              <li>@if($dnSt === 'to invoice')<a href="{{ url('delivery-note/' . $dn->id . '/edit') }}"><b>{{ $dn->invoice_no ?? ('DN #' . $dn->id) }}</b></a>@else<b>{{ $dn->invoice_no ?? ('DN #' . $dn->id) }}</b>@endif
+              {{-- (2026-12-16) the number opens the delivery note itself (it opened the "make a DN" form of the pick list with
+                   that number, often another company's); Edit = date / note before it is invoiced --}}
+              <li>@if($dnSt !== 'cancelled')<a href="{{ url('delivery-report/' . $o->id . '/print') . '?dn=' . $dn->id }}" target="_blank" title="Open the delivery note"><b>{{ $dn->invoice_no ?? ('DN #' . $dn->id) }}</b></a>@else<b>{{ $dn->invoice_no ?? ('DN #' . $dn->id) }}</b>@endif
+                  @if($dnSt === 'to invoice') <a href="{{ route('delivery-note.details', $dn->id) }}" style="font-size:.75rem;margin-left:4px">Edit</a>@endif
                   <span>{{ $d($dn->in_date ?? $dn->created_at ?? null) }} · <span class="so-pill {{ $dnSt === 'cancelled' ? 'bad' : ($dnSt === 'invoiced' ? 'good' : 'amber') }}">{{ $dnSt }}</span></span></li>
             @empty
               <li class="none">No delivery note yet.</li>

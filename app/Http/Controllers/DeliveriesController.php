@@ -193,6 +193,11 @@ class DeliveriesController extends Controller
         $dn = DB::table('delivery_note')->where('id', (int) $id)->where('store_id', $sid)->whereNull('deleted_at')->first();
         if (!$dn) abort(404);
         if ((int) $dn->status === 0) return back()->with('error', 'Delivery note ' . $dn->invoice_no . ' is already cancelled.');
+        // (2026-12-16) a direct delivery's note: cancelling it alone left its goods receipt and stock in the Direct Delivery
+        // warehouse; Undo on the Direct deliveries list reverses all of it
+        if (Schema::hasTable('direct_deliveries') && DB::table('direct_deliveries')->where('dn_id', $dn->id)->where('status', 1)->exists()) {
+            return back()->with('error', 'Delivery note ' . $dn->invoice_no . ' is a direct delivery: use Undo on the Direct deliveries list (it also reverses the goods receipt and stock).');
+        }
         if ((int) $dn->convert_to_sale === 1 || !empty($dn->invoice_id)) {
             // (2026-12-14) invoiced only while the linked invoice is live: one cancel path left invoice_id pointing
             // at the cancelled invoice (status 0), so a DN whose invoice was cancelled could not be cancelled

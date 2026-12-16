@@ -572,6 +572,9 @@ Route::post('sales-order/import/forget', [MobizErpController::class, 'orderImpor
       Route::get('delivery-note', [\App\Http\Controllers\DeliveriesController::class, 'legacyDeliver']);
       
       Route::get('delivery-note/{id}/edit', [MobizErpController::class, 'sales_delivery_note_edit'])->name('delivery-note.edit');
+      // (2026-12-16) date / note of a delivery note before it is invoiced (a direct delivery's GRN follows)
+      Route::get('delivery-note/{id}/details', [MobizErpController::class, 'sales_dnDetails'])->whereNumber('id')->name('delivery-note.details');
+      Route::post('delivery-note/{id}/details', [MobizErpController::class, 'sales_dnDetailsSave'])->whereNumber('id')->name('delivery-note.details.save');
       
       Route::get('batch-stock', [MobizErpController::class, 'sales_batchStock'])->name('batch-stock'); // stock by batch & expiry (2026-10-19)
       Route::post('delivery-note.update', [MobizErpController::class, 'sales_delivery_update'])->name('delivery-note.update');;
