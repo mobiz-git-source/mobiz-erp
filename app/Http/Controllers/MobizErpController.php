@@ -145334,6 +145334,14 @@ public function dd_create(Request $request)
         $itemIds = GoodsOutOrderDetail::where('goods_out_id', $so->id)->whereNull('deleted_at')->pluck('item_id')->unique()->values()->all();
         $pos = $this->dd_openPos($itemIds);
         if ($request->filled('po_id')) $po = PurchaseOrder::with('customer')->where('store_id', $sid)->find((int) $request->po_id);
+        // (2026-12-16) opened from Sales Backorders (no PO picked): the PO of this order's last direct delivery, or the
+        // only open PO with its items
+        if (!$po && !$request->has('po_id')) {
+            $lastPo = Schema::hasTable('direct_deliveries')
+                ? (int) DB::table('direct_deliveries')->where('store_id', $sid)->where('so_id', $so->id)->where('status', 1)->orderByDesc('id')->value('po_id') : 0;
+            $pick = ($lastPo ? $pos->firstWhere('id', $lastPo) : null) ?? ($pos->count() === 1 ? $pos->first() : null);
+            if ($pick) $po = PurchaseOrder::with('customer')->where('store_id', $sid)->find($pick->id);
+        }
         $lines = $this->dd_lines($so, $po);
     }
     return view('direct-delivery.create', [
