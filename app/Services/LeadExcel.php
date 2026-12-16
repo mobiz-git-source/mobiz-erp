@@ -55,6 +55,10 @@ class LeadExcel
             'status'         => ['Lead Status', 20, 'pipeline', '', 'status'],
             'source'         => ['Lead Source', 18, 'pipeline', '', 'source'],
         ];
+        if (!empty($o['website'])) {   // (2026-12-16) after Instagram
+            $at = array_search('instagram', array_keys($c), true) + 1;
+            $c = array_slice($c, 0, $at, true) + ['website' => ['Website', 24, 'contacts', '(e.g. acme.com)', null]] + array_slice($c, $at, null, true);
+        }
         if (!empty($o['services'])) {
             $c['service']   = ['Type of service', 20, 'pipeline', '', 'service'];
             $c['lead_type'] = ['Lead type', 16, 'pipeline', '', 'lead_type'];
@@ -198,6 +202,9 @@ class LeadExcel
             }
             if (!empty($row['id']) && !empty($o['url'])) {
                 $s->getCell($L('name') . $r)->getHyperlink()->setUrl(str_replace('__ID__', (string) $row['id'], $o['url']))->setTooltip('Open in Mobiz');
+            }
+            if (!empty($row['website']) && isset($cols['website']) && ($wu = \App\Http\Controllers\MobizErpController::lead_websiteUrl((string) $row['website']))) {
+                $s->getCell($L('website') . $r)->getHyperlink()->setUrl($wu);
             }
             if (!empty($row['instagram'])) {
                 $ig = self::instagramUrl((string) $row['instagram']);
@@ -375,7 +382,7 @@ class LeadExcel
             'whyitqualifies' => 'qualify_reason', 'whyqualifies' => 'qualify_reason',
             'whotoaskfor' => 'ask_for', 'askfor' => 'ask_for',
             'contact1' => 'contact1', 'contact2' => 'contact2', 'contact' => 'contact1',
-            'instagram' => 'instagram',
+            'instagram' => 'instagram', 'website' => 'website', 'companywebsite' => 'website', 'web' => 'website',
             'leadstatus' => 'status', 'statusname' => 'status', 'status' => 'status', 'stage' => 'status',
             'leadsource' => 'source', 'sourcename' => 'source', 'source' => 'source',
             'typeofservice' => 'service', 'service' => 'service', 'leadtype' => 'lead_type',

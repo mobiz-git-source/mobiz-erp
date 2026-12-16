@@ -252,6 +252,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
       <span class="crm-kbd">/</span>
     </div>
     <button class="btn icon" data-act="theme" title="Toggle dark mode"><span data-ico="moon"></span></button>
+    <a class="btn" href="{{ route('leads.activity-report') }}" title="Calls, meetings and messages per salesperson"><span data-ico="chart"></span>Activity report</a>
     <button class="btn" data-act="open-sources"><span data-ico="layers"></span>Sources</button>
     <button class="btn" data-act="open-settings"><span data-ico="gear"></span>Settings</button>
     <button class="btn" data-act="open-import"><span data-ico="upload"></span>Import</button>
@@ -495,7 +496,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   const P = {
     search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', plus:'<path d="M12 5v14M5 12h14"/>',
     upload:'<path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>', download:'<path d="M12 4v12m0 0-4-4m4 4 4-4M4 18v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1"/>',
-    layers:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>', moon:'<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/>',
+    layers:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>', chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', moon:'<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/>',
     users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
     trend:'<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>', spark:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
     trophy:'<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
@@ -538,12 +539,13 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   const HAS_SVC = ROWS.some(r => r.service || r.lead_type) || (CRM.services || []).length > 0;
   const needTone = (v) => { const u = String(v || '').trim().toUpperCase(); return /^(YES|NOW)$/.test(u) ? 'need-y' : /^(MAYBE|LATER)$/.test(u) ? 'need-m' : /^NO$/.test(u) ? 'need-n' : 'need-f'; };
   const needTag = (v) => v ? '<span class="tag ' + needTone(v) + '">' + esc(v) + '</span>' : '<span class="muted">—</span>';
+  const webUrl = (v) => { v = String(v || '').trim(); if (!v || /\s/.test(v)) return ''; if (!/^https?:\/\//i.test(v)) v = 'https://' + v; try { const u = new URL(v); return u.hostname.includes('.') ? u.href : ''; } catch (e) { return ''; } };   // (2026-12-16)
   const igUrl = (v) => { v = String(v || '').trim(); if (!v) return ''; if (/^(https?:\/\/)?(www\.)?instagram\.com\//i.test(v)) return /^https?:/i.test(v) ? v : 'https://' + v; const h = v.replace(/^@/, ''); return /^[A-Za-z0-9._]{1,30}$/.test(h) ? 'https://instagram.com/' + h : ''; };
   const liUrl = (v) => { v = String(v || '').trim(); return v ? (/^https?:\/\//i.test(v) ? v : 'https://' + v.replace(/^\/+/, '')) : ''; };
   const sub = (r) => IP ? [r.brands, r.country].filter(Boolean).join(' · ')
       : (PROF && (r.category || r.size || r.presence) ? [r.category, r.size, r.presence].filter(Boolean).join(' · ') : (r.customer ? 'Customer: ' + r.customer : ''));
   const index = (r) => { r._s = [r.name, r.brands, r.country, r.service, r.lead_type, r.source, r.status, r.assigned, r.owner, r.class, r.customer,
-      r.category, r.size, r.presence, r.need, r.budget, r.why, r.ask_for, r.instagram]
+      r.category, r.size, r.presence, r.need, r.budget, r.why, r.ask_for, r.instagram, r.website]
       .concat((r.contacts || []).flatMap(c => [c.name, c.email, c.phone, c.role, c.linkedin])).filter(Boolean).join(' ').toLowerCase(); };
   ROWS.forEach(index);
 
@@ -923,6 +925,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
           (r.instagram ? '<div class="full"><small>Instagram</small><b>' + (igUrl(r.instagram) ? '<a href="' + esc(igUrl(r.instagram)) + '" target="_blank" rel="noopener">' + esc(r.instagram) + '</a>' : esc(r.instagram)) + '</b></div>' : '') +
           (r.why ? '<div class="full"><small>Why it qualifies</small><b>' + esc(r.why) + '</b></div>' : '') : '') +
         (HAS_SVC ? '<div><small>Service</small><b>' + esc(r.service || '—') + '</b></div><div><small>Lead type</small><b>' + esc(r.lead_type || '—') + '</b></div>' : '') +
+        (r.website ? '<div class="full"><small>Website</small><b>' + (webUrl(r.website) ? '<a href="' + esc(webUrl(r.website)) + '" target="_blank" rel="noopener">' + esc(r.website) + '</a>' : esc(r.website)) + '</b></div>' : '') +
         '<div><small>Source</small><b>' + esc(r.source || '—') + '</b></div>' + (IP ? '<div><small>Class</small><b>' + esc(r.class || '—') + '</b></div>' : '<div><small>Contacts</small><b>' + (r.contacts || []).length + '</b></div>') +
         '<div><small>Assigned to</small><b>' + esc(r.assigned || 'Unassigned') + '</b></div><div><small>Lead owner</small><b>' + esc(r.owner || '—') + '</b></div>' +
         '<div><small>Next follow-up</small><b>' + (r.follow_up ? fdate(r.follow_up) + ' (' + rel(r.follow_up) + ')' : '—') + '</b></div><div><small>Created</small><b>' + fdate(r.created) + '</b></div>' +

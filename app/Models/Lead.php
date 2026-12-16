@@ -13,7 +13,8 @@ class Lead extends Model
     protected $table = 'leads';
      protected $fillable = ['name', 'source_id', 'status_id', 'assigned_to', 'potential_value','store_id','user_id','lead_owner','brands','class','country_jurisdiction','type_of_service','lead_type',
         // (2026-12-15) prospect profile (SQL 98)
-        'category','company_size','presence','need','budget_signal','qualify_reason','ask_for','instagram'];
+        'category','company_size','presence','need','budget_signal','qualify_reason','ask_for','instagram',
+        'website'];   // (2026-12-16) SQL 103
 
     public function source() {
         return $this->belongsTo(LeadSource::class);
