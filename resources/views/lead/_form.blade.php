@@ -127,6 +127,13 @@
       <label>Potential value</label>
       <input type="number" step="0.01" min="0" name="potential_value" class="fc" value="{{ $v('potential_value') }}" style="text-align:right">
     </div>
+    @if($hasWebsite ?? false)
+      {{-- (2026-12-16) --}}
+      <div class="w2">
+        <label>Company website</label>
+        <input type="text" name="website" class="fc" value="{{ $v('website') }}" maxlength="255" placeholder="e.g. acme.com" inputmode="url" autocomplete="off">
+      </div>
+    @endif
 
     @if($hasProfile)
       @php

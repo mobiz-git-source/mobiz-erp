@@ -2073,6 +2073,9 @@ Route::post('leads/import-confirm', [MobizErpController::class, 'lead_importConf
 Route::get('leads/download-template', [MobizErpController::class, 'lead_downloadTemplate'])->name('leads.download-template');
 Route::post('leads/export', [MobizErpController::class, 'lead_export'])->name('leads.export');   // (2026-12-15) formatted Excel
 Route::get('leads-list', [MobizErpController::class, 'lead_list'])->name('leads.list');
+// (2026-12-16) calls / meetings ... per lead owner for a week, a month or any dates
+Route::get('leads/activity-report', [MobizErpController::class, 'lead_activityReport'])->name('leads.activity-report');
+Route::get('leads/activity-report/data', [MobizErpController::class, 'lead_activityReportData'])->name('leads.activity-report.data');
 Route::get('leads/customer-search', [MobizErpController::class, 'lead_customerSearch'])->name('leads.customer-search');
 Route::post('leads/settings/stages', [MobizErpController::class, 'lead_settingsStages'])->name('leads.settings.stages');
 Route::post('leads/settings/options', [MobizErpController::class, 'lead_settingsOptions'])->name('leads.settings.options');

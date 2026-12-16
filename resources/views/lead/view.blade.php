@@ -92,6 +92,13 @@
             </div>
           </div>
 
+          @if(($hasWebsite ?? false) && $lead->website)
+            {{-- (2026-12-16) --}}
+            @php $webUrl = \App\Http\Controllers\MobizErpController::lead_websiteUrl($lead->website); @endphp
+            <div class="mz-card" style="overflow:hidden;margin-bottom:16px">
+              <div class="lv-kv"><div class="full"><small>Company website</small><b>@if($webUrl)<a href="{{ $webUrl }}" target="_blank" rel="noopener"><i class="mdi mdi-web"></i> {{ $lead->website }}</a>@else{{ $lead->website }}@endif</b></div></div>
+            </div>
+          @endif
           @if($hasProfile ?? false)
             <div class="mz-card" style="overflow:hidden;margin-bottom:16px">
               <div class="mz-card-h"><h3>Prospect profile</h3></div>

@@ -109257,6 +109257,22 @@ $customers = collect();
         return $has ??= Schema::hasColumn('leads', 'category');
     }
 
+    /** (2026-12-16) the company's website (SQL 103) */
+    private function lead_hasWebsite(): bool
+    {
+        static $has = null;
+        return $has ??= Schema::hasColumn('leads', 'website');
+    }
+
+    /** a typed website as a link: "acme.com" -> https://acme.com (null when it does not look like one) */
+    public static function lead_websiteUrl(?string $v): ?string
+    {
+        $v = trim((string) $v);
+        if ($v === '' || preg_match('/\s/', $v)) return null;
+        if (!preg_match('~^https?://~i', $v)) $v = 'https://' . $v;
+        return filter_var($v, FILTER_VALIDATE_URL) && str_contains(parse_url($v, PHP_URL_HOST) ?? '', '.') ? $v : null;
+    }
+
     private function lead_hasLinkedin(): bool
     {
         static $has = null;
@@ -109287,6 +109303,7 @@ $customers = collect();
             'hasLinkedin'  => $this->lead_hasLinkedin(),
             'profileLists' => $this->lead_profileLists($storeId),
             'needLabel'    => $this->lead_needLabel($storeId),
+            'hasWebsite'   => $this->lead_hasWebsite(),
         ];
     }
 
@@ -109345,6 +109362,7 @@ $customers = collect();
         $settings = $this->lead_settings($storeId);
         return [
             'need_label' => $this->lead_needLabel($storeId),
+            'website'    => $this->lead_hasWebsite(),
             'services'   => (bool) ($this->lead_options($storeId, 'service') || $this->lead_options($storeId, 'lead_type')
                 || Lead::where('store_id', $storeId)->where(fn ($q) => $q->whereNotNull('type_of_service')->where('type_of_service', '<>', '')
                     ->orWhere(fn ($q2) => $q2->whereNotNull('lead_type')->where('lead_type', '<>', '')))->exists()),
@@ -109399,6 +109417,7 @@ $customers = collect();
                 'presence' => $hasProfile ? $l->presence : null, 'need' => $hasProfile ? $l->need : null,
                 'budget_signal' => $hasProfile ? $l->budget_signal : null, 'qualify_reason' => $hasProfile ? $l->qualify_reason : null,
                 'ask_for' => $hasProfile ? $l->ask_for : null, 'instagram' => $hasProfile ? $l->instagram : null,
+                'website' => $l->website ?? null,
                 'contact1' => $ct($cts->get(0)), 'contact2' => $c2,
                 'status' => $statusNames[$l->status_id] ?? null, 'source' => optional($l->source)->source_name,
                 'service' => $l->type_of_service, 'lead_type' => $l->lead_type,
@@ -109583,6 +109602,7 @@ $customers = collect();
                     $set($field, $v !== null ? mb_substr($v, 0, $field === 'qualify_reason' ? 2000 : 255) : null);
                 }
             }
+            if ($this->lead_hasWebsite() && ($v = $cell($row, 'website')) !== null) $set('website', mb_substr($v, 0, 255));
             if (($v = $cell($row, 'value')) !== null) {
                 $num = str_replace([',', ' ', 'AED'], '', $v);
                 if (is_numeric($num) && (float) $num >= 0) $fields['potential_value'] = round((float) $num, 2);
@@ -109660,7 +109680,7 @@ $customers = collect();
     private function lead_changeList(Lead $lead, array $fields): array
     {
         $labels = ['name' => 'Company', 'category' => 'Category', 'company_size' => 'Size', 'presence' => 'Presence', 'need' => 'Need',
-            'budget_signal' => 'Budget signal', 'qualify_reason' => 'Why it qualifies', 'ask_for' => 'Who to ask for', 'instagram' => 'Instagram',
+            'budget_signal' => 'Budget signal', 'qualify_reason' => 'Why it qualifies', 'ask_for' => 'Who to ask for', 'instagram' => 'Instagram', 'website' => 'Website',
             'type_of_service' => 'Service', 'lead_type' => 'Lead type', 'brands' => 'Brands', 'class' => 'Class', 'country_jurisdiction' => 'Country',
             'potential_value' => 'Value', 'status_id' => 'Stage', 'source_id' => 'Source', 'lead_owner' => 'Owner', 'assigned_to' => 'Assigned'];
         $out = [];
@@ -109929,6 +109949,7 @@ Campaign: " . $d['utm'] : '')),
             'qualify_reason' => 'nullable|string|max:2000',
             'ask_for' => 'nullable|string|max:255',
             'instagram' => 'nullable|string|max:255',
+            'website' => 'nullable|string|max:255',
             'linkedin.*' => 'nullable|string|max:255',
             'contact_name.*' => 'nullable|string|max:255',
             'email.*' => 'nullable|email|max:255',
@@ -109963,7 +109984,8 @@ Campaign: " . $d['utm'] : '')),
             'lead_type' => $request->lead_type, 'source_id' => $request->source_id, 'status_id' => $request->status_id,
             'assigned_to' => $request->assigned_to, 'lead_owner' => $request->lead_owner,
             'potential_value' => $request->potential_value,
-        ] + ($this->lead_hasProfile() ? collect(self::LEAD_PROFILE)->mapWithKeys(fn ($f) => [$f => ($v = trim((string) $request->input($f))) === '' ? null : $v])->all() : []);
+        ] + ($this->lead_hasWebsite() ? ['website' => ($w = trim((string) $request->input('website'))) === '' ? null : mb_substr($w, 0, 255)] : [])
+          + ($this->lead_hasProfile() ? collect(self::LEAD_PROFILE)->mapWithKeys(fn ($f) => [$f => ($v = trim((string) $request->input($f))) === '' ? null : $v])->all() : []);
     }
 
     /** contact rows from the form; a contact needs at least one of name / email / phone / LinkedIn */
@@ -109997,7 +110019,9 @@ Campaign: " . $d['utm'] : '')),
 
         DB::beginTransaction();
         try {
-            $lead = Lead::create($this->lead_fields($request) + ['store_id' => $storeId, 'user_id' => Auth::id()]);
+            // (2026-12-16) no owner picked: the user who adds the lead owns it
+            $lead = Lead::create(array_merge($this->lead_fields($request), ['lead_owner' => $request->lead_owner ?: Auth::id()])
+                + ['store_id' => $storeId, 'user_id' => Auth::id()]);
 
             // (2026-12-15) a contact with only a phone / email / LinkedIn is kept (was dropped without a name)
             foreach ($this->lead_formContacts($request) as $c) {
@@ -110176,6 +110200,7 @@ Campaign: " . $d['utm'] : '')),
                 'presence' => $hasProfile ? $l->presence : null, 'need' => $hasProfile ? $l->need : null,
                 'budget' => $hasProfile ? $l->budget_signal : null, 'why' => $hasProfile ? $l->qualify_reason : null,
                 'ask_for' => $hasProfile ? $l->ask_for : null, 'instagram' => $hasProfile ? $l->instagram : null,
+                'website' => $l->website ?? null,
                 'activities' => $acts->take(5)->map(fn ($a) => $this->lead_activityPayload($a, $users))->values(),
                 'activity_count' => $acts->count(),
                 'last_activity' => $last ? $this->lead_toDate($last->activity_date) : null,
@@ -110282,6 +110307,152 @@ Campaign: " . $d['utm'] : '')),
     {
         if (empty($value)) return null;
         try { return Carbon::parse($value)->toDateString(); } catch (\Exception $e) { return null; }
+    }
+
+    // ------------------------------------------------------------------
+    // (2026-12-16) ACTIVITY REPORT: calls, meetings, WhatsApp ... per lead owner (or per person who logged them),
+    // for a week, a month or any dates, with a day / week trend and the activities behind every number.
+    // ------------------------------------------------------------------
+    private const LEAD_ACT_TYPES = ['Call', 'Meeting', 'WhatsApp', 'Email', 'Follow-up', 'Note'];
+
+    private function lead_actType(?string $t): string
+    {
+        $k = preg_replace('/[^a-z]/', '', mb_strtolower((string) $t));
+        return match (true) {
+            in_array($k, ['call', 'phonecall', 'calls'], true) => 'Call',
+            in_array($k, ['meeting', 'meetings', 'visit', 'demo'], true) => 'Meeting',
+            $k === 'whatsapp' => 'WhatsApp',
+            in_array($k, ['email', 'mail'], true) => 'Email',
+            in_array($k, ['followup', 'followups'], true) => 'Follow-up',
+            in_array($k, ['note', 'notes'], true) => 'Note',
+            default => 'Other',
+        };
+    }
+
+    /** the period asked for: [from Y-m-d, to Y-m-d, label] */
+    private function lead_actPeriod(Request $request): array
+    {
+        $t = Carbon::today();
+        $p = (string) $request->input('period', 'week');
+        [$from, $to] = match ($p) {
+            'today' => [$t->copy(), $t->copy()],
+            'last_week' => [$t->copy()->startOfWeek()->subWeek(), $t->copy()->startOfWeek()->subDay()],
+            'month' => [$t->copy()->startOfMonth(), $t->copy()->endOfMonth()],
+            'last_month' => [$t->copy()->subMonthNoOverflow()->startOfMonth(), $t->copy()->subMonthNoOverflow()->endOfMonth()],
+            'custom' => [
+                $request->filled('from') ? Carbon::parse($request->from) : $t->copy()->startOfWeek(),
+                $request->filled('to') ? Carbon::parse($request->to) : $t->copy(),
+            ],
+            default => [$t->copy()->startOfWeek(), $t->copy()->endOfWeek()],
+        };
+        if ($to->lt($from)) [$from, $to] = [$to, $from];
+        if ($from->diffInDays($to) > 400) $from = $to->copy()->subDays(400);
+        return [$from->toDateString(), $to->toDateString(), $p];
+    }
+
+    public function lead_activityReport(Request $request)
+    {
+        $storeId = (int) Auth::user()->store_id;
+        $users = User::where('store_id', $storeId)->orderBy('name')->get(['id', 'name']);
+        return view('lead.activity-report', [
+            'users' => $users, 'types' => self::LEAD_ACT_TYPES, 'me' => (int) Auth::id(),
+        ]);
+    }
+
+    /** GET leads/activity-report/data?period=today|week|last_week|month|last_month|custom&from=&to=&by=owner|done_by */
+    public function lead_activityReportData(Request $request)
+    {
+        try {
+            $storeId = (int) Auth::user()->store_id;
+            [$from, $to, $period] = $this->lead_actPeriod($request);
+            $by = $request->input('by') === 'done_by' ? 'done_by' : 'owner';
+            $users = User::where('store_id', $storeId)->pluck('name', 'id');
+
+            $acts = DB::table('lead_activities as a')
+                ->join('leads as l', 'l.id', '=', 'a.lead_id')
+                ->where('l.store_id', $storeId)->whereNull('l.deleted_at')->whereNull('a.deleted_at')
+                ->whereBetween('a.activity_date', [$from . ' 00:00:00', $to . ' 23:59:59'])
+                ->orderByDesc('a.activity_date')->orderByDesc('a.id')
+                ->get(['a.id', 'a.lead_id', 'a.activity_type', 'a.activity_date', 'a.description', 'a.follow_up_date', 'a.created_by',
+                    'l.name as lead', 'l.lead_owner']);
+
+            $people = [];
+            $person = function ($id) use (&$people, $users, $by) {
+                $key = $id ? (int) $id : 0;
+                if (!isset($people[$key])) {
+                    $people[$key] = ['id' => $key, 'name' => $key ? ($users[$key] ?? ('User #' . $key)) : ($by === 'owner' ? 'No owner' : 'System / import'),
+                        'types' => array_fill_keys(array_merge(self::LEAD_ACT_TYPES, ['Other']), 0), 'total' => 0, 'leads' => [], 'new_leads' => 0];
+                }
+                return $key;
+            };
+            $days = Carbon::parse($from)->diffInDays(Carbon::parse($to)) + 1;
+            $bucket = $days <= 31 ? 'day' : ($days <= 190 ? 'week' : 'month');
+            $bk = fn (Carbon $d) => match ($bucket) { 'day' => $d->toDateString(), 'week' => $d->copy()->startOfWeek()->toDateString(), default => $d->format('Y-m') };
+            $trend = [];
+            $list = [];
+            foreach ($acts as $a) {
+                $k = $person($by === 'owner' ? $a->lead_owner : $a->created_by);
+                $type = $this->lead_actType($a->activity_type);
+                $people[$k]['types'][$type]++;
+                $people[$k]['total']++;
+                $people[$k]['leads'][$a->lead_id] = true;
+                $d = Carbon::parse($a->activity_date);
+                $trend[$bk($d)][$type] = ($trend[$bk($d)][$type] ?? 0) + 1;
+                if (count($list) < 2000) {
+                    $list[] = ['id' => (int) $a->id, 'lead_id' => (int) $a->lead_id, 'lead' => $a->lead, 'type' => $type, 'raw' => $a->activity_type,
+                        'date' => $d->format('Y-m-d H:i'), 'p' => $k, 'owner' => $a->lead_owner ? ($users[$a->lead_owner] ?? null) : null,
+                        'by' => $a->created_by ? ($users[$a->created_by] ?? null) : null,
+                        'text' => \Illuminate\Support\Str::limit((string) $a->description, 220),
+                        'follow_up' => $a->follow_up_date ? substr((string) $a->follow_up_date, 0, 10) : null];
+                }
+            }
+            // new leads of the period: by owner, or by who added them
+            $newCol = $by === 'owner' ? 'lead_owner' : 'user_id';
+            foreach (DB::table('leads')->where('store_id', $storeId)->whereNull('deleted_at')
+                ->whereBetween('created_at', [$from . ' 00:00:00', $to . ' 23:59:59'])
+                ->groupBy($newCol)->selectRaw("$newCol as u, COUNT(*) as n")->get() as $r) {
+                $people[$person($r->u)]['new_leads'] = (int) $r->n;
+            }
+            // the company's lead people are listed even with nothing in the period (a salesman with no call this week shows 0):
+            // users who own a lead or ever logged an activity (not drivers, store staff ...)
+            $crew = DB::table('leads')->where('store_id', $storeId)->whereNull('deleted_at')->whereNotNull('lead_owner')->distinct()->pluck('lead_owner')
+                ->merge(DB::table('lead_activities')->where('store_id', $storeId)->whereNull('deleted_at')->whereNotNull('created_by')->distinct()->pluck('created_by'));
+            foreach ($crew->unique() as $id) if (isset($users[$id])) $person($id);
+
+            $rows = array_values(array_map(function ($p) {
+                $p['leads'] = count($p['leads']);
+                return $p;
+            }, $people));
+            usort($rows, fn ($a, $b) => [$b['total'], $b['new_leads'], $a['name']] <=> [$a['total'], $a['new_leads'], $b['name']]);
+
+            // the trend's buckets, also the empty ones
+            $axis = [];
+            $c = Carbon::parse($from);
+            $end = Carbon::parse($to);
+            if ($bucket === 'week') $c->startOfWeek();
+            if ($bucket === 'month') $c->startOfMonth();
+            while ($c->lte($end) && count($axis) < 400) {
+                $key = $bk($c);
+                $axis[] = ['key' => $key, 'label' => match ($bucket) { 'day' => $c->format('D d'), 'week' => 'Wk ' . $c->format('d M'), default => $c->format('M Y') },
+                    'types' => $trend[$key] ?? new \stdClass()];
+                $bucket === 'day' ? $c->addDay() : ($bucket === 'week' ? $c->addWeek() : $c->addMonthNoOverflow());
+            }
+
+            $totals = array_fill_keys(array_merge(self::LEAD_ACT_TYPES, ['Other']), 0);
+            foreach ($rows as $r) foreach ($r['types'] as $t => $n) $totals[$t] += $n;
+            return response()->json([
+                'from' => $from, 'to' => $to, 'period' => $period, 'by' => $by, 'bucket' => $bucket,
+                'label' => sys_date($from) . ($from !== $to ? ' – ' . sys_date($to) : ''),
+                'types' => array_merge(self::LEAD_ACT_TYPES, ['Other']),
+                'totals' => $totals, 'total' => array_sum($totals),
+                'leads_touched' => $acts->pluck('lead_id')->unique()->count(),
+                'new_leads' => array_sum(array_column($rows, 'new_leads')),
+                'rows' => $rows, 'trend' => $axis, 'list' => $list, 'more' => max(0, $acts->count() - count($list)),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Lead activity report: ' . $e->getMessage(), ['line' => $e->getLine()]);
+            return response()->json(['error' => 'Could not load the report.'], 500);
+        }
     }
 
     // ------------------------------------------------------------------

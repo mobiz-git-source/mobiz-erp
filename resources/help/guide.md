@@ -489,13 +489,16 @@ Keywords: no access, access denied, 403, cannot open page, not allowed, permissi
 The page belongs to a menu you have not been given. Ask your admin to tick that menu for you in [User Access](/user-access-list); it applies within 5 minutes.
 
 ## Leads (CRM)
-Keywords: lead, leads, crm, enquiry, prospect, follow up
+Keywords: lead, leads, crm, enquiry, prospect, follow up, lead activity, calls report, meetings report, salesman activity, lead owner, website
 1. [New lead](/leads/create): company, contacts and the first activity. Leads from Meta forms and WhatsApp come in automatically.
 2. Follow them up from the [Leads list](/leads-list) and the leads dashboard.
 3. Website enquiries (the form on www.mobiz.ae) also arrive automatically, for the company set as WEBSITE_LEAD_STORE_ID: a lead with lead type "Website", the contact, and a "Website enquiry" activity with a follow-up for the next day. Each one is also emailed (WEBSITE_LEAD_EMAIL) and kept in the website_leads table.
 4. Prospect profile on each lead: Category, Size, Emirate / presence, the need question (e.g. "Needs Arabiio?" with YES / NO / MAYBE / ADD TO FUTURE PIPELINE), Budget signal, Why it qualifies, Who to ask for, Instagram, and LinkedIn on each contact. The lists and the question are set on the leads page under Settings → Lists; Lead Status = Settings → Stages; Lead Source = Sources.
 5. **Export Excel** (leads page) downloads the leads in the list, with the filters applied (or only the ticked ones: Export selected). The workbook has a Leads sheet (Category, Company, Size, Emirate / presence, Needs …?, Budget signal, Why it qualifies, Who to ask for, Contact 1, Contact 2, Instagram, Lead Status, Lead Source, Assigned to, Lead owner, value, follow-up and activity columns, Lead ID), dropdowns from your lists, colours for the need answers and overdue follow-ups, a Summary sheet (counts and value by stage, need, category, source, size and assignee) and a Lists sheet.
 6. **Import**: upload the same layout (Import → Download the import template, or an exported file). A row with a Lead ID updates that lead — filled cells change it, empty cells leave it as it is, and contacts not already on the lead are added. A row without a Lead ID is a new lead. Nothing is saved until you confirm the preview. The old template (Company Name*, …, Contact Name / Email / Phone / Role) still imports.
+7. **Lead owner**: a new lead belongs to the user who adds it, unless another owner is picked. **Company website** is on the lead form (shown as a link on the lead, in the leads page and in the Excel export / import).
+8. **[Activity report](/leads/activity-report)** (button on the leads page): calls, meetings, WhatsApp, emails, follow-ups and notes per salesperson for Today, This week, Last week, This month, Last month or any dates, with the leads worked on and the new leads. **Count by Lead owner** (whose leads) or **Logged by** (who logged the activity). A trend by day / week / month; click any number to see those activities; **Excel** exports both. Log every call and meeting on the lead (Log activity) so it counts.
+
 
 ## Approvals and notifications
 Keywords: approval, approve, pending approval, notification, bell, alert
