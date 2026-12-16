@@ -68,7 +68,12 @@ class VisitApiController extends Controller
     {
         
         try {
-            if($results = VisitCustomer::with('reason','customer')->Store($request->store_id)->orderBy('id','desc')->get())
+            // (2026-12-16) optional customer_id + limit (the new visit page shows a customer's last visits; it used to load
+            // every visit of the company)
+            if($results = VisitCustomer::with('reason','customer')->Store($request->store_id)
+                ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', (int) $request->customer_id))
+                ->when($request->filled('limit'), fn ($q) => $q->limit(min(200, max(1, (int) $request->limit))))
+                ->orderBy('id','desc')->get())
             {
             return response()->json(['data'=>$results,'success'=>true,'messages'=>[]]);
             }

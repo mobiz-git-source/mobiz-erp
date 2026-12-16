@@ -25,6 +25,9 @@ class AppAccess
     public const INVOICE_APPROVAL = 'invoice_approvals';
     /** (2026-12-16) the sales figures on the home screen (a program like the management dashboard) */
     public const SALESMAN_DASHBOARD = 'salesman_dashboard';
+    /** (2026-12-16) production entry / labour allocation in the app (SQL 101) */
+    public const PRODUCTION_ENTRY = 'production_entry';
+    public const LABOUR_ALLOCATION = 'labour_allocation';
     /**
      * (2026-12-14) "no programs" saved on purpose: one app_user_icons row with this icon id (no real icon has id 0).
      * Without it an empty list meant "not set" (the app role's programs), so access could not be taken away.
