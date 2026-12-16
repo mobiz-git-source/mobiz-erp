@@ -109565,17 +109565,18 @@ $customers = collect();
             if ($idTxt !== null) {
                 if (!ctype_digit($idTxt) || !($lead = $byId->get((int) $idTxt))) $errors[] = "Lead ID '{$idTxt}' is not one of this company's leads";
             }
-            $key = $lead ? 'id:' . $lead->id : 'n:' . $norm($name);
+            $isTbc = $name !== null && $norm($name) === 'tbc';   // (2026-12-16) company to be confirmed: each row is its own lead
+            $key = $lead ? 'id:' . $lead->id : ($isTbc ? 'r:' . $index : 'n:' . $norm($name));
             if (isset($seen[$key])) {   // same lead again in the file: its contacts are added
                 $leads[$seen[$key]]['contacts'] = array_merge($leads[$seen[$key]]['contacts'], $contacts);
                 $keyFor = $seen[$key];
                 continue;
             }
             if (!$name && !$lead) $errors[] = 'Company is empty';
-            if ($name && !$lead && !empty($byName[$norm($name)])) {
+            if ($name && !$lead && !$isTbc && !empty($byName[$norm($name)])) {
                 $errors[] = 'A lead with this company name already exists — to update it, export it and import with its Lead ID';
             }
-            if ($name && $lead && $norm($name) !== $norm($lead->name)) {
+            if ($name && $lead && !$isTbc && $norm($name) !== $norm($lead->name)) {
                 foreach ($byName[$norm($name)] ?? [] as $other) if ($other !== $lead->id) { $errors[] = "Another lead is already called '{$name}'"; break; }
             }
 
@@ -110153,6 +110154,8 @@ Campaign: " . $d['utm'] : '')),
     {
         try {
             $storeId = Auth::user()->store_id;
+            // (2026-12-16) TBC (company to be confirmed) is not a name: any number of leads can have it
+            if (strtoupper(trim((string) $request->name)) === 'TBC') return response()->json(['exists' => false, 'in_leads' => false, 'in_customers' => false]);
             $leadExists = Lead::where('store_id', $storeId)->where('name', $request->name)
                 ->when($request->filled('except_id'), fn ($q) => $q->where('id', '<>', (int) $request->except_id))->exists();
             $customerExists = Customer::where('store_id', $storeId)->where('name', $request->name)->exists();
@@ -110376,6 +110379,11 @@ Campaign: " . $d['utm'] : '')),
                 ->get(['a.id', 'a.lead_id', 'a.activity_type', 'a.activity_date', 'a.description', 'a.follow_up_date', 'a.created_by',
                     'l.name as lead', 'l.lead_owner']);
 
+            // (2026-12-16) a lead whose company is TBC is shown by its contact
+            $tbcIds = $acts->filter(fn ($a) => strtoupper(trim((string) $a->lead)) === 'TBC')->pluck('lead_id')->unique()->values()->all();
+            $tbcWho = $tbcIds ? DB::table('lead_contacts')->whereIn('lead_id', $tbcIds)->whereNull('deleted_at')->orderBy('id')
+                ->get(['lead_id', 'contact_name', 'phone'])->groupBy('lead_id')->map(fn ($g) => $g->first()->contact_name ?: $g->first()->phone) : collect();
+            foreach ($acts as $a) if (isset($tbcWho[$a->lead_id])) $a->lead = $tbcWho[$a->lead_id] . ' (company TBC)';
             $people = [];
             $person = function ($id) use (&$people, $users, $by) {
                 $key = $id ? (int) $id : 0;

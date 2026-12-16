@@ -49,7 +49,8 @@
     <div class="mz">
       <div class="mz-hero">
         <div>
-          <h1>{{ $lead->name }}</h1>
+          @php $firstContact = optional($lead->contacts->first()); @endphp
+          <h1>@if(strtoupper(trim((string) $lead->name)) === 'TBC'){{ $firstContact->contact_name ?: ($firstContact->phone ?: 'Lead #' . $lead->id) }} <small style="font-size:.6em;opacity:.8">· company TBC</small>@else{{ $lead->name }}@endif</h1>
           {{-- (2026-11-22) the internal lead number is not shown --}}
           <p>Created {{ sys_date($lead->created_at) }}@if($lead->source) · from {{ $lead->source->source_name }}@endif</p>
         </div>

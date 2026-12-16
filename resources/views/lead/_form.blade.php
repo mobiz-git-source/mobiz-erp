@@ -52,14 +52,21 @@
   .lf-need label:has(input:focus-visible) { box-shadow:var(--mz-focus-ring); }
   .lf .ig { position:relative; } .lf .ig span { position:absolute; left:11px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:.86rem; }
   .lf .ig input { padding-left:26px; }
+  .lf .lf-tbc { display:inline-flex; align-items:center; gap:5px; margin:0; font-size:.72rem; font-weight:600; letter-spacing:0; text-transform:none; color:#475569; cursor:pointer; }
+  .lf .lf-tbc input { width:14px; height:14px; accent-color:var(--accent); }
+  .lf input[readonly].fc { background:#f8fafc; color:var(--muted); }
 </style>
 
 <div class="mz-card lf" style="overflow:hidden">
   <div class="mz-card-h" style="padding:12px 18px"><h3 style="margin:0;font-size:.95rem">Lead details</h3></div>
   <div class="lf-grid">
     <div class="w2">
-      <label class="req">Company name</label>
-      <input type="text" name="name" id="companyName" class="fc" value="{{ $v('name') }}" required maxlength="255" autocomplete="off">
+      {{-- (2026-12-16) TBC = company not known yet (to be confirmed); the contact name identifies the lead --}}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <label class="req" for="companyName">Company name</label>
+        <label class="lf-tbc" title="Company not known yet: saved as TBC"><input type="checkbox" id="companyTbc" @checked(strtoupper(trim((string) $v('name'))) === 'TBC')> TBC (to be confirmed)</label>
+      </div>
+      <input type="text" name="name" id="companyName" class="fc" value="{{ $v('name') }}" required maxlength="255" autocomplete="off" @readonly(strtoupper(trim((string) $v('name'))) === 'TBC')>
       <div class="lf-warn" id="nameWarn"></div>
     </div>
 
@@ -332,10 +339,16 @@
 
   // duplicate name warning (leads and customers in this company)
   const nameInput = document.getElementById('companyName'), warn = document.getElementById('nameWarn');
+  const tbc = document.getElementById('companyTbc');
+  let typedName = nameInput.value.trim().toUpperCase() === 'TBC' ? '' : nameInput.value;
+  tbc.addEventListener('change', () => {
+    if (tbc.checked) { typedName = nameInput.value.trim().toUpperCase() === 'TBC' ? typedName : nameInput.value; nameInput.value = 'TBC'; nameInput.readOnly = true; warn.style.display = 'none'; }
+    else { nameInput.readOnly = false; nameInput.value = typedName; nameInput.focus(); }
+  });
   nameInput.addEventListener('blur', () => {
     const name = nameInput.value.trim();
     warn.style.display = 'none';
-    if (!name) return;
+    if (!name || name.toUpperCase() === 'TBC') return;   // many leads can be TBC
     fetch(NAME_URL, { method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
       body: JSON.stringify({ name: name, except_id: EXCEPT_ID }) })
