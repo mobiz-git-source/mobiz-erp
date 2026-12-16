@@ -356,11 +356,8 @@ function formatCurrency(value) {
     
     // Initialize on document ready
     $(document).ready(function() {
-        // Date picker initialization
-        flatpickr("#date", {
-            dateFormat: "Y-m-d",
-            defaultDate: "today"
-        });
+        // (2026-12-16) no own date picker here: the layout's date box (partials.mz-dates) already handles #date, and a
+        // second flatpickr on it removed the visible box, so no date could be picked. The value defaults to today.
         
         // Calculate amount for first row
         calculateAmount(0);
