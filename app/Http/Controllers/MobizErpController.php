@@ -33692,7 +33692,7 @@ private function sales_orderCurrency(Request $request): array
                 DB::raw(Schema::hasColumn('pick_list_detail', 'delivered_qty') ? 'COALESCE(pd.delivered_qty, pd.quantity) as qty' : 'pd.quantity as qty')]);
         return view('delivery-note.details', [
             'dn' => $dn, 'why' => $why, 'so' => $so, 'dd' => $dd, 'grn' => $grn, 'lines' => $lines,
-            'minDate' => $so ? substr((string) $so->in_date, 0, 10) : null,
+            'minDate' => null,
         ]);
     }
 
@@ -33702,15 +33702,14 @@ private function sales_orderCurrency(Request $request): array
         [$dn, $why] = $this->sales_dnEditable((int) $id);
         if (!$dn) abort(404, $why);
         if ($why) return back()->with('error', $why);
-        $so = GoodsOutOrder::find($dn->so_id);
-        $min = $so ? substr((string) $so->in_date, 0, 10) : '2000-01-01';
+        // (2026-12-16) any date up to today: the order is often entered after the goods went (the date box put the old
+        // date back without a word when an earlier date was typed)
         $request->validate([
-            'in_date' => 'required|date|before_or_equal:today|after_or_equal:' . $min,
+            'in_date' => 'required|date|before_or_equal:today|after_or_equal:2000-01-01',
             'narration' => 'nullable|string|max:500',
             'ref_no' => 'nullable|string|max:100',
         ], [
             'in_date.before_or_equal' => 'The delivery date cannot be in the future.',
-            'in_date.after_or_equal' => 'The delivery date cannot be before the sales order date (' . sys_date($min) . ').',
         ]);
         $date = Carbon::parse($request->in_date)->toDateString();
         $old = substr((string) $dn->in_date, 0, 10);

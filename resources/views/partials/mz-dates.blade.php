@@ -152,12 +152,29 @@
     alt.addEventListener('focus', function () { justFocused = true; setTimeout(function () { try { alt.select(); } catch (e) {} }, 0); });
     alt.addEventListener('mouseup', function (e) { if (justFocused) { e.preventDefault(); try { alt.select(); } catch (x) {} } justFocused = false; });
     alt.addEventListener('keydown', function () { justFocused = false; });
+    // a short message under the box (why a typed date was not taken)
+    var tip = null, tipTimer = null;
+    var tell = function (msg) {
+      if (!tip) {
+        tip = document.createElement('div');
+        tip.setAttribute('role', 'alert');
+        tip.style.cssText = 'position:absolute;z-index:1060;margin-top:4px;padding:6px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;font-weight:600;max-width:280px;box-shadow:0 6px 18px rgba(15,23,42,.12)';
+        alt.parentNode.insertBefore(tip, alt.nextSibling);
+      }
+      tip.textContent = msg;
+      tip.style.left = alt.offsetLeft + 'px'; tip.style.top = (alt.offsetTop + alt.offsetHeight) + 'px'; tip.style.display = 'block';
+      clearTimeout(tipTimer); tipTimer = setTimeout(function () { tip.style.display = 'none'; }, 4000);
+    };
     var normalise = function () {
       var v = alt.value.trim();
       if (!v) return;
       var d = mzParse(v, fp), ymd = d ? fp.formatDate(d, 'Y-m-d') : '';
       if (d && !(inp.min && ymd < inp.min) && !(inp.max && ymd > inp.max)) { alt.value = fp.formatDate(d, FMT); return; }
       // not a date, or outside the allowed range: the last good date comes back (nothing is cleared or guessed)
+      // (2026-12-16) and says why (it went back without a word: "the date cannot be changed")
+      var show = function (x) { return fp.formatDate(fp.parseDate(x, 'Y-m-d'), FMT); };
+      tell(!d ? 'Not a date: type it like ' + fp.formatDate(new Date(), FMT) + '.'
+        : (inp.min && ymd < inp.min ? 'The date cannot be before ' + show(inp.min) + '.' : 'The date cannot be after ' + show(inp.max) + '.'));
       alt.value = inp.value ? fp.formatDate(fp.parseDate(inp.value, 'Y-m-d'), FMT) : '';
     };
     alt.addEventListener('blur', normalise, true);
