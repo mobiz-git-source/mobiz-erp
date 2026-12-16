@@ -287,7 +287,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     <div id="crmServices"></div>
   </div>
   <div class="card">
-    <div class="card-h"><h3>Team · assigned to</h3></div>
+    <div class="card-h"><h3>Team · lead owner</h3></div>
     <div id="crmTeam"></div>
   </div>
 </section>
@@ -445,6 +445,12 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   const RECENT   = {!! json_encode($recent, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!};
   const CRM      = {!! json_encode($crm, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!};
   const USERS    = {!! json_encode($userList, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!};
+  const ME       = {{ (int) Auth::id() }};   // (2026-12-16) My leads
+  // (2026-12-16) company TBC (to be confirmed): shown with the contact's name
+  const isTbc = (r) => String(r.name || '').trim().toUpperCase() === 'TBC';
+  const who = (r) => { const c = (r.contacts || [])[0] || {}; return c.name || c.phone || ('Lead #' + r.id); };
+  const title = (r) => isTbc(r) ? '<span class="tag mute" title="Company to be confirmed">TBC</span> ' + esc(who(r)) : esc(r.name);
+  const avName = (r) => isTbc(r) ? who(r) : r.name;
   const CSRF     = {!! json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!};
   const R = {
     show:     {!! json_encode(route('leads.show', '__ID__'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!},
@@ -550,8 +556,8 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   ROWS.forEach(index);
 
   /* ---------- state ---------- */
-  const FKEYS = ['q', 'status', 'source', 'service', 'assigned', 'lead_type', 'category', 'need', 'quick', 'month'];
-  const S = { q: '', status: '', source: '', service: '', assigned: '', lead_type: '', category: '', need: '', quick: '', month: '', sort: 'created', dir: 'desc', page: 1, size: 25, view: store.get('crm.view') || 'table', sel: new Set(), drawer: null, actType: 'Call' };
+  const FKEYS = ['q', 'status', 'source', 'service', 'owner', 'assigned', 'lead_type', 'category', 'need', 'quick', 'month'];
+  const S = { q: '', status: '', source: '', service: '', owner: '', assigned: '', lead_type: '', category: '', need: '', quick: '', month: '', sort: 'created', dir: 'desc', page: 1, size: 25, view: store.get('crm.view') || 'table', sel: new Set(), drawer: null, actType: 'Call' };
   const qs = new URLSearchParams(location.search);
   FKEYS.forEach(k => { if (qs.get(k)) S[k] = qs.get(k); });
   if (qs.get('view')) S.view = qs.get('view');
@@ -566,7 +572,9 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     today:      { label: 'Follow-up today',     fn: r => isOpen(r) && r.follow_up === TODAY },
     week:       { label: 'Due in next 7 days',  fn: r => isOpen(r) && r.follow_up && r.follow_up >= TODAY && r.follow_up <= WEEK },
     overdue:    { label: 'Overdue follow-ups',  fn: r => isOpen(r) && r.follow_up && r.follow_up < TODAY },
-    unassigned: { label: 'Unassigned',          fn: r => !r.assigned_id },
+    mine:       { label: 'My leads',            fn: r => String(r.owner_id) === String(ME) },   // (2026-12-16)
+    no_owner:   { label: 'No owner',            fn: r => !r.owner_id },
+    unassigned: { label: 'Not assigned',        fn: r => !r.assigned_id },
     stale:      { label: 'No activity yet',     fn: r => isOpen(r) && !r.activity_count },
   };
   const eq = (v, f) => f === 'none' ? (v === null || v === undefined || v === '') : String(v ?? '') === String(f);
@@ -577,6 +585,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     return ROWS.filter(r =>
       (!S.status || eq(r.status_id, S.status)) &&
       (!S.source || eq(r.source_id, S.source)) &&
+      (!S.owner || eq(r.owner_id, S.owner)) &&
       (!S.assigned || eq(r.assigned_id, S.assigned)) &&
       (!S.service || eq(r.service, S.service)) &&
       (!S.lead_type || eq(r.lead_type, S.lead_type)) &&
@@ -589,7 +598,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   }
   const SORT = {
     name: r => (r.name || '').toLowerCase(), status: r => (r.status || '~').toLowerCase(), source: r => (r.source || '~').toLowerCase(),
-    value: r => r.value || 0, need: r => (r.need || '~').toLowerCase(), assigned: r => (r.assigned || '~').toLowerCase(), follow_up: r => r.follow_up || '9999', created: r => (r.created || '') + String(r.id).padStart(9, '0'),
+    value: r => r.value || 0, need: r => (r.need || '~').toLowerCase(), assigned: r => (r.assigned || '~').toLowerCase(), owner: r => (r.owner || '~').toLowerCase(), follow_up: r => r.follow_up || '9999', created: r => (r.created || '') + String(r.id).padStart(9, '0'),
   };
   function sorted(list) {
     const f = SORT[S.sort] || SORT.created, d = S.dir === 'asc' ? 1 : -1;
@@ -607,6 +616,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
   const statusName = (v) => v === 'none' ? 'No status' : (STATUSES.find(s => String(s.id) === String(v)) || {}).name || v;
   const sourceName = (v) => v === 'none' ? 'No source' : (SOURCES.find(s => String(s.id) === String(v)) || {}).name || v;
   const userName = (v) => { if (v === 'none') return 'Unassigned'; const r = ROWS.find(x => String(x.assigned_id) === String(v)); return r ? r.assigned : v; };
+  const ownerName = (v) => { if (v === 'none') return 'No owner'; const u = (USERS || []).find(x => String(x.id) === String(v)); const r = ROWS.find(x => String(x.owner_id) === String(v)); return u ? u.name : (r ? r.owner : v); };
   const monthName = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
   /* ================= CHART HELPERS ================= */
@@ -658,7 +668,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
       { k: 'won',        l: 'Won',              v: won.length, s: rate + '% win rate · ' + short(sum(won)), i: 'trophy', t: '#10b981' },
       { k: 'today',      l: 'Follow-ups today', v: c('today'), s: c('week') + ' due in the next 7 days', i: 'cal', t: '#f59e0b' },
       { k: 'overdue',    l: 'Overdue',          v: c('overdue'), s: 'follow-ups past their date', i: 'alert', t: '#ef4444' },
-      { k: 'unassigned', l: 'Unassigned',       v: c('unassigned'), s: 'leads without an owner', i: 'user', t: '#64748b' },
+      { k: 'mine',       l: 'My leads',         v: c('mine'), s: c('no_owner') + ' leads have no owner', i: 'user', t: '#64748b' },
       { k: 'stale',      l: 'Untouched',        v: c('stale'), s: 'open leads with no activity', i: 'clock', t: '#ec4899' },
     ];
     $('#crmKpis').innerHTML = cards.map(x =>
@@ -773,7 +783,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     svc.forEach((s, i) => s.c = PAL[(i + 3) % PAL.length]);
     $('#crmServicesT').textContent = byCat ? 'Category' : 'Type of service';
     $('#crmServices').innerHTML = bars(svc, byCat ? 'category' : 'service');
-    $('#crmTeam').innerHTML = bars(groupBy(r => r.assigned_id, r => r.assigned || 'User #' + r.assigned_id, 'Unassigned'), 'assigned', { avatar: true });
+    $('#crmTeam').innerHTML = bars(groupBy(r => r.owner_id, r => r.owner || 'User #' + r.owner_id, 'No owner'), 'owner', { avatar: true });
   }
   function renderFollow() {
     const list = ROWS.filter(r => isOpen(r) && r.follow_up && r.follow_up <= WEEK).sort((a, b) => a.follow_up < b.follow_up ? -1 : 1).slice(0, 10);
@@ -781,8 +791,8 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
       const n = daysFrom(r.follow_up), cls = n < 0 ? 'bad' : n === 0 ? 'warn' : 'mute';
       const a = (r.activities || [])[0];
       return '<button class="fi" data-act="drawer" data-id="' + r.id + '"><span class="fi-i" style="' + (n < 0 ? 'background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)' : '') + '">' + ico('cal') + '</span>' +
-        '<span class="fi-b"><span class="fi-t"><span>' + esc(r.name) + '</span><span class="tag ' + cls + '">' + rel(r.follow_up) + '</span></span>' +
-        '<span class="fi-d">' + esc(a ? (a.type + (a.description ? ' — ' + a.description : '')) : 'Follow up') + ' · ' + esc(r.assigned || 'Unassigned') + '</span></span></button>';
+        '<span class="fi-b"><span class="fi-t"><span>' + title(r) + '</span><span class="tag ' + cls + '">' + rel(r.follow_up) + '</span></span>' +
+        '<span class="fi-d">' + esc(a ? (a.type + (a.description ? ' — ' + a.description : '')) : 'Follow up') + ' · ' + esc(r.owner || r.assigned || 'No owner') + '</span></span></button>';
     }).join('') : '<div class="empty">' + ico('check') + '<div style="margin-top:6px">No follow-ups due this week. Nice.</div></div>';
   }
   function renderFeed() {
@@ -796,6 +806,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     const opt = (v, l, cur) => '<option value="' + esc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>';
     const uniq = (f) => [...new Set(ROWS.map(f).filter(Boolean))].sort();
     const users = groupBy(r => r.assigned_id, r => r.assigned || 'User #' + r.assigned_id, 'Unassigned');
+    const owners = groupBy(r => r.owner_id, r => r.owner || 'User #' + r.owner_id, 'No owner');
     $('#crmFilters').innerHTML =
       '<select data-f="status">' + opt('', 'All stages', S.status) + STATUSES.map(s => opt(s.id, s.name, S.status)).join('') + opt('none', 'No status', S.status) + '</select>' +
       '<select data-f="source">' + opt('', 'All sources', S.source) + SOURCES.map(s => opt(s.id, s.name, S.source)).join('') + opt('none', 'No source', S.source) + '</select>' +
@@ -803,12 +814,13 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
         '<select data-f="need" title="' + esc(NEED_LABEL) + '">' + opt('', NEED_LABEL + ' — any', S.need) + [...new Set((CRM.needs || []).concat(uniq(r => r.need)))].map(s => opt(s, s, S.need)).join('') + opt('none', 'Not asked', S.need) + '</select>' : '') +
       (HAS_SVC ? '<select data-f="service">' + opt('', 'All services', S.service) + uniq(r => r.service).map(s => opt(s, s, S.service)).join('') + '</select>' +
       '<select data-f="lead_type">' + opt('', 'All lead types', S.lead_type) + uniq(r => r.lead_type).map(s => opt(s, s, S.lead_type)).join('') + '</select>' : '') +
-      '<select data-f="assigned">' + opt('', 'Anyone', S.assigned) + users.map(u => opt(u.v, u.label, S.assigned)).join('') + '</select>' +
+      '<select data-f="owner" title="Lead owner">' + opt('', 'Any owner', S.owner) + owners.map(u => opt(u.v, u.label, S.owner)).join('') + '</select>' +
+      '<select data-f="assigned" title="Assigned to">' + opt('', 'Assigned: anyone', S.assigned) + users.map(u => opt(u.v, u.label, S.assigned)).join('') + '</select>' +
       '<select data-f="quick">' + opt('', 'Quick view…', S.quick) + Object.keys(QUICK).map(k => opt(k, QUICK[k].label, S.quick)).join('') + '</select>';
   }
   function renderChips(count) {
     const lab = { q: v => 'Search: “' + v + '”', status: v => 'Stage: ' + statusName(v), source: v => 'Source: ' + sourceName(v), service: v => 'Service: ' + (v === 'none' ? 'Not specified' : v),
-      assigned: v => 'Assigned: ' + userName(v), lead_type: v => 'Type: ' + v,
+      owner: v => 'Owner: ' + ownerName(v), assigned: v => 'Assigned: ' + userName(v), lead_type: v => 'Type: ' + v,
       category: v => 'Category: ' + (v === 'none' ? 'not set' : v), need: v => NEED_LABEL + ' ' + (v === 'none' ? 'not asked' : v), quick: v => (QUICK[v] || {}).label || v, month: v => 'Created: ' + monthName(v) };
     const act = FKEYS.filter(k => S[k]);
     $('#crmChips').innerHTML = act.map(k => '<button class="chip" data-act="unfilter" data-k="' + k + '">' + esc(lab[k](S[k])) + ico('x') + '</button>').join('') +
@@ -844,19 +856,20 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     }
     $('#crmTable').innerHTML = '<div class="tw"><table class="lt"><thead><tr>' +
       '<th style="width:36px"><input type="checkbox" data-act="sel-page"' + (allSel ? ' checked' : '') + '></th>' +
-      th('name', 'Company') + '<th>Contact</th>' + (PROF ? th('need', esc(NEED_LABEL)) : '') + (HAS_SVC ? '<th>Service</th>' : '') + th('source', 'Source') + th('status', 'Stage') + th('value', 'Value', 'text-align:right') + th('assigned', 'Assigned') + th('follow_up', 'Next follow-up') + th('created', 'Created') + '<th></th></tr></thead><tbody>' +
+      th('name', 'Company') + '<th>Contact</th>' + (PROF ? th('need', esc(NEED_LABEL)) : '') + (HAS_SVC ? '<th>Service</th>' : '') + th('source', 'Source') + th('status', 'Stage') + th('value', 'Value', 'text-align:right') + th('owner', 'Lead owner') + th('follow_up', 'Next follow-up') + th('created', 'Created') + '<th></th></tr></thead><tbody>' +
       page.map(r => {
         const c = (r.contacts || [])[0];
         return '<tr data-act="drawer" data-id="' + r.id + '" class="' + (S.sel.has(r.id) ? 'sel' : '') + '">' +
           '<td><input type="checkbox" data-act="sel" data-id="' + r.id + '"' + (S.sel.has(r.id) ? ' checked' : '') + '></td>' +
-          '<td><div class="co">' + avatar(r.name, 32) + '<div><div class="co-n">' + esc(r.name) + '</div><div class="co-s">' + esc(sub(r) || '—') + '</div></div></div></td>' +
+          '<td><div class="co">' + avatar(avName(r), 32) + '<div><div class="co-n">' + title(r) + '</div><div class="co-s">' + esc(sub(r) || '—') + '</div></div></div></td>' +
           '<td>' + (c ? '<div>' + esc(c.name || '—') + '</div><div class="co-s">' + esc(c.email || c.phone || '') + (r.contacts.length > 1 ? ' +' + (r.contacts.length - 1) : '') + '</div>' : '<span class="muted">—</span>') + '</td>' +
           (PROF ? '<td>' + needTag(r.need) + '</td>' : '') +
           (HAS_SVC ? '<td>' + esc(r.service || '—') + (r.lead_type ? '<div class="co-s">' + esc(r.lead_type) + '</div>' : '') + '</td>' : '') +
           '<td>' + esc(r.source || '—') + '</td>' +
           '<td><span class="pill" style="--c:' + scol(r.status_id) + '"><span class="dot"></span>' + esc(r.status || 'No status') + '</span></td>' +
           '<td style="text-align:right;font-weight:600">' + (r.value ? money(r.value) : '<span class="muted">—</span>') + '</td>' +
-          '<td>' + (r.assigned ? '<div class="co">' + avatar(r.assigned, 24) + esc(r.assigned) + '</div>' : '<span class="tag mute">Unassigned</span>') + '</td>' +
+          '<td>' + (r.owner ? '<div class="co">' + avatar(r.owner, 24) + esc(r.owner) + '</div>' : '<span class="tag mute">No owner</span>')
+            + (r.assigned && r.assigned !== r.owner ? '<div class="co-s">Assigned: ' + esc(r.assigned) + '</div>' : '') + '</td>' +
           '<td>' + fuCell(r) + '</td>' +
           '<td class="muted" style="white-space:nowrap">' + fdate(r.created) + '</td>' +
           '<td><div class="ra"><a data-act="link" href="' + R.show.replace('__ID__', r.id) + '" title="Open">' + ico('eye') + '</a>' +
@@ -884,10 +897,10 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
       '<div class="col" style="--c:' + x.c + '" data-col="' + x.id + '"><div class="col-h"><span style="display:flex;gap:7px;align-items:center"><span class="dot"></span>' + esc(x.name) + ' <small>' + x.rows.length + '</small></span><small>' + short(x.rows.reduce((t, r) => t + (r.value || 0), 0)) + '</small></div>' +
       '<div class="col-b">' + (x.rows.slice(0, 60).map(r =>
         '<div class="bc" draggable="true" data-id="' + r.id + '" data-act="drawer">' +
-        '<div class="bc-n">' + esc(r.name) + '</div><div class="co-s">' + esc([r.category, r.service, r.source].filter(Boolean).join(' · ') || '—') + '</div>' + (PROF && r.need ? '<div style="margin-top:4px">' + needTag(r.need) + '</div>' : '') +
+        '<div class="bc-n">' + title(r) + '</div><div class="co-s">' + esc([r.category, r.service, r.source].filter(Boolean).join(' · ') || '—') + '</div>' + (PROF && r.need ? '<div style="margin-top:4px">' + needTag(r.need) + '</div>' : '') +
         '<div class="bc-m"><span style="font-weight:650;color:var(--ink)">' + (r.value ? short(r.value) : '—') + '</span>' +
         (r.follow_up && isOpen(r) ? '<span class="tag ' + (r.follow_up < TODAY ? 'bad' : r.follow_up === TODAY ? 'warn' : 'mute') + '">' + rel(r.follow_up) + '</span>' : '') +
-        (r.assigned ? avatar(r.assigned, 22) : '') + '</div></div>').join('') || '<div class="muted" style="text-align:center;padding:14px;font-size:12.5px">Drop leads here</div>') +
+        ((r.owner || r.assigned) ? avatar(r.owner || r.assigned, 22) : '') + '</div></div>').join('') || '<div class="muted" style="text-align:center;padding:14px;font-size:12.5px">Drop leads here</div>') +
         (x.rows.length > 60 ? '<div class="muted" style="text-align:center;font-size:12px">+' + (x.rows.length - 60) + ' more — use filters or table view</div>' : '') +
       '</div></div>').join('');
   }
@@ -912,7 +925,7 @@ table.lt{width:100%;border-collapse:collapse;min-width:980px}
     const wa = (p) => String(p || '').replace(/\D/g, '');
     const types = ['Call', 'Email', 'Meeting', 'WhatsApp', 'Follow-up', 'Note'];
     $('#crmDrawer').innerHTML =
-      '<div class="dr-h"><div class="dr-t"><div class="co">' + avatar(r.name, 44) + '<div><h3>' + esc(r.name) + '</h3><div class="muted" style="font-size:13px">' + esc((IP ? [r.brands, r.country].filter(Boolean).join(' · ') : '') || 'Lead #' + r.id) + '</div></div></div>' +
+      '<div class="dr-h"><div class="dr-t"><div class="co">' + avatar(avName(r), 44) + '<div><h3>' + title(r) + '</h3><div class="muted" style="font-size:13px">' + esc((IP ? [r.brands, r.country].filter(Boolean).join(' · ') : '') || 'Lead #' + r.id) + '</div></div></div>' +
       '<button class="x" data-act="close-all">' + ico('x') + '</button></div>' +
       '<div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap"><select id="drStatus" style="width:auto;min-width:180px;font-weight:600;color:' + scol(r.status_id) + '">' +
       (r.status_id ? '' : '<option value="">No status</option>') + STATUSES.map(s => '<option value="' + s.id + '"' + (String(s.id) === String(r.status_id) ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
