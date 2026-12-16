@@ -115073,6 +115073,7 @@ public function je_getAuditLog($id)
                     'customer'    => $member,
                     'report_data' => collect($soa['data']),
                     'opening'     => $soa['opening'],
+                    'extras'      => $key === 'customer' ? $this->soa_customerExtras($member, $toDate) : null,
                 ];
             }
 
@@ -115094,7 +115095,98 @@ public function je_getAuditLog($id)
             'report_type'      => $reportType,
             'currencyDecimals' => $currencyDecimals,
             'soaMeta'          => $this->soa_meta($p),
+            'extras'           => $key === 'customer' ? $this->soa_customerExtras($party, $toDate) : null,
         ]);
+    }
+
+    /**
+     * (2026-12-16) Customer statement extras: credit summary, average payment days, ageing by due date and
+     * post-dated cheques. Due date = invoice date + the customer's credit days (invoices carry no due date).
+     * Open items as on the statement's To date; overdue days counted to that date.
+     */
+    private function soa_customerExtras($party, string $toDate): array
+    {
+        $cid = (int) $party->id;
+        $sid = (int) Auth::user()->store_id;
+        $dec = $this->currencyDecimals();
+        $days = max(0, (int) ($party->credit_days ?? 0));
+        $limit = (float) ($party->credit_limit ?? 0);
+        $to = Carbon::parse($toDate)->startOfDay();
+
+        $open = DB::table('invoice_outstanding')->where('customer_id', $cid)->where('store_id', $sid)->where('status', 1)
+            ->whereNull('deleted_at')->where('invoice_date', '<=', $toDate)
+            ->whereRaw("ROUND(ABS(amount - paid), {$dec}) > 0")
+            ->get(['invoice_date', DB::raw('amount - paid as rem')]);
+
+        $buckets = ['Not due' => 0.0, '1-30' => 0.0, '31-60' => 0.0, '61-90' => 0.0, '91-120' => 0.0, '121+' => 0.0];
+        $credits = 0.0;
+        foreach ($open as $o) {
+            $rem = (float) $o->rem;
+            if ($rem < 0) { $credits += $rem; continue; }
+            $over = (int) Carbon::parse($o->invoice_date)->addDays($days)->diffInDays($to, false);
+            $k = $over <= 0 ? 'Not due' : ($over <= 30 ? '1-30' : ($over <= 60 ? '31-60' : ($over <= 90 ? '61-90' : ($over <= 120 ? '91-120' : '121+'))));
+            $buckets[$k] += $rem;
+        }
+        $net = round(array_sum($buckets) + $credits, $dec);
+
+        // cheques received from this customer and not yet cleared (post-dated)
+        $pdc = 0.0;
+        try {
+            $q = BankReconciliation::where('pdc_realisation.store_id', $sid)->where('pdc_realisation.party_id', $cid)
+                ->whereNull('pdc_realisation.deleted_at')
+                ->where(fn ($w) => $w->where('pdc_realisation.transaction_type', 'sales_payment_collection')
+                    ->orWhere(fn ($x) => $x->where('pdc_realisation.transaction_type', 'cheque_collection_group_customer')
+                        ->where(fn ($y) => $y->whereNull('pdc_realisation.from_type')->orWhere('pdc_realisation.from_type', '<>', 'CustomerGroup')))
+                    ->orWhere(fn ($x) => $x->where('pdc_realisation.transaction_type', 'opening pdc')->whereRaw("LOWER(pdc_realisation.payment_type) = 'receipt'")));
+            if ($this->dashboard_hasCol('pdc_realisation', 'current_state')) $q->where('pdc_realisation.current_state', 'pending');
+            else $q->whereNull('pdc_realisation.cleared_on');
+            $this->pdc_excludeCancelled($q);
+            $pdc = round((float) $q->sum('pdc_realisation.amount'), $dec);
+        } catch (\Throwable $e) {
+            Log::warning('SOA: post-dated cheques not read: ' . $e->getMessage());
+        }
+
+        // average days from invoice to payment: receipts of the last 12 months up to the To date, by amount
+        $from = $to->copy()->subYear()->toDateString();
+        $pay = collect();
+        try {
+            $pay = DB::table('cheque_collection_detail as d')
+                ->join('cheque_collection_master as m', 'm.id', '=', 'd.cheque_collection_master_id')
+                ->join('invoice_outstanding as io', 'io.id', '=', 'd.invoice_id')
+                ->where('io.customer_id', $cid)->where('io.store_id', $sid)->where('io.amount', '>', 0)
+                ->where('m.status', 2)->whereNull('m.deleted_at')->whereNull('d.deleted_at')->where('d.amount', '>', 0)
+                ->whereBetween('m.in_date', [$from, $toDate])
+                ->selectRaw("CONCAT('w', m.id) as rid, GREATEST(DATEDIFF(m.in_date, io.invoice_date), 0) as days, d.amount as amt")
+                ->unionAll(DB::table('sales_payment_collection as c')
+                    ->join('payment_collection_master as m', 'm.id', '=', 'c.master_id')
+                    ->join('invoice_outstanding as io', 'io.id', '=', 'c.invoice_outstanding_id')
+                    ->where('io.customer_id', $cid)->where('io.store_id', $sid)->where('io.amount', '>', 0)
+                    ->where('m.status', 2)->whereNull('m.deleted_at')->whereNull('c.deleted_at')->where('c.amount', '>', 0)
+                    ->where(fn ($w) => $w->whereNull('c.collection_type')->orWhereNotIn('c.collection_type', ['Advance Allocation', 'PartyOffset']))
+                    ->whereBetween('m.in_date', [$from, $toDate])
+                    ->selectRaw("CONCAT('a', m.id) as rid, GREATEST(DATEDIFF(m.in_date, io.invoice_date), 0) as days, c.amount as amt"))
+                ->get();
+        } catch (\Throwable $e) {
+            Log::warning('SOA: payment days not read: ' . $e->getMessage());
+        }
+        $amt = (float) $pay->sum('amt');
+        $avg = $amt > 0 ? (int) round($pay->sum(fn ($r) => (float) $r->days * (float) $r->amt) / $amt) : null;
+
+        $used = max(0.0, $net);
+        return [
+            'credit_days' => $days,
+            'limit'       => $limit,
+            'used'        => $used,
+            'used_pct'    => $limit > 0 ? round($used / $limit * 100, 1) : null,
+            'balance'     => $limit > 0 ? round($limit - $used, $dec) : null,
+            'avg_days'    => $avg,
+            'payments'    => $pay->pluck('rid')->unique()->count(),
+            'aging'       => $buckets,
+            'credits'     => round($credits, $dec),
+            'net'         => $net,
+            'pdc'         => $pdc,
+            'to_date'     => $toDate,
+        ];
     }
 
     // ------------------------------------------------------------------

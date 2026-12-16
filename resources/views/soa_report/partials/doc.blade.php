@@ -63,6 +63,17 @@
   .sign div { border-top:1px solid var(--line2); padding-top:5px; text-align:center; color:var(--muted); font-size:10px; }
   .empty { text-align:center; color:var(--muted); padding:16px; }
   .sum h3 { font-size:13px; margin:4px 0 8px; }
+  /* (2026-12-16) customer: credit tiles, ageing, totals */
+  .tiles.cr { grid-template-columns:repeat(5, 1fr); }
+  .tile small { display:block; font-size:8.5px; color:var(--muted); margin-top:1px; }
+  .tile .neg, .tile small.neg { color:var(--red); }
+  .ag { margin-top:14px; break-inside:avoid; }
+  .ag h3 { font-size:11.5px; margin:0 0 6px; } .ag h3 small { font-weight:400; color:var(--muted); font-size:9px; }
+  .ag td.od { color:var(--red); font-weight:600; }
+  table.tot { margin:10px 0 0 auto; border-collapse:collapse; font-size:10.5px; min-width:300px; }
+  table.tot td { padding:4px 8px; border-bottom:1px solid var(--line); } table.tot .n { text-align:right; font-variant-numeric:tabular-nums; }
+  table.tot tr.sub td { font-weight:700; }
+  table.tot tr.fin td { font-weight:800; color:var(--brand); background:var(--brand-soft); border-bottom:0; font-size:11.5px; }
   /* journal pop-up */
   .jm { display:none; position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:20; }
   .jm .box { background:#fff; width:min(860px, 94vw); max-height:84vh; overflow:auto; margin:6vh auto; border-radius:10px; padding:16px 18px; }

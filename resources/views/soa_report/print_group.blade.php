@@ -18,7 +18,7 @@
       $summary[] = ['name' => $rep['customer']->name, 'opening' => $open, 'closing' => $close, 'lines' => $rows->count()];
     @endphp
     @include('soa_report.partials.statement', ['party' => $rep['customer'], 'rows' => $rows, 'opening' => $open,
-        'fromDate' => $fromDate, 'toDate' => $toDate, 'reportType' => $reportType])
+        'fromDate' => $fromDate, 'toDate' => $toDate, 'reportType' => $reportType, 'extras' => $rep['extras'] ?? null])
   @endforeach
 
   <div class="paper sum">
