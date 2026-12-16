@@ -8,9 +8,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
- * (2026-12-06) App access (the App programs tab of User access, user/access view): which app icons each app user gets, like the web menu access. A user left on "role default"
- * keeps what their app role shows; ticking icons for a user makes that list exactly theirs (add or take away icons,
- * and choose the screen an added icon shows on).
+ * (2026-12-06) App access (the App programs tab of User access, user/access view): which app icons each app user gets,
+ * like the web menu access. (2026-12-16) Only the ticks count (no app role), and where an icon shows is set in erpadmin,
+ * not per user.
  */
 class AppAccessController extends Controller
 {
@@ -32,7 +32,7 @@ class AppAccessController extends Controller
         foreach ((array) $request->input('icons', []) as $iconId => $screen) {
             if (!isset($company[(int) $iconId])) continue;
             $rows[] = ['store_id' => $this->sid(), 'user_id' => $u->id, 'app_icons_id' => (int) $iconId,
-                'show_on' => in_array($screen, AppAccess::SCREENS, true) ? $screen : $company[(int) $iconId]->screen,
+                'show_on' => $company[(int) $iconId]->screen,   // (2026-12-16) where erpadmin shows it
                 'updated_by' => Auth::id(), 'created_at' => now(), 'updated_at' => now()];
         }
         // (2026-12-14) nothing ticked = no programs on purpose (a marker row), not "not set" (the app role's programs)
@@ -54,7 +54,7 @@ class AppAccessController extends Controller
         $u = $this->appUsers()->firstWhere('id', (int) $userId) ?? abort(404);
         DB::table('app_user_icons')->where('user_id', $u->id)->delete();
         AppAccess::forgetNoAccess((int) $u->id);
-        return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ': list removed (the old app role applies again).');
+        return redirect()->route('user.access', ['user' => $u->id, 'tab' => 'app'])->with('success', $u->name . ': list removed — no app programs.');
     }
 
     public function copy(Request $request, $userId)

@@ -61,7 +61,7 @@
   .aa-scr { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
   .aa-scr h4 { margin:0; padding:9px 12px; background:#f8fafc; border-bottom:1px solid var(--line); font-size:.8rem; font-weight:800; display:flex; justify-content:space-between; align-items:center; }
   .aa-scr h4 button { border:0; background:transparent; color:var(--accent); font-size:.72rem; font-weight:700; cursor:pointer; }
-  .aa-row { display:grid; grid-template-columns:22px 1fr 120px; gap:8px; align-items:center; padding:7px 12px; border-bottom:1px solid #f4f5f8; }
+  .aa-row { display:grid; grid-template-columns:22px 1fr; gap:8px; align-items:center; padding:7px 12px; border-bottom:1px solid #f4f5f8; }
   .aa-row:last-child { border-bottom:0; }
   .aa-row input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); cursor:pointer; }
   .aa-row label { margin:0; font-size:.82rem; font-weight:600; cursor:pointer; } .aa-row label small { display:block; font-size:.7rem; color:var(--muted); font-weight:500; }
@@ -162,7 +162,7 @@
                     @if((int) $u->is_shop_admin === 1)<span class="ua-pill adm">web: admin</span>
                     @else<span class="ua-pill {{ ($webCount[$u->id] ?? 0) ? 'web' : 'none' }}">web: {{ $webCount[$u->id] ?? 0 }}</span>@endif
                   @endif
-                  @if($u->app)<span class="ua-pill {{ isset($appCount[$u->id]) ? 'app' : 'none' }}">app: {{ isset($appCount[$u->id]) ? ((int) $appCount[$u->id] ?: 'none') : 'not set' }}</span>@endif
+                  @if($u->app)<span class="ua-pill {{ isset($appCount[$u->id]) ? 'app' : 'none' }}">app: {{ isset($appCount[$u->id]) ? ((int) $appCount[$u->id] ?: 'none') : 'none' }}</span>@endif
                 </span>
               </a>
             @empty
@@ -173,12 +173,12 @@
 
         <div class="mz-card" style="overflow:visible">
           @if(!$sel)
-            <div class="ua-empty">Pick a user on the left.<br><br><b>web</b>: menus ticked on the web · <b>app</b>: programs in the mobile app (<b>not set</b>: the app still shows what their old app role showed).</div>
+            <div class="ua-empty">Pick a user on the left.<br><br><b>web</b>: menus ticked on the web · <b>app</b>: programs in the mobile app (only the ticked programs show; the app role is not used).</div>
           @else
             <div class="ua-head">
               <div>
                 <h3>{{ $sel->name }}</h3>
-                <p>{{ $sel->email }}{{ $sel->web_role ? ' · web role ' . $sel->web_role : '' }}{{ $sel->app && $sel->app_role ? ' · app role ' . $sel->app_role : '' }}
+                <p>{{ $sel->email }}{{ $sel->web_role ? ' · web role ' . $sel->web_role : '' }}
                   · <a href="{{ route('user.edit', $sel->id) }}">edit user</a></p>
               </div>
               <div class="ua-tabs">
@@ -259,46 +259,40 @@
               <form method="post" action="{{ route('app-access.save', $sel->id) }}" id="aaForm">
                 @csrf
                 <div class="aa-tools">
-                  <p>{!! $access['custom']
-                    ? ($nOn ? 'Screens with programs: <b>' . e(implode(', ', $screensOf)) . '</b>' : '<b>No app programs</b>: the app shows no icons to this user.')
-                    : ($sel->app_role
-                        ? '<b>Not set yet</b>: ticked below is what the old app role (' . e($sel->app_role) . ') shows. Save to make it this user\'s list.'
-                        : '<b>No app access</b>: no programs and no app role, so the app shows nothing. Tick programs and save to give access.') !!}</p>
+                  <p>{!! $nOn ? '<b>' . $nOn . '</b> program(s) given.' : '<b>No app access</b>: no programs, so this user cannot log in to the app. Tick programs and save to give access.' !!}</p>
                   @if($others->count())
                     <select class="aa-in" id="aaCopyFrom"><option value="">Copy from…</option>@foreach($others as $o)<option value="{{ $o->id }}">{{ $o->name }}</option>@endforeach</select>
                   @endif
                 </div>
-                <div class="aa-warn" id="aaWarn" data-screens='@json(array_values(array_diff($roleScreens ?? [], ['Management'])))' data-role="{{ $sel->app_role ?: 'none' }}"></div>
-                <p class="aa-src">Listed: the {{ count($company) }} program(s) switched on for <b>{{ $companyName ?: 'this company' }}</b> (company #{{ auth()->user()->store_id }}) in the erpadmin icon settings. A program set to No there is not listed and no user gets it.</p>
+                <p class="aa-src">Listed: the {{ count($company) }} program(s) switched on for <b>{{ $companyName ?: 'this company' }}</b> (company #{{ auth()->user()->store_id }}) in erpadmin, grouped by where the app shows them (also set in erpadmin). A program set to No there is not listed and no user gets it.</p>
+                @php
+                  // (2026-12-16) programs only: where each shows is erpadmin's (Customer page, Management, else the home screen)
+                  $groups = ['Home' => 'Home screen', 'Customer' => 'Customer page', 'Management' => 'Management (dashboard, approvals)'];
+                  $byPlace = collect($company)->groupBy(fn ($i) => \App\Services\AppAccess::placeOf($i));
+                @endphp
                 <div class="aa-grid">
-                  @foreach(\App\Services\AppAccess::SCREENS as $scr)
-                    @php $list = collect($company)->filter(fn ($i) => $i->screen === $scr); @endphp
+                  @foreach($groups as $scr => $title)
+                    @php $list = ($byPlace[$scr] ?? collect())->sortBy(fn ($i) => $i->url === \App\Services\AppAccess::SALESMAN_DASHBOARD ? 0 : 1)->values(); @endphp
                     @continue(!$list->count())
                     <div class="aa-scr">
-                      <h4><span>{{ $scr }}{{ $scr === 'Management' ? ' (dashboard, approvals)' : '' }} screen</span>
-                        <button type="button" data-scrall="{{ $scr }}">tick all</button></h4>
+                      <h4><span>{{ $title }}</span><button type="button" data-scrall="{{ $scr }}">tick all</button></h4>
                       @foreach($list as $i)
-                        @php $isOn = isset($on[$i->id]); $showOn = $on[$i->id] ?? (in_array($scr, $screensOf, true) ? $scr : ($screensOf[0] ?? $scr)); @endphp
-                        <div class="aa-row {{ $isOn && $showOn !== $scr ? 'moved' : '' }}">
-                          <input type="checkbox" id="aa{{ $i->id }}" data-scr="{{ $scr }}" data-code="#{{ $i->id }}{{ $i->url ? ' · ' . $i->url : '' }}" {{ $isOn ? 'checked' : '' }}>
-                          <label for="aa{{ $i->id }}">{{ $i->name }}<small>{{ $isOn && $showOn !== $scr ? 'shown on ' . $showOn . ' · ' : '' }}#{{ $i->id }}{{ $i->url ? ' · ' . $i->url : '' }}</small></label>
-                          <select name="icons[{{ $i->id }}]" {{ $isOn ? '' : 'disabled' }} title="The screen it shows on">
-                            @foreach(\App\Services\AppAccess::SCREENS as $s2)<option value="{{ $s2 }}" {{ $showOn === $s2 ? 'selected' : '' }}>on {{ $s2 }}</option>@endforeach
-                          </select>
+                        @php $isOn = isset($on[$i->id]); @endphp
+                        <div class="aa-row">
+                          <input type="checkbox" id="aa{{ $i->id }}" name="icons[{{ $i->id }}]" value="1" data-scr="{{ $scr }}" {{ $isOn ? 'checked' : '' }}>
+                          <label for="aa{{ $i->id }}">{{ $i->name }}<small>@if($i->url === \App\Services\AppAccess::SALESMAN_DASHBOARD)sales figures at the top of the home screen (needs a van) · @elseif($i->url === \App\Services\AppAccess::MANAGEMENT_DASHBOARD)opens first when given · @endif#{{ $i->id }}{{ $i->url ? ' · ' . $i->url : '' }}</small></label>
                         </div>
                       @endforeach
                     </div>
                   @endforeach
                 </div>
                 <div class="ua-foot">
-                  <span class="sum"><b id="aaN">{{ $nOn }}</b> program(s) ticked. Until the app update, an icon shows only on a screen the user's old app role opens.</span>
+                  <span class="sum"><b id="aaN">{{ $nOn }}</b> program(s) ticked. The app picks them up at its next start.</span>
                   <span style="display:flex;gap:6px">
-                    @if($access['custom'])<button type="submit" class="mz-btn" form="aaReset" title="Remove this user's list (the old app role applies again)">Clear list</button>@endif
                     <button type="submit" class="mz-btn pri"><i class="mdi mdi-content-save-outline"></i> Save app programs</button>
                   </span>
                 </div>
               </form>
-              <form method="post" action="{{ route('app-access.reset', $sel->id) }}" id="aaReset" onsubmit="return confirm('Remove the list of {{ addslashes($sel->name) }}? The old app role applies again.')">@csrf</form>
               <form method="post" action="{{ route('app-access.copy', $sel->id) }}" id="aaCopy">@csrf<input type="hidden" name="from" id="aaCopyId"></form>
             @endif
           @endif
@@ -384,43 +378,21 @@
   // ---- app programs ----
   var form = document.getElementById('aaForm');
   if (form) {
-    var aaSync = function (cb) {
-      var row = cb.closest('.aa-row'), sel = row.querySelector('select'), moved = cb.checked && sel.value !== cb.dataset.scr;
-      sel.disabled = !cb.checked; row.classList.toggle('moved', moved);
-      row.querySelector('label small').textContent = (moved ? 'shown on ' + sel.value + ' · ' : '') + cb.dataset.code;
+    var aaSync = function () {
       document.getElementById('aaN').textContent = form.querySelectorAll('.aa-row input[type=checkbox]:checked').length;
     };
-    // (2026-12-07) warn when a screen this user's app opens gets no programs (user 80: the Customer programs were
-    // all set to show on another screen, so the app's Customer screen was empty), or programs sit on a screen
-    // their app does not open yet
-    var warnBox = document.getElementById('aaWarn'), opens = JSON.parse(warnBox.dataset.screens || '[]');
-    var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
-    var aaWarn = function () {
-      var per = {}, msgs = [];
-      form.querySelectorAll('.aa-row input[type=checkbox]:checked').forEach(function (c) { var s = c.closest('.aa-row').querySelector('select').value; per[s] = (per[s] || 0) + 1; });
-      opens.forEach(function (s) { if (!per[s]) msgs.push('<b>' + esc(s) + ' screen</b>: no programs. This user\'s app opens it, so it will be empty. Tick programs for it, or set their "on" to ' + esc(s) + '.'); });
-      Object.keys(per).forEach(function (s) { if (s !== 'Management' && opens.indexOf(s) < 0) msgs.push('<b>' + per[s] + ' program(s) on ' + esc(s) + '</b>: this user\'s app does not open that screen yet (app role ' + esc(warnBox.dataset.role) + '), so they will not show until the app update.'); });
-      warnBox.innerHTML = msgs.length ? 'Check before saving:<ul><li>' + msgs.join('</li><li>') + '</li></ul>' : '';
-      return msgs.length;
-    };
-    form.addEventListener('change', function (e) {
-      if (e.target.matches('.aa-row input[type=checkbox]')) aaSync(e.target);
-      if (e.target.matches('.aa-row select')) aaSync(e.target.closest('.aa-row').querySelector('input[type=checkbox]'));
-      aaWarn();
-    });
+    form.addEventListener('change', function (e) { if (e.target.matches('.aa-row input[type=checkbox]')) aaSync(); });
     form.addEventListener('submit', function (e) {
       // (2026-12-14) nothing ticked is allowed: the user gets no programs
       if (!form.querySelector('.aa-row input[type=checkbox]:checked')) {
-        if (!confirm('Save with no programs? The app will show no icons to this user.')) e.preventDefault();
+        if (!confirm('Save with no programs? This user will not be able to log in to the app.')) e.preventDefault();
         return;
       }
-      if (aaWarn() && !confirm('Some screens of this user\'s app will be empty or miss programs (see the note at the top). Save anyway?')) e.preventDefault();
     });
-    aaWarn();
     form.addEventListener('click', function (e) {
       var b = e.target.closest('[data-scrall]'); if (!b) return;
       var boxes = form.querySelectorAll('.aa-row input[data-scr="' + b.dataset.scrall + '"]'), all = Array.prototype.every.call(boxes, function (c) { return c.checked; });
-      boxes.forEach(function (c) { c.checked = !all; aaSync(c); }); b.textContent = all ? 'tick all' : 'untick all'; aaWarn();
+      boxes.forEach(function (c) { c.checked = !all; }); aaSync(); b.textContent = all ? 'tick all' : 'untick all';
     });
     var cp = document.getElementById('aaCopyFrom');
     if (cp) cp.addEventListener('change', function () { if (!this.value) return; if (confirm('Give this user the same programs as ' + this.options[this.selectedIndex].text + '?')) { document.getElementById('aaCopyId').value = this.value; document.getElementById('aaCopy').submit(); } else this.value = ''; });

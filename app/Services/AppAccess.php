@@ -6,16 +6,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * (2026-12-06) App access per user, like the web menu access. Access is the icons ticked for the user (app_user_icons),
- * not a role: SQL 27 gave every existing app user the list they had by role, and the Management screen (management
- * dashboard, invoice approval) is programs too. A user with no list yet falls back to the old app role.
- *  - The programs are the app icons switched on for the company (store_app_icons -> app_icons), each on a screen
- *    (app_icons.parameters: Home, Customer, Driver, Store, Management).
- *  - Default (a user with no rows in app_user_icons): the screens of the user's app role (app_user_rol.screens) with
- *    every company icon of those screens - what the app showed before, by role.
- *  - Custom (rows saved on the App access page): exactly the ticked icons, each on the screen chosen for it (show_on),
- *    so a driver can also get e.g. Sales order on the Driver screen, or a salesman lose Expense.
- * Icons the company switches off disappear for everyone, custom or not.
+ * (2026-12-06) App access per user, like the web menu access: the icons ticked for the user (app_user_icons).
+ * (2026-12-16) Programs only, no app role. Production and store staff use the same app as salesmen, so the role
+ * cannot say what the app opens: the ticked programs do.
+ *  - The programs are the app icons switched on for the company (store_app_icons -> app_icons). Where an icon shows
+ *    is set once in erpadmin (app_icons.parameters): Customer = on the customer page, Management = the management
+ *    dashboard / approvals, anything else (Home, Driver, Store) = the home screen. It is not chosen per user.
+ *  - "Salesman dashboard" (url salesman_dashboard) is a program too: the sales figures at the top of the home screen.
+ *    Without it the home screen shows only the programs, and nothing there asks for a van.
+ *  - A user with no list has no programs (SQL 100 turned every old role into a list).
+ * Icons the company switches off disappear for everyone.
  */
 class AppAccess
 {
@@ -23,6 +23,8 @@ class AppAccess
     /** programs on the Management screen (SQL 27): their app_icons.url */
     public const MANAGEMENT_DASHBOARD = 'manager_dashboard';
     public const INVOICE_APPROVAL = 'invoice_approvals';
+    /** (2026-12-16) the sales figures on the home screen (a program like the management dashboard) */
+    public const SALESMAN_DASHBOARD = 'salesman_dashboard';
     /**
      * (2026-12-14) "no programs" saved on purpose: one app_user_icons row with this icon id (no real icon has id 0).
      * Without it an empty list meant "not set" (the app role's programs), so access could not be taken away.
@@ -67,9 +69,9 @@ class AppAccess
     {
         if (!self::ready() || empty($user->id)) return false;
         return (bool) \Illuminate\Support\Facades\Cache::remember('app_noaccess:' . (int) $user->id, 60, function () use ($user) {
+            // (2026-12-16) no list, or "no programs" saved: no app (the app role no longer gives programs)
             $ticks = self::ticks((int) $user->id);
-            if ($ticks) return array_keys($ticks) === [self::NONE_ID];
-            return !self::hasRole($user);
+            return !$ticks || array_keys($ticks) === [self::NONE_ID];
         });
     }
 
@@ -114,35 +116,39 @@ class AppAccess
     public static function has(object $user, string $url): ?bool
     {
         if (!self::ready()) return null;
-        if (!($ticks = self::ticks((int) $user->id))) return self::hasRole($user) ? null : false;   // no list: by role; no role: none
+        if (!($ticks = self::ticks((int) $user->id))) return false;   // (2026-12-16) no list: no programs
         foreach (self::companyIcons((int) $user->store_id) as $id => $i) if (isset($ticks[$id]) && strcasecmp((string) $i->url, $url) === 0) return true;
         return false;
     }
 
-    /** what the app shows a user: ['custom' => bool, 'screens' => [...], 'icons' => [screen => [icon, ...]]] */
+    /** (2026-12-16) where an icon shows in the app: Customer, Management, or the home screen */
+    public static function placeOf(object $icon): string
+    {
+        return in_array($icon->screen, ['Customer', 'Management'], true) ? $icon->screen : 'Home';
+    }
+
+    /**
+     * what the app shows a user: ['custom' => bool, 'screens' => [...], 'icons' => [screen => [icon, ...]]]
+     *  icons: Home (everything for the home screen), Customer, Management - and, for app versions before 3.4.164 that
+     *         still open a screen by role, the Driver / Store icons again under their own key.
+     *  screens: the screens those older app versions open (from the screen saved with each tick).
+     */
     public static function forUser(object $user): array
     {
         $company = self::companyIcons((int) $user->store_id);
         $ticks = self::ticks((int) $user->id);
-        $screens = self::roleScreens($user->app_rol_id ? (int) $user->app_rol_id : null);
         $icons = array_fill_keys(self::SCREENS, []);
-        if ($ticks) {
-            foreach ($company as $id => $i) if (isset($ticks[$id])) $icons[in_array($ticks[$id], self::SCREENS, true) ? $ticks[$id] : $i->screen][] = $i;
-        } elseif (!self::hasRole($user)) {
-            // (2026-12-14) not set and no app role: no programs (it fell back to Home + Customer, so a user never given
-            // app access still listed programs - user 97)
-            $screens = [];
-        } else {
-            foreach ($company as $i) if (in_array($i->screen, $screens, true)) $icons[$i->screen][] = $i;
-            // as before: a driver's screen also has the company's Expense (a Home icon)
-            if (in_array('Driver', $screens, true)) foreach ($company as $i) if ($i->screen === 'Home' && strcasecmp($i->name, 'Expense') === 0) $icons['Driver'][] = $i;
-            // management users (as decided before: web role "management", or an app role named manager / admin) get the
-            // Management screen, so saving their list on App access keeps the dashboard and invoice approval
-            if (self::legacyManagement($user)) foreach ($company as $i) if ($i->screen === 'Management') $icons['Management'][] = $i;
+        $configured = [];
+        foreach ($company as $id => $i) {
+            if (!isset($ticks[$id])) continue;
+            $icons[self::placeOf($i)][] = $i;
+            // older app versions: the screen saved for the user before (show_on) decides their Driver / Store lists
+            // and which screen they open
+            $old = in_array($ticks[$id], self::SCREENS, true) ? $ticks[$id] : $i->screen;
+            if (in_array($old, ['Driver', 'Store'], true)) $icons[$old][] = $i;
+            $configured[$old] = true;
         }
-        // with a list, the screens to open are the ones that have icons (no role); without one, the old app role's
-        $open = array_values(array_filter(self::SCREENS, fn ($sc) => !empty($icons[$sc])));
-        if (!$ticks && !empty($icons['Management']) && !in_array('Management', $screens, true)) $screens[] = 'Management';
-        return ['custom' => (bool) $ticks, 'screens' => $ticks ? $open : $screens, 'icons' => $icons];
+        $open = array_values(array_filter(self::SCREENS, fn ($sc) => !empty($configured[$sc])));
+        return ['custom' => (bool) $ticks, 'screens' => $open, 'icons' => $icons];
     }
 }
