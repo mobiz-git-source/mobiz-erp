@@ -88,15 +88,7 @@
         </div>
     </div>
 </div>
-<div class="col-md-12" id="appRoleDiv" style="display:none;">
-    <div class="form-group row">
-        <label class="col-sm-2 col-form-label">App</label>
-        <div class="col-sm-9" style="padding-top:8px;font-size:.85rem;color:#64748b">
-            {{-- (2026-12-16) no app role: the app shows only the programs given on User access > App programs --}}
-            The app shows only the programs given to this user on <b>User access &gt; App programs</b> (after saving the user).
-        </div>
-    </div>
-</div>
+
                       <div class="col-md-12" id="storeDropdown" style="display: none;">
     <div class="form-group row">
         <label class="col-sm-2 col-form-label required">Location</label>
@@ -214,7 +206,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const userType = document.getElementById('user_type');
     const webRoleDiv = document.getElementById('rol_id').closest('.col-md-12');
-    const appRoleDiv = document.getElementById('appRoleDiv');
 
     function toggleRoles() {
 
@@ -222,15 +213,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if(type === 'web') {
             webRoleDiv.style.display = 'block';
-            appRoleDiv.style.display = 'none';
         }
         else if(type === 'app') {
             webRoleDiv.style.display = 'none';
-            appRoleDiv.style.display = 'block';
         }
         else if(type === 'both') {
             webRoleDiv.style.display = 'block';
-            appRoleDiv.style.display = 'block';
         }
     }
 
