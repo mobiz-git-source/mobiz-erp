@@ -5,5 +5,5 @@
 @endsection
 @section('body')
   @include('soa_report.partials.statement', ['party' => $customer, 'rows' => $report_data, 'opening' => $opening,
-      'fromDate' => $from_date, 'toDate' => $to_date, 'reportType' => $report_type])
+      'fromDate' => $from_date, 'toDate' => $to_date, 'reportType' => $report_type, 'extras' => $extras ?? null])
 @endsection

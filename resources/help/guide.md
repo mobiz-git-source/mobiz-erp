@@ -252,6 +252,7 @@ Keywords: soa, statement, statement of account, customer statement, ledger, outs
 2. Choose a customer or a customer group, the period and **Outstanding** or **All**, then show it.
 3. Print it, save it as a **PDF** (works on phones too; long statements are split into A4 pages with the headings repeated) or export to Excel (the group Excel is one sheet, ready to send to the customer).
 4. **Email** or **WhatsApp** sends the customer a link to the statement as it is now (the link works for 30 days). WhatsApp: the app, WhatsApp Web, or copy the message.
+5. A customer statement also shows: **credit period**, **credit limit**, **credit limit utilized** (and % of the limit), **credit limit balance**, **average payment days** (days from invoice to receipt, weighted by amount, over the receipts of the last 12 months), **Due on** and **Overdue days** for each open invoice (due = invoice date + the customer's credit days, counted to the To date), the **ageing** (Not due, 1-30, 31-60, 61-90, 91-120, 121+ days overdue, amount and %), and **Total outstanding – post-dated cheques received but not cleared = Final balance due**.
 Supplier statements: [SOA supplier](/soa-report-supplier).
 
 ## Contra statement (supplier and customer)

@@ -60,15 +60,13 @@
         @endforeach
 
     @elseif($user->user_type == 'app')
-        {{ $user->app_role_name }}
+        {{-- (2026-12-16) no app role: app users get programs (User access > App programs) --}}
+        —
 
     @elseif($user->user_type == 'both')
-        Web:
         @foreach($user->rol as $rol)
             {{ $rol->name }}
         @endforeach
-        <br>
-        App: {{ $user->app_role_name }}
 
     @endif
 </td>                            <td class="name">{{$user->email}}</td>
