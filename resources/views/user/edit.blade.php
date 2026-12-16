@@ -111,17 +111,8 @@
     </div>
 </div>
 
-<div class="col-md-12" id="appRoleDiv">
-    <div class="form-group row">
-        <label class="col-sm-2 col-form-label">App</label>
-        <div class="col-sm-9" style="padding-top:8px;font-size:.85rem;color:#64748b">
-            {{-- (2026-12-16) no app role: the app shows only the programs given on User access > App programs --}}
-            The app shows only the programs given to this user on <b>User access &gt; App programs</b> (<a href="{{ route('user.access', ['user' => $user->id, 'tab' => 'app']) }}">open</a>).
-            {{-- kept for app versions before 3.4.164, which still open a screen by it --}}
-            <input type="hidden" name="app_rol_id" value="{{ $user->app_rol_id }}">
-        </div>
-    </div>
-</div>
+{{-- kept for app versions before 3.4.164, which still open a screen by the app role --}}
+<input type="hidden" name="app_rol_id" value="{{ $user->app_rol_id }}">
                       <div class="col-md-12" id="storeDropdown" style="display: none;">
     <div class="form-group row">
         <label class="col-sm-2 col-form-label required">Location</label>
@@ -265,7 +256,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const userType = document.getElementById('user_type');
     const webRoleDiv = document.getElementById('webRoleDiv');
-    const appRoleDiv = document.getElementById('appRoleDiv');
 
     const rolDropdown = document.getElementById('rol_id');
     const storeDropdown = document.getElementById('storeDropdown');
@@ -278,15 +268,12 @@ document.addEventListener('DOMContentLoaded', function () {
         // User Type Logic
         if(type === 'web') {
             webRoleDiv.style.display = 'block';
-            appRoleDiv.style.display = 'none';
         }
         else if(type === 'app') {
             webRoleDiv.style.display = 'none';
-            appRoleDiv.style.display = 'block';
         }
         else {
             webRoleDiv.style.display = 'block';
-            appRoleDiv.style.display = 'block';
         }
 
         // Production Store Logic
