@@ -20391,8 +20391,13 @@ private function sales_findBlockingReceiptNo($goodsOut)
              ->whereIn('goods_out_order_detail.id', $selectedOrderIds)
             ->orderBy('products.name', 'ASC')
             ->get();
+        // (2026-12-16) the rest = ordered - invoiced - delivered not invoiced (as the backorders list)
+        $delivered = $this->sales_soLinesDelivered($so_detail->pluck('id')->all());
         foreach ($so_detail as $detail)
         {
+            $dx = $delivered[(int) $detail->id] ?? null;
+            $rest = $dx ? round((float) $detail->quantity - $dx['invoiced'] - $dx['open'] - $dx['picking'], 4) : (float) $detail->quantity - (float) $detail->approved_quantity;
+            if ($rest <= 0) continue;
             $exist=PickListDetail::where('goods_out_id',$goods_out->id)->where('item_id',$detail->item_id)->where('unit',$detail->unit)->first();
             // if($exist){
             //     $exist->quantity =$exist->quantity+$detail->quantity;
@@ -20405,7 +20410,7 @@ private function sales_findBlockingReceiptNo($goodsOut)
             $out_detail->so_id=$detail->goods_out_id;
             $out_detail->so_detail_id=$detail->id;
             $out_detail->unit=$detail->unit;
-            $out_detail->quantity = $detail->quantity-$detail->approved_quantity;
+            $out_detail->quantity = $rest;
             $out_detail->van_id=$goods_out->van_id;
             $out_detail->user_id=$goods_out->user_id;
             $out_detail->driver_id=0;
@@ -33777,6 +33782,10 @@ private function sales_orderCurrency(Request $request): array
         $key = 'backorders:' . $storeId;
         if ($fresh) Cache::forget($key);
         return Cache::remember($key, 120, function () use ($storeId) {
+            // (2026-12-16) a line is listed once a delivery was made: invoiced (pick line 2), or on a delivery note not
+            // invoiced yet (pick line 1 with a delivery note, e.g. a direct delivery waiting for the rest). Pending =
+            // ordered - invoiced - delivered not invoiced (was ordered - approved_quantity, invoiced lines only).
+            // A cancelled pick list's lines (0) are not backorders - their orders go back to "to pick".
             $rows = DB::table('goods_out_order_detail as d')
                 ->join('goods_out_order as o', 'o.id', '=', 'd.goods_out_id')
                 ->leftJoin('customers as c', 'c.id', '=', 'o.customer_id')
@@ -33785,21 +33794,82 @@ private function sales_orderCurrency(Request $request): array
                 ->leftJoin('users as us', 'us.id', '=', 'd.user_id')
                 ->where('o.store_id', $storeId)->where('o.status', '!=', 0)->where('o.close_status', 0)->whereNull('o.deleted_at')
                 ->whereNull('d.deleted_at')->where('d.close_status', 0)
-                ->whereColumn('d.quantity', '>', 'd.approved_quantity')
-                // (2026-12-04) invoiced (2), was "not 1": a cancelled pick list's lines (0) are not backorders - their
-                // orders go back to "to pick"
+                ->whereRaw('d.quantity > COALESCE(d.invoiced_quantity, 0)')
                 ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('pick_list_detail')
-                    ->whereColumn('pick_list_detail.so_detail_id', 'd.id')->where('pick_list_detail.status', 2))
+                    ->whereColumn('pick_list_detail.so_detail_id', 'd.id')->whereNull('pick_list_detail.deleted_at')
+                    ->where(fn ($w) => $w->where('pick_list_detail.status', 2)
+                        ->orWhere(fn ($x) => $x->where('pick_list_detail.status', 1)->whereExists(fn ($y) => $y->select(DB::raw(1))
+                            ->from('delivery_note as dn')->whereColumn('dn.picklist_id', 'pick_list_detail.goods_out_id')
+                            ->whereColumn('dn.so_id', 'pick_list_detail.so_id')->where('dn.status', 1)->whereNull('dn.deleted_at')))))
                 ->orderByDesc('d.id')
                 ->get(['d.id', 'o.id as so_id', 'o.invoice_no as so_no', 'o.in_date', 'c.name as customer', 'us.name as user',
-                       'p.name as product', 'u.name as unit', 'd.quantity as ordered', 'd.approved_quantity as invoiced']);
-            return $rows->map(fn ($r) => [
-                'id' => (int) $r->id, 'so_id' => (int) $r->so_id, 'so_no' => (string) $r->so_no,
-                'date' => $r->in_date ? substr((string) $r->in_date, 0, 10) : '', 'date_txt' => sys_date($r->in_date),
-                'customer' => (string) $r->customer, 'user' => (string) $r->user, 'product' => (string) $r->product,
-                'unit' => (string) $r->unit, 'ordered' => (float) $r->ordered, 'invoiced' => (float) $r->invoiced,
-            ])->all();
+                       'p.name as product', 'u.name as unit', 'd.quantity as ordered']);
+            $del = $this->sales_soLinesDelivered($rows->pluck('id')->all());
+            $out = [];
+            foreach ($rows as $r) {
+                $x = $del[(int) $r->id] ?? ['invoiced' => 0.0, 'open' => 0.0, 'picking' => 0.0, 'any' => false];
+                // what is already on a pick list (not delivered yet) is not offered again
+                $pending = round((float) $r->ordered - $x['invoiced'] - $x['open'] - $x['picking'], 4);
+                if (!$x['any'] || $pending <= 0.00001) continue;
+                $out[] = [
+                    'id' => (int) $r->id, 'so_id' => (int) $r->so_id, 'so_no' => (string) $r->so_no,
+                    'date' => $r->in_date ? substr((string) $r->in_date, 0, 10) : '', 'date_txt' => sys_date($r->in_date),
+                    'customer' => (string) $r->customer, 'user' => (string) $r->user, 'product' => (string) $r->product,
+                    'unit' => (string) $r->unit, 'ordered' => (float) $r->ordered, 'invoiced' => round($x['invoiced'], 4),
+                    'open' => round($x['open'], 4), 'pending' => $pending,
+                ];
+            }
+            return $out;
         });
+    }
+
+    /**
+     * (2026-12-16) What each sales order line has had delivered: invoiced (invoiced_quantity; for a line invoiced before
+     * that was added up, the last delivery's approved_quantity) + delivered on a delivery note not invoiced yet (open
+     * pick lines whose delivery note is not converted).
+     * picking = on a pick list with no delivery note yet.
+     * [goods_out_order_detail.id => ['invoiced' => q, 'open' => q, 'picking' => q, 'any' => bool (some delivery made)]]
+     */
+    private function sales_soLinesDelivered(array $detailIds): array
+    {
+        $detailIds = array_values(array_unique(array_map('intval', $detailIds)));
+        if (!$detailIds) return [];
+        $col = Schema::hasColumn('pick_list_detail', 'delivered_qty') ? 'COALESCE(pd.delivered_qty, pd.quantity)' : 'pd.quantity';
+        $open = [];
+        $invoicedPick = [];
+        $picking = [];
+        $out = [];
+        foreach (array_chunk($detailIds, 2000) as $ids) {
+            foreach (DB::table('pick_list_detail as pd')
+                ->join('delivery_note as dn', function ($j) {
+                    $j->on('dn.picklist_id', '=', 'pd.goods_out_id')->on('dn.so_id', '=', 'pd.so_id');
+                })
+                ->whereIn('pd.so_detail_id', $ids)->where('pd.status', 1)->whereNull('pd.deleted_at')
+                ->where('dn.status', 1)->where('dn.convert_to_sale', 0)->whereNull('dn.deleted_at')
+                ->groupBy('pd.so_detail_id')->selectRaw("pd.so_detail_id, SUM($col) as q")->get() as $r) {
+                $open[(int) $r->so_detail_id] = (float) $r->q;
+            }
+            foreach (DB::table('pick_list_detail')->whereIn('so_detail_id', $ids)->where('status', 2)->whereNull('deleted_at')
+                ->distinct()->pluck('so_detail_id') as $id) {
+                $invoicedPick[(int) $id] = true;
+            }
+            // on a pick list not delivered yet (no delivery note): already being picked, not pending again
+            foreach (DB::table('pick_list_detail as pd')->whereIn('pd.so_detail_id', $ids)->where('pd.status', 1)->whereNull('pd.deleted_at')
+                ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('delivery_note as dn')->whereColumn('dn.picklist_id', 'pd.goods_out_id')
+                    ->whereColumn('dn.so_id', 'pd.so_id')->where('dn.status', 1)->whereNull('dn.deleted_at'))
+                ->groupBy('pd.so_detail_id')->selectRaw('pd.so_detail_id, SUM(pd.quantity) as q')->get() as $r) {
+                $picking[(int) $r->so_detail_id] = (float) $r->q;
+            }
+            foreach (DB::table('goods_out_order_detail')->whereIn('id', $ids)->get(['id', 'approved_quantity', 'invoiced_quantity']) as $d) {
+                $id = (int) $d->id;
+                $o = $open[$id] ?? 0.0;
+                $inv = (float) ($d->invoiced_quantity ?? 0);
+                if ($inv <= 0 && !empty($invoicedPick[$id]) && $o <= 0) $inv = (float) ($d->approved_quantity ?? 0);
+                $out[$id] = ['invoiced' => $inv, 'open' => $o, 'picking' => $picking[$id] ?? 0.0,
+                    'any' => $inv > 0 || $o > 0 || !empty($invoicedPick[$id])];
+            }
+        }
+        return $out;
     }
 
     /** (2026-12-04) one page of Sales Backorders: ?page=&per=&q=&sort=&dir=&fresh=1, or &all=1 for the Excel export */
@@ -33820,13 +33890,13 @@ private function sales_orderCurrency(Request $request): array
                 }));
             }
             $sortable = ['so_no' => 'so_no', 'date' => 'date', 'customer' => 'customer', 'user' => 'user', 'product' => 'product',
-                         'unit' => 'unit', 'ordered' => 'ordered', 'invoiced' => 'invoiced', 'pending' => 'pending'];
+                         'unit' => 'unit', 'ordered' => 'ordered', 'invoiced' => 'invoiced', 'open' => 'open', 'pending' => 'pending'];
             $sort = $sortable[$request->sort] ?? null;
             $desc = strtolower((string) $request->dir) !== 'asc';
             if ($sort) {
                 usort($rows, function ($a, $b) use ($sort, $desc) {
-                    $va = $sort === 'pending' ? $a['ordered'] - $a['invoiced'] : $a[$sort];
-                    $vb = $sort === 'pending' ? $b['ordered'] - $b['invoiced'] : $b[$sort];
+                    $va = $a[$sort];
+                    $vb = $b[$sort];
                     $c = is_string($va) ? strnatcasecmp($va, $vb) : ($va <=> $vb);
                     if ($c === 0) $c = $a['id'] <=> $b['id'];
                     return $desc ? -$c : $c;
@@ -145430,6 +145500,7 @@ public function dd_store(Request $request)
     }
 
     // 4. the invoice, on the normal invoice screen, from the Direct Delivery warehouse
+    Cache::forget('backorders:' . (int) $sid);   // (2026-12-16) the rest of the order shows on Sales Backorders at once
     return redirect()->to(url('sale-to-confirm') . '?' . http_build_query(['orders' => [$res['so'] . '|' . $res['dn'] . '|' . $res['pl']], 'dd_warehouse' => $res['wh']]))
         ->with('success', "Direct delivery saved: GRN {$res['grn_no']} and delivery note {$res['dn_no']}. Now confirm the invoice (Store Location: " . self::DD_WAREHOUSE . ').');
 }

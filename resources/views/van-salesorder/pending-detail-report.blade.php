@@ -1,5 +1,7 @@
 @extends('layouts.layout')
 @section('content')
+{{-- (2026-12-16) also lines delivered on a delivery note not invoiced yet (e.g. direct delivery, invoiced when complete);
+     pending = ordered - invoiced - delivered not invoiced. --}}
 {{-- (2026-12-04) Sales Backorders: order lines already invoiced but not delivered in full, so a pick list can be made for
      the rest. Rows load page by page (sales-backorders/rows); search, sort and paging do not reload the page, and the
      ticked lines are kept across pages. Customer code column removed. --}}
@@ -44,7 +46,7 @@
       <div class="mz-hero">
         <div>
           <h1>Sales Backorders</h1>
-          <p>Invoiced sales order lines not delivered in full &mdash; tick lines to make a pick list for the remaining quantity</p>
+          <p>Sales order lines delivered in part (invoiced, or on a delivery note not invoiced yet) &mdash; tick lines to make a pick list for the rest</p>
         </div>
         <div class="mz-right">
           <button type="button" class="mz-hb" id="boExcel"><i class="mdi mdi-file-excel-outline"></i> Excel</button>
@@ -91,11 +93,12 @@
                 <th class="sortable" data-k="unit">Unit<span class="bo-ar">&#8597;</span></th>
                 <th class="sortable n" data-k="ordered">Ordered<span class="bo-ar">&#8597;</span></th>
                 <th class="sortable n" data-k="invoiced">Invoiced<span class="bo-ar">&#8597;</span></th>
+                <th class="sortable n" data-k="open" title="Delivered on a delivery note, not invoiced yet">Delivered, not invoiced<span class="bo-ar">&#8597;</span></th>
                 <th class="sortable n" data-k="pending">Pending<span class="bo-ar">&#8597;</span></th>
                 <th></th>
               </tr>
             </thead>
-            <tbody id="boBody"><tr class="bo-loading"><td colspan="11">Loading…</td></tr></tbody>
+            <tbody id="boBody"><tr class="bo-loading"><td colspan="12">Loading…</td></tr></tbody>
           </table>
         </div>
         <div class="bo-foot">
@@ -133,26 +136,26 @@
       .then(function (d) {
         if (my !== seq) return;
         $('boBody').style.opacity = '1';
-        if (d.error) { $('boBody').innerHTML = '<tr class="bo-loading"><td colspan="11">' + esc(d.error) + '</td></tr>'; return; }
+        if (d.error) { $('boBody').innerHTML = '<tr class="bo-loading"><td colspan="12">' + esc(d.error) + '</td></tr>'; return; }
         last = d; st.page = d.page; render(d);
       })
       .catch(function () {
         if (my !== seq) return;
         $('boBody').style.opacity = '1';
-        $('boBody').innerHTML = '<tr class="bo-loading"><td colspan="11">Could not load the backorders. Check the connection and press refresh.</td></tr>';
+        $('boBody').innerHTML = '<tr class="bo-loading"><td colspan="12">Could not load the backorders. Check the connection and press refresh.</td></tr>';
       });
   }
 
   function render(d) {
     $('kLines').textContent = nf(d.total);
     $('kOrders').textContent = nf(d.orders);
-    $('kLinesNote').textContent = d.filtered !== d.total ? nf(d.filtered) + ' match the search' : 'invoiced, not delivered in full';
+    $('kLinesNote').textContent = d.filtered !== d.total ? nf(d.filtered) + ' match the search' : 'delivered in part';
     $('boAs').textContent = 'as of ' + d.at;
     if (!d.rows.length) {
-      $('boBody').innerHTML = '<tr><td colspan="11" class="mz-empty">' + (st.q ? 'No backorder line matches "' + esc(st.q) + '".' : 'No backorders: every invoiced order line is delivered in full.') + '</td></tr>';
+      $('boBody').innerHTML = '<tr><td colspan="12" class="mz-empty">' + (st.q ? 'No backorder line matches "' + esc(st.q) + '".' : 'No backorders: every order line with a delivery is delivered in full.') + '</td></tr>';
     } else {
       $('boBody').innerHTML = d.rows.map(function (r) {
-        var on = !!sel[r.id], pend = r.ordered - r.invoiced;
+        var on = !!sel[r.id], pend = r.pending != null ? r.pending : r.ordered - r.invoiced;
         return '<tr class="' + (on ? 'picked' : '') + '" data-id="' + r.id + '">'
           + '<td class="ck"><input type="checkbox" class="boCk" value="' + r.id + '"' + (on ? ' checked' : '') + ' aria-label="Select line"></td>'
           + '<td class="so"><a href="' + URL_SO + r.so_id + '/view" target="_blank" rel="noopener" title="Open the sales order">' + esc(r.so_no) + '</a></td>'
@@ -163,6 +166,7 @@
           + '<td>' + esc(r.unit) + '</td>'
           + '<td class="n">' + qty(r.ordered) + '</td>'
           + '<td class="n">' + qty(r.invoiced) + '</td>'
+          + '<td class="n">' + (r.open ? qty(r.open) : '&ndash;') + '</td>'
           + '<td class="n pend"><b>' + qty(pend) + '</b></td>'
           + '<td class="n"><a class="mz-btn warn boClose" href="' + URL_CLOSE + r.id + '/so" data-so="' + esc(r.so_no) + '">Close SO</a></td>'
           + '</tr>';
@@ -262,8 +266,8 @@
     fetch(URL_ROWS + '?' + p.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }, credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        var head = ['SO No', 'Date', 'Customer', 'User', 'Product', 'Unit', 'Ordered Qty', 'Invoiced Qty', 'Pending Qty'];
-        var data = (d.rows || []).map(function (r) { return [r.so_no, r.date_txt, r.customer, r.user, r.product, r.unit, r.ordered, r.invoiced, Math.round((r.ordered - r.invoiced) * 1000) / 1000]; });
+        var head = ['SO No', 'Date', 'Customer', 'User', 'Product', 'Unit', 'Ordered Qty', 'Invoiced Qty', 'Delivered Not Invoiced', 'Pending Qty'];
+        var data = (d.rows || []).map(function (r) { return [r.so_no, r.date_txt, r.customer, r.user, r.product, r.unit, r.ordered, r.invoiced, r.open || 0, Math.round((r.pending != null ? r.pending : r.ordered - r.invoiced) * 1000) / 1000]; });
         if (window.XLSX) {
           var ws = XLSX.utils.aoa_to_sheet([head].concat(data));
           var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Backorders');
