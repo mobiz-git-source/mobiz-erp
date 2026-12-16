@@ -58,6 +58,7 @@
                       @endif
                       @if(!$undone)
                         <a href="{{ url('delivery-report/' . $r->so_id . '/print') . '?dn=' . $r->dn_id }}" target="_blank">Print DN</a>
+                        @if(!$invoiced)<a href="{{ route('delivery-note.details', $r->dn_id) }}">Edit date</a>@endif
                         <a href="{{ route('direct-delivery.descriptions', $r->id) }}">Descriptions</a>
                       @endif
                       @if(!$undone && !$invoiced)

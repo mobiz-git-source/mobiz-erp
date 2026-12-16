@@ -168,7 +168,10 @@
   var cust = function (r) { return '<b>' + esc(r.customer) + '</b>' + (r.code ? '<small>' + esc(r.code) + '</small>' : ''); };
   var soLink = function (r) { return '<a class="lk" href="' + SO + r.so_id + '/view" target="_blank">' + esc(r.so) + '</a>'; };
   var ck = function (r) { return '<td class="ck"><input type="checkbox" class="dv-ck" data-id="' + esc(r.id) + '" data-v="' + esc(r.key || r.id) + '"' + (sel[r.id] ? ' checked' : '') + '></td>'; };
-  var cancelBtn = function (r) { return '<button type="button" class="danger" data-cancel="' + r.id + '" data-no="' + esc(r.dn) + '" title="Cancel this delivery note"><i class="mdi mdi-close-circle-outline"></i></button>'; };
+  // (2026-12-16) + Edit (date / note before it is invoiced)
+  var cancelBtn = function (r) { return '<a href="' + DN_EDIT + r.id + '/details" title="Edit the date / note"><i class="mdi mdi-pencil-outline"></i></a>'
+    + '<button type="button" class="danger" data-cancel="' + r.id + '" data-no="' + esc(r.dn) + '" title="Cancel this delivery note"><i class="mdi mdi-close-circle-outline"></i></button>'; };
+  var DN_EDIT = @json(url('delivery-note')) + '/';
 
   var COLS = {
     pick: { head: ['<th class="ck"><input type="checkbox" id="dvAll"></th>', '<th class="sortable" data-k="date">SO</th>', '<th class="sortable" data-k="customer">Customer</th>', '<th>Sales executive</th>', '<th class="sortable" data-k="due">Delivery date</th>', '<th class="n">Lines / qty</th>', '<th class="n">Value</th>'],

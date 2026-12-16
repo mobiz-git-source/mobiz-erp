@@ -33613,7 +33613,9 @@ private function sales_orderCurrency(Request $request): array
     
         // $product = Product::store()->with('productDetail')->select('id', 'name')->get();
         $productType = ProductType::all();
-         $vansale = PickList::with('detail', 'van', 'user')->find($id);
+         // (2026-12-16) this company's pick list only (any company's opened by its number)
+         $vansale = PickList::with('detail', 'van', 'user')->where('store_id', (int) Auth::user()->store_id)->find($id);
+         if (!$vansale) abort(404, 'Pick list not found.');
 
           // ✅ Fetch unique customer names for this PickList
         $customers = \DB::table('pick_list_detail')
@@ -33652,6 +33654,113 @@ private function sales_orderCurrency(Request $request): array
         return $this->sales_friendlyStockError($e);
     }
     }
+    // =====================================================================
+    // (2026-12-16) Edit a delivery note before it is invoiced: its date and note. For a direct delivery, the goods
+    // receipt (GRN), its stock entries and the direct delivery move to the same date. Quantities are not changed
+    // here: cancel the delivery note (or undo the direct delivery) and make it again.
+    // =====================================================================
+
+    /** the delivery note of this company, live and not invoiced (else the reason) */
+    private function sales_dnEditable(int $id): array
+    {
+        $dn = DeliveryNote::where('store_id', (int) Auth::user()->store_id)->whereNull('deleted_at')->find($id);
+        if (!$dn) return [null, 'Delivery note not found.'];
+        if ((int) $dn->status === 0) return [$dn, "Delivery note {$dn->invoice_no} is cancelled."];
+        if ((int) $dn->convert_to_sale === 1) return [$dn, "Delivery note {$dn->invoice_no} is invoiced: it can no longer be changed."];
+        return [$dn, null];
+    }
+
+    private function sales_dnDirect($dn)
+    {
+        return Schema::hasTable('direct_deliveries')
+            ? DB::table('direct_deliveries')->where('dn_id', $dn->id)->where('status', 1)->first() : null;
+    }
+
+    /** GET delivery-note/{id}/details */
+    public function sales_dnDetails($id)
+    {
+        [$dn, $why] = $this->sales_dnEditable((int) $id);
+        if (!$dn) abort(404, $why);
+        $so = GoodsOutOrder::with('customer')->find($dn->so_id);
+        $dd = $this->sales_dnDirect($dn);
+        $grn = $dd ? PurchaseGrn::find($dd->grn_id) : null;
+        $lines = DB::table('pick_list_detail as pd')
+            ->join('goods_out_order_detail as d', 'd.id', '=', 'pd.so_detail_id')
+            ->leftJoin('products as p', 'p.id', '=', 'd.item_id')->leftJoin('units as u', 'u.id', '=', 'd.unit')
+            ->where('pd.goods_out_id', $dn->picklist_id)->where('pd.so_id', $dn->so_id)->whereNull('pd.deleted_at')->orderBy('pd.id')
+            ->get(['p.name', 'd.description', 'u.name as unit',
+                DB::raw(Schema::hasColumn('pick_list_detail', 'delivered_qty') ? 'COALESCE(pd.delivered_qty, pd.quantity) as qty' : 'pd.quantity as qty')]);
+        return view('delivery-note.details', [
+            'dn' => $dn, 'why' => $why, 'so' => $so, 'dd' => $dd, 'grn' => $grn, 'lines' => $lines,
+            'minDate' => $so ? substr((string) $so->in_date, 0, 10) : null,
+        ]);
+    }
+
+    /** POST delivery-note/{id}/details : in_date, narration (+ ref_no for a direct delivery) */
+    public function sales_dnDetailsSave(Request $request, $id)
+    {
+        [$dn, $why] = $this->sales_dnEditable((int) $id);
+        if (!$dn) abort(404, $why);
+        if ($why) return back()->with('error', $why);
+        $so = GoodsOutOrder::find($dn->so_id);
+        $min = $so ? substr((string) $so->in_date, 0, 10) : '2000-01-01';
+        $request->validate([
+            'in_date' => 'required|date|before_or_equal:today|after_or_equal:' . $min,
+            'narration' => 'nullable|string|max:500',
+            'ref_no' => 'nullable|string|max:100',
+        ], [
+            'in_date.before_or_equal' => 'The delivery date cannot be in the future.',
+            'in_date.after_or_equal' => 'The delivery date cannot be before the sales order date (' . sys_date($min) . ').',
+        ]);
+        $date = Carbon::parse($request->in_date)->toDateString();
+        $old = substr((string) $dn->in_date, 0, 10);
+        $dd = $this->sales_dnDirect($dn);
+        try {
+            DB::transaction(function () use ($request, $dn, $dd, $date) {
+                $locked = DeliveryNote::lockForUpdate()->find($dn->id);
+                if ((int) $locked->convert_to_sale === 1 || (int) $locked->status === 0) {
+                    throw new \RuntimeException("Delivery note {$dn->invoice_no} was invoiced or cancelled meanwhile.");
+                }
+                $locked->in_date = $date;
+                $locked->narration = $request->narration ?: null;
+                $locked->save();
+                if ($dd) {
+                    // the goods came in and went to the customer on the same day: the receipt follows the delivery note
+                    $grn = PurchaseGrn::lockForUpdate()->find($dd->grn_id);
+                    if ($grn && (int) ($grn->purchase_id ?? 0) > 0 && substr((string) $grn->in_date, 0, 10) !== $date) {
+                        throw new \RuntimeException("GRN {$grn->invoice_no} already has the supplier's purchase invoice: its date can no longer change.");
+                    }
+                    if ($grn) {
+                        $grn->in_date = $date;
+                        $grn->ref_date = $date;
+                        if ($request->has('ref_no')) $grn->ref_no = $request->ref_no ?: null;
+                        $grn->save();
+                        PurchaseGrnDetail::where('purchase_id', $grn->id)->update(['in_date' => $date]);
+                        WarehouseStockTransaction::where('transaction_id', $grn->id)->where('transaction_type', 'wharehouse_purchase')
+                            ->where('invoice_number', $grn->invoice_no)->where('store_id', $grn->store_id)->update(['in_date' => $date]);
+                        DB::table('purchase_integration')->where('voucher_number', $grn->invoice_no)
+                            ->where('store_code', (string) DB::table('store')->where('id', $grn->store_id)->value('code'))
+                            ->whereNull('deleted_at')->update(['date' => $date, 'reference_date' => $date, 'updated_at' => now()]);
+                    }
+                    DB::table('direct_deliveries')->where('id', $dd->id)->update(array_filter([
+                        'in_date' => $date, 'narration' => $request->narration ?: null,
+                        'supplier_ref' => $request->has('ref_no') ? ($request->ref_no ?: null) : false,
+                        'updated_at' => now(),
+                    ], fn ($v) => $v !== false));
+                }
+            });
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+        try {
+            AuditLog::saveaccount((string) $dn->invoice_no, (int) $dn->id,
+                'Delivery note ' . $dn->invoice_no . ' edited' . ($old !== $date ? " (date {$old} -> {$date})" : '') . ($dd ? ', with its direct delivery GRN' : ''),
+                'DN edited', 'Sales Order', $date);
+        } catch (\Throwable $e) {}
+        \App\Http\Controllers\DeliveriesController::bump();
+        return redirect()->route('delivery-note.details', $dn->id)->with('success', 'Delivery note ' . $dn->invoice_no . ' saved.');
+    }
+
     // (2026-12-05) sales_sales_order_pending() removed: Deliveries board (DeliveriesController).
 /**
      * (2026-11-26) Sales order dashboard. Where every open order stands, from its own documents:
