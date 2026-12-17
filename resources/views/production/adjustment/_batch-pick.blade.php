@@ -6,7 +6,10 @@
   → its quantity. A changed unit is taken oldest first (no picker). Nothing picked → oldest first at posting.
 --}}
 <style>
-    .pb-sum { font-size:10.5px; color:#6b7280; margin-top:2px; text-align:right; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .pb-sum { font-size:12px; color:#6b7280; margin-top:2px; line-height:1.3; }
+    .pa-bcell { font-size:12px; color:#6b7280; vertical-align:middle; }
+    .pa-bcell .pa-used { line-height:1.3; }
+    .pb-sum a.pb-open { display:inline-block; margin-top:2px; padding:2px 8px; border:1px solid #c7d2fe; border-radius:6px; background:#eef2ff; }
     .pb-sum a { color:#4b49ac; font-weight:600; cursor:pointer; text-decoration:none; }
     .pb-sum a:hover { text-decoration:underline; }
     .pb-sum .bad { color:#be123c; font-weight:600; }
@@ -86,15 +89,24 @@
         var out = n3(q - n3(d.old));
         return out > 0 ? { item: item, unit: unit, qty: out, name: name, extra: true } : null;
     }
+    // the Batches column of the row (or under the quantity on an older page)
+    function less(h) {
+        if ($(h).hasClass('pa-pick-add')) return 0;
+        var d = h.dataset, $tr = $(h).closest('tr');
+        if (String($tr.find('.pa-item').val() || d.item) !== String(d.origItem)) return 0;
+        if (String($('#pa-unit-' + d.row).val() || d.origUnit) !== String(d.origUnit)) return 0;
+        var x = n3(n3(d.old) - n3($tr.find('.pa-new[data-row="' + d.row + '"]').val()));
+        return x > 0 ? x : 0;
+    }
     function summary(h) {
-        var $tr = $(h).closest('tr'), $q = $(h).siblings('input[type="number"]').first();
-        var $s = $(h).siblings('.pb-sum');
-        if (!$s.length) { $s = $('<div class="pb-sum"></div>'); $(h).after($s); }
+        var $tr = $(h).closest('tr'), $slot = $tr.find('.pb-slot');
+        var $s = $slot.length ? $slot.find('.pb-sum') : $(h).siblings('.pb-sum');
+        if (!$s.length) { $s = $('<div class="pb-sum"></div>'); $slot.length ? $slot.append($s) : $(h).after($s); }
         return $s;
     }
     function render(h) {
         var r = info(h), $s = summary(h);
-        if (!r) { put(h, []); $s.html(''); return; }
+        if (!r) { put(h, []); var lr = less(h); $s.html(lr ? '<span class="auto">−' + fmt(lr) + ' goes back to the batches used</span>' : ''); return; }
         if (r.fifo) { put(h, []); $s.html('<span class="auto">' + esc(r.fifo) + '</span>'); return; }
         var list = get(h);
         if (!list.length) { $s.html('<a class="pb-open">Select batch' + (r.extra ? ' for +' + fmt(r.qty) : '') + '</a>'); return; }
@@ -170,7 +182,7 @@
         put(cur.h, l, false); $(cur.h).data('k', cur.r.item + '|' + cur.r.unit);
         $('#pbOverlay').removeClass('on'); render(cur.h); cur = null;
     });
-    $(document).on('click', '.pb-sum .pb-open', function () { open($(this).closest('.pb-sum').siblings('.pa-pick')[0]); });
+    $(document).on('click', '.pb-sum .pb-open', function () { open($(this).closest('tr').find('.pa-pick')[0]); });
 
     function scan() { $('.pa-pick').each(function () { if (this.name.indexOf('__K__') < 0) autoFill(this); }); }
     var t = null;

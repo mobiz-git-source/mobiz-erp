@@ -262,6 +262,9 @@
                                         @endif
                                         <th class="num-col" style="width:140px;">{{ $pa->type === 'early' ? 'Fixed qty' : 'Correct qty' }}</th>
                                         <th class="num-col">Difference</th>
+                                        @if(in_array($pa->type, ['correction', 'correction_nostock']))
+                                            <th style="min-width:210px;">Batches</th>
+                                        @endif
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -326,6 +329,18 @@
                                             @endif
                                         </td>
                                         <td class="num-col pa-diff">{{ $q3($i->diff_qty) }}</td>
+                                        @if(in_array($pa->type, ['correction', 'correction_nostock']))
+                                            {{-- (2026-12-17) batches: what the line used; for a higher qty, pick where the extra comes from --}}
+                                            <td class="pa-bcell">
+                                                @if($i->line_type === 'component')
+                                                    @php $ul = $usedLots[$i->id] ?? []; @endphp
+                                                    <div class="pa-used">{{ $ul ? 'Used: ' . collect($ul)->map(fn ($l) => ($l['batch'] ?: 'no batch') . ' × ' . rtrim(rtrim(number_format($l['qty'], 3, '.', ''), '0'), '.'))->implode(', ') : ((float) $i->old_qty > 0 ? 'Used: no batch' : '') }}</div>
+                                                    <div class="pb-slot"></div>
+                                                @elseif($i->line_type === 'byproduct' || $i->line_type === 'product')
+                                                    <div class="pa-used">{{ $production && $production->batch_no ? 'Batch ' . $production->batch_no : '' }}</div>
+                                                @endif
+                                            </td>
+                                        @endif
                                     </tr>
                                 @endforeach
                                 {{-- components to add (missed on the production) --}}
@@ -353,6 +368,7 @@
                                             <td class="num-col"><input type="number" step="0.001" min="0" class="form-control form-control-sm" style="text-align:right;" name="add_qty[{{ $k }}]" value="{{ old('add_qty.' . $k) }}">
                                                 @if($pa->type === 'correction')<input type="hidden" class="pa-pick pa-pick-add" name="add_pick[{{ $k }}]" value="{{ old('add_pick.' . $k) }}" data-key="{{ $k }}">@endif</td>
                                             <td class="num-col"><button type="button" class="btn btn-sm btn-outline-danger pa-add-remove" title="Remove"><i class="mdi mdi-close"></i></button></td>
+                                            @if(in_array($pa->type, ['correction', 'correction_nostock']))<td class="pa-bcell"><div class="pb-slot"></div></td>@endif
                                         </tr>
                                     @endforeach
                                 @endif
@@ -388,6 +404,7 @@
                                         <td class="num-col"><input type="number" step="0.001" min="0" class="form-control form-control-sm" style="text-align:right;" name="add_qty[__K__]" placeholder="Qty">
                                             @if($pa->type === 'correction')<input type="hidden" class="pa-pick pa-pick-add" name="add_pick[__K__]" value="" data-key="__K__">@endif</td>
                                         <td class="num-col"><button type="button" class="btn btn-sm btn-outline-danger pa-add-remove" title="Remove"><i class="mdi mdi-close"></i></button></td>
+                                            @if(in_array($pa->type, ['correction', 'correction_nostock']))<td class="pa-bcell"><div class="pb-slot"></div></td>@endif
                                     </tr>
                                 </template>
                             @endif
