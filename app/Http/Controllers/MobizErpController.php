@@ -125921,7 +125921,7 @@ public function serviceType_store(Request $request)
         $serviceType->category_id     = 0;
         $serviceType->sub_category_id = 0;
         $serviceType->product_type    = 'Expense';
-        $serviceType->tax_id          = $request->tax_id;
+        $serviceType->tax_id          = $this->serviceType_taxId($request->tax_id);
         $serviceType->base_unit_id    = $request->base_unit_id;
         $serviceType->store_id        = Auth::user()->store_id;
         $serviceType->accrual_gl_id   = 0;
@@ -125960,6 +125960,32 @@ public function serviceType_store(Request $request)
         return redirect()->back()->withInput()
             ->with('error', 'Error saving Expense Type: ' . $e->getMessage());
     }
+}
+
+/**
+ * (2026-12-17) Tax of an expense type. "novat" = No VAT (0%): the company's 0% tax, made on first use when it has none
+ * (a VAT-only company could not set an expense type to no VAT). A real tax row, because the purchase / expense line
+ * queries join taxes on the item's tax_id. It copies the GLs of the company's first tax and is not the default.
+ */
+private function serviceType_taxId($value)
+{
+    if ($value !== 'novat') {
+        if (!Tax::Store()->where('id', (int) $value)->exists()) throw new \Exception('Choose a tax.');
+        return (int) $value;
+    }
+    $zero = Tax::Store()->where('percentage', 0)->orderBy('id')->first();
+    if ($zero) return $zero->id;
+    $first = Tax::Store()->orderBy('id')->first();
+    $t = new Tax;
+    $t->name = 'No VAT';
+    $t->percentage = 0;
+    $t->store_id = Auth::user()->store_id;
+    $t->description = 'No VAT (0%)';
+    $t->receivable_gl = $first->receivable_gl ?? null;
+    $t->payable_gl = $first->payable_gl ?? null;
+    $t->is_default = 0;
+    $t->save();
+    return $t->id;
 }
 
 public function serviceType_edit($id)
@@ -126065,7 +126091,7 @@ public function serviceType_update(Request $request, $id)
         $serviceType->name            = $request->name;
         $serviceType->expense_gl_id   = $requestedGl;
         $serviceType->revenue_gl_id   = 0;
-        $serviceType->tax_id          = $request->tax_id;
+        $serviceType->tax_id          = $this->serviceType_taxId($request->tax_id);
         $serviceType->base_unit_id    = $request->base_unit_id;
         $serviceType->accrual_gl_id   = 0;
         $serviceType->expense_type    = $request->expense_type;
