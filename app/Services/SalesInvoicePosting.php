@@ -61,11 +61,16 @@ class SalesInvoicePosting
             ->first();
     }
 
-    /** Product Setup cogs_required; a product type not in Product Setup posts COGS. */
+    /**
+     * Product Setup cogs_required AND inventory_required; a product type not in Product Setup posts COGS.
+     * (2026-12-17) a type not kept in stock (Inventory Required = No) has its purchases posted straight to its COGS GL,
+     * so the sale posts no COGS / inventory reduction (it has no Inventory GL: "Inventory GL missing for product: Scan
+     * Handle"), as the sales return already does.
+     */
     public static function isCogsRequired($product, $storeId): bool
     {
         $setup = self::activeSetup($storeId, $product->product_type ?? '');
-        return $setup ? (bool) $setup->cogs_required : true;
+        return $setup ? ((bool) $setup->cogs_required && (bool) $setup->inventory_required) : true;
     }
 
     /**

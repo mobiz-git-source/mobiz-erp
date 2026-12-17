@@ -467,7 +467,7 @@
                    @php $shownPickLines[$item->pick_line_id] = true; @endphp
 
                         <tr data-inventory-required="{{ $item->inventory_required ?? 0 }}"
-                            data-cogs-required="{{ $item->cogs_required ?? 1 }}"
+                            data-cogs-required="{{ (($item->cogs_required ?? 1) && ($item->inventory_required ?? 1)) ? 1 : 0 }}"
                             @if(isset($pickLoc[$item->detail_id])) data-picked-loc="1" @endif>
                         <input type="hidden" class="form-control"  name="goods_out_order_detail_id[]" value="{{$item->detail_id}}" />
                
