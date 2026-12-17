@@ -21156,7 +21156,8 @@ if (empty($currencyId)) {
         $goods_out->user_id = Auth::user()->id;
         $goods_out->store_id = $order->store_id;
         $goods_out->so_to_sale = 1;
-        $goods_out->so_reference = implode(',', $so_refrense_parts);
+        // (2026-12-17) each order once: two delivery notes of one order gave "SO0001,SO0001"
+        $goods_out->so_reference = implode(',', array_values(array_unique(array_filter($so_refrense_parts))));
         $goods_out->pick_list = 1;
         $goods_out->pick_list_id = $picklist;
         // ✅ (2026-10-21): lines picked in the app carry their own location, so
