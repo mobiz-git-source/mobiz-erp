@@ -50411,27 +50411,7 @@ $currencyDecimals = \App\Models\Currancy::Store()
         ->whereNull('deleted_at')
         ->value('no_of_decimals') ?? 2;
     // ==================== PART 1: PURCHASE EXPENSES ====================
-    $purchaseQuery = Purchase::with(['warehouse', 'supplier', 'detail'])
-        ->Store()
-        ->where('status', 2)
-        ->whereBetween('in_date', [$fromDate, $toDate]);
-
-    if ($request->supplier_id) {
-        $purchaseQuery->where('supplier_id', $request->supplier_id);
-    }
-
-    // Filter by expense product type (Service, Asset, Expense)
-    $purchaseQuery->whereHas('detail', function ($q) use ($request) {
-        $q->whereHas('product', function ($p) use ($request) {
-            $p->whereIn('product_type', ['Service', 'Asset', 'Expense']);
-            if ($request->product_id) {
-                $p->where('id', $request->product_id);
-            }
-        });
-    });
-
-    $purchases = $purchaseQuery->orderBy('id', 'DESC')->get();
-
+    // (2026-12-17) the purchases and payments were each queried twice (once unused); now once, inside the source check
     // Transform purchase data to unified expense format
    $purchaseExpenses = [];
 
@@ -50481,26 +50461,6 @@ if (!$source || $source == 'purchase') {
 }
 
     // ==================== PART 2: PAYMENT EXPENSES (No details table) ====================
-    $paymentQuery = AccountsPayment::query()
-        ->where('store_id', $storeId)
-        ->where('account_type', 'Expense')
-        ->whereBetween('in_date', [$fromDate, $toDate]);
-
-    // Filter by supplier/party
-    if ($request->supplier_id) {
-        $paymentQuery->where('gl_id', $request->supplier_id);
-    }
-
-    // Filter by expense name (using narration field)
-    if ($request->product_id) {
-        $product = Product::find($request->product_id);
-        if ($product) {
-            $paymentQuery->where('narration', 'like', '%' . $product->name . '%');
-        }
-    }
-
-    $payments = $paymentQuery->orderBy('id', 'DESC')->get();
-
     // Transform payment data to unified expense format (No details table)
     $paymentExpenses = [];
 
@@ -50521,22 +50481,11 @@ if (!$source || $source == 'payment') {
     // }
 
     $payments = $paymentQuery->orderBy('id', 'DESC')->get();
+    // (2026-12-17) expense names in one query (was Product::find per payment: 2,500+ queries for company 16)
+    $expenseNames = Product::whereIn('id', $payments->pluck('gl_id')->filter()->unique()->values())->pluck('name', 'id');
 
     foreach ($payments as $payment) {
-
-        $partyName = 'N/A';
-        if ($payment->gl_id) {
-            if ($payment->account_type == 'Supplier') {
-                $supplier = Supplier::where('id', $payment->gl_id)->first();
-                $partyName = $supplier->name ?? 'N/A';
-            } elseif ($payment->account_type == 'Employee') {
-                $employee = Payroll::find($payment->gl_id);
-                $partyName = $employee->name ?? 'N/A';
-            } elseif ($payment->account_type == 'Expense') {
-                $serviceType = Product::find($payment->gl_id);
-                $partyName = $serviceType->name ?? 'N/A';
-            }
-        }
+        $partyName = $payment->gl_id ? ($expenseNames[$payment->gl_id] ?? 'N/A') : 'N/A';
 
         $taxableAmount = $payment->local_amount ?? 0;
         $vatAmount = $payment->vat_amount ?? 0;
@@ -80880,6 +80829,33 @@ public function production_costSheetReport(Request $request)
 
     $productions = $query->orderBy('id', 'DESC')->Store()->get();
 
+    // (2026-12-17) cost sources for every production at once (was one query per cost line, plus material cost and
+    // purchase look-ups: 1,000+ queries for company 16). First posting per production + component, as before.
+    $costSources = [];
+    foreach ($productions->pluck('id')->chunk(500) as $ids) {
+        $rows = DB::table('account_transactions as at')
+            ->join('production_detail as pd', 'pd.id', '=', 'at.production_detail_id')
+            ->where('at.transaction_type', 'Production')
+            ->whereIn('at.transaction_id', $ids->values())
+            ->whereNull('at.deleted_at')
+            ->whereNotNull('at.production_detail_id')
+            ->orderBy('at.id')
+            ->get(['at.transaction_id', 'pd.bom_product_id', 'at.cost_source']);
+        foreach ($rows as $r) {
+            $k = $r->transaction_id . ':' . $r->bom_product_id;
+            if (!array_key_exists($k, $costSources)) $costSources[$k] = $r->cost_source;
+        }
+    }
+    $mcIds = [];
+    foreach (array_filter($costSources) as $cs) {
+        if (!preg_match('/\(([^)]+)\)/', $cs) && preg_match('/MaterialCost#(\d+)/', $cs, $m)) $mcIds[] = (int) $m[1];
+    }
+    $mcRows = $mcIds ? DB::table('material_costs')->whereIn('id', array_unique($mcIds))->get(['id', 'reference_type', 'purchase_id'])->keyBy('id') : collect();
+    $mcPurchaseNos = $mcRows->isNotEmpty()
+        ? DB::table('purchase')->whereIn('id', $mcRows->pluck('purchase_id')->filter()->unique()->values())->pluck('invoice_no', 'id')
+        : collect();
+    $dec = $this->production_currencyDecimals();
+
     // Process each production for cost sheet
     foreach ($productions as $production) {
         $production->quantity_kg = $this->production_convertProductQtyToKg(
@@ -80902,14 +80878,7 @@ public function production_costSheetReport(Request $request)
 
         // Enrich productionCosts with source information
         foreach ($production->productionCosts as $pc) {
-            $costSource = DB::table('account_transactions as at')
-                ->join('production_detail as pd', 'pd.id', '=', 'at.production_detail_id')
-                ->where('at.transaction_type', 'Production')
-                ->where('at.transaction_id', $production->id)
-                ->whereNull('at.deleted_at')
-                ->whereNotNull('at.production_detail_id')
-                ->where('pd.bom_product_id', $pc->item_id)
-                ->value('at.cost_source');
+            $costSource = $costSources[$production->id . ':' . $pc->item_id] ?? null;
 
             if ($costSource) {
                 $invoice = null;
@@ -80917,19 +80886,19 @@ public function production_costSheetReport(Request $request)
                     $invoice = $m[1];
                 } elseif (preg_match('/MaterialCost#(\d+)/', $costSource, $m)) {
                     $mcId = (int) $m[1];
-                    $mcRow = DB::table('material_costs')->where('id', $mcId)->first(['reference_type','purchase_id']);
+                    $mcRow = $mcRows[$mcId] ?? null;
                     if ($mcRow && $mcRow->reference_type === 'manual') {
                         $invoice = 'Manual Entry';
                     } elseif ($mcRow && $mcRow->reference_type === 'purchase' && $mcRow->purchase_id) {
-                        $invoice = DB::table('purchase')->where('id', $mcRow->purchase_id)->value('invoice_no') ?? ('MC#' . $mcId);
+                        $invoice = $mcPurchaseNos[$mcRow->purchase_id] ?? ('MC#' . $mcId);
                     } else {
                         $invoice = 'MC#' . $mcId;
                     }
                 }
                 $unitName = optional($pc->unit)->name;
                 $pc->source_reference = $invoice
-                    ? $invoice . ' | Unit Cost ' . number_format($pc->unit_cost, $this->production_currencyDecimals()) . ' | Unit ' . ($unitName ?? 'N/A')
-                    : 'Unit Cost ' . number_format($pc->unit_cost, $this->production_currencyDecimals());
+                    ? $invoice . ' | Unit Cost ' . number_format($pc->unit_cost, $dec) . ' | Unit ' . ($unitName ?? 'N/A')
+                    : 'Unit Cost ' . number_format($pc->unit_cost, $dec);
                 $pc->source = str_contains($costSource, 'MaterialCost') ? 'Material Cost' : 'Production Cost';
             }
         }
@@ -92594,13 +92563,27 @@ public function production_deleteUnit($id)
         // document lines: by product id, and by unit row id as getUnitTransactionSummary() counts them
         $unitRows = ProductDetail::whereIn('product_id', $ids)->pluck('product_id', 'id');
         $keys = array_merge($ids, $unitRows->keys()->all());
-        foreach ([GoodsOutDetail::class, GoodsOutOrderDetail::class, PurchaseDetail::class] as $m) {
-            foreach ($m::whereIn('item_id', $keys)->distinct()->pluck('item_id') as $x) {
+        // (2026-12-17) one index probe per key (LIMIT 1 each): DISTINCT over IN(...) read every sales line of
+        // the page's items, 2-3.5 s on the product list for company 16
+        foreach (['goods_out_detail', 'goods_out_order_detail', 'purchase_detail'] as $t) {
+            foreach ($this->production_keysPresent($t, $keys) as $x) {
                 if (in_array((int) $x, $ids, true)) $used[(int) $x] = true;
                 if (isset($unitRows[$x])) $used[(int) $unitRows[$x]] = true;
             }
         }
         return array_keys($used);
+    }
+
+    /** Which of $keys appear as item_id on a live (not deleted) row of $table: one LIMIT 1 probe each. */
+    private function production_keysPresent(string $table, array $keys): array
+    {
+        $keys = array_values(array_unique(array_map('intval', $keys)));
+        $found = [];
+        foreach (array_chunk($keys, 200) as $part) {
+            $sql = implode(' UNION ALL ', array_map(fn () => "(SELECT item_id FROM `$table` WHERE item_id = ? AND deleted_at IS NULL LIMIT 1)", $part));
+            foreach (DB::select($sql, $part) as $r) $found[] = (int) $r->item_id;
+        }
+        return $found;
     }
 
     private function production_productHasTransactions(Product $product)
@@ -133971,6 +133954,14 @@ public function custLedger_showReport(Request $request)
         $total_debit = 0;
         $total_credit = 0;
 
+        // (2026-12-17) PDC records for all the lines in one query (was one per line, each a full scan of pdc_realisation)
+        $pdcByRef = [];
+        foreach ($customerTransactions->pluck('invoice_no')->filter()->unique()->chunk(500) as $refs) {
+            foreach (\DB::table('pdc_realisation')->whereIn('reference_no', $refs->values())->whereNull('deleted_at')->orderBy('id')->get() as $pr) {
+                $pdcByRef[strtoupper(trim($pr->reference_no))] ??= $pr;
+            }
+        }
+
         foreach ($customerTransactions as $res) {
 
             $debit  = $res->amount > 0 ? $res->amount : 0;
@@ -133981,10 +133972,7 @@ public function custLedger_showReport(Request $request)
             $pdcAmount = 0;
             $pdcNarration = '';
 
-            $pdcRecord = \DB::table('pdc_realisation')
-                ->where('reference_no', $res->invoice_no)
-                ->whereNull('deleted_at')
-                ->first();
+            $pdcRecord = $pdcByRef[strtoupper(trim((string) $res->invoice_no))] ?? null;
 
             if ($pdcRecord) {
                 if ($pdcRecord->status != '2') {
@@ -134076,13 +134064,9 @@ public function custLedger_showReport(Request $request)
         $customerTransactions = $transactions[$customer->id] ?? collect();
         $op = $openingData[$customer->id] ?? null;
 
-        $opening = 0;
-        if ($op) {
-           $opening =
-    ($op->debit_amount - $op->debit_paid)
-    -
-    (abs($op->credit_amount) - $op->credit_paid);
-        }
+        // (2026-12-17) the opening query returns opening_balance only; the old debit/credit fields did not exist, so
+        // every customer's opening showed 0 in the all-customers ledger
+        $opening = (float) ($op->opening_balance ?? 0);
 
         $processedTransactions = [];
         $total_debit = 0;
@@ -140579,7 +140563,11 @@ public function acTypeRpt_index(Request $request)
 
             // Opening balance (before from_date)
             // (2026-12-09) DR and CR in one pass (were two full scans of the company's postings: 11 s for company 16)
-            $op = AccountTransactions::whereIn('account_id', $accountIds)
+            // (2026-12-17) read only the covering index (store, deleted, account, in_date, dr, cr): the planner went by
+            // idx_at_account and fetched every posting row (3.1 s for company 16)
+            $op = AccountTransactions::when($this->acTypeRpt_hasIndex('idx_at_tb_cover'),
+                    fn ($q) => $q->from(DB::raw('`account_transactions` FORCE INDEX (`idx_at_tb_cover`)')))
+                ->whereIn('account_id', $accountIds)
                 ->when(!$legacyDates, fn ($q) => $q->where('in_date', '<', $from_date_op))
                 ->when($legacyDates, fn ($q) => $q->whereRaw("(
                     STR_TO_DATE(in_date, '%d-%m-%Y') < ? OR
@@ -140620,6 +140608,13 @@ $currencyDecimals = \App\Models\Currancy::Store()
  * (2026-12-12) does the company have postings whose in_date is written dd-mm-yyyy (old imports)? Those need the slow
  * STR_TO_DATE filter; everything the system writes now is yyyy-mm-dd. Checked once a day per company.
  */
+private function acTypeRpt_hasIndex(string $name): bool
+{
+    return (bool) \Cache::remember('at_index_' . $name, 86400, fn () =>
+        DB::table('information_schema.statistics')->where('table_schema', DB::raw('DATABASE()'))
+            ->where('table_name', 'account_transactions')->where('index_name', $name)->exists() ? 1 : 0);
+}
+
 private function acTypeRpt_hasLegacyDates(): bool
 {
     $store = (int) (Auth::user()->store_id ?? 0);
@@ -140731,7 +140726,9 @@ public function journalRpt_getReferenceNos(Request $request)
                       ->orWhere('narration', 'like', '%' . $search . '%');
                 });
             })
-            ->orderByDesc('id')
+            // (2026-12-17) newest by date, read backwards along idx_at_store_date (store_id, date [, id]) and stopping at 600;
+            // ordering by id alone sorted all the company's postings first (3.5 s for company 16)
+            ->orderByDesc('date')->orderByDesc('id')
             ->limit(600)
             ->get(['reference_no', 'narration']);
 
