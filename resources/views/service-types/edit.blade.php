@@ -34,6 +34,10 @@
             </ul>
           </div><br />
           @endif
+          {{-- (2026-12-17) the save's own messages: a refused save (e.g. the Expense GL lock) came back to this page
+               with no message, so it looked as if the new tax was not kept --}}
+          @if (session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
+          @if (session('info'))<div class="alert alert-info">{{ session('info') }}</div>@endif
           
         </div>
         <form action="{{ route('expense-type.update', $serviceType->id) }}" method="post">
@@ -91,8 +95,19 @@
                         <div class="form-group row">
                           <label class="col-sm-2 col-form-label required">Expense Gl </label>
                           <div class="col-sm-9">
-                        <select class="form-control form-control-lg gl-select" id="expense_gl_id" name="expense_gl_id">
+                        {{-- (2026-12-17) the current GL is always an option (it can be an account no longer in the Expense list;
+                             it showed NULL, the save then counted as a GL change and the lock refused it), and once the
+                             type has postings the GL is fixed here and sent as it is --}}
+                        @php $curGl = $serviceType->expense_gl_id ? \App\Models\AccountHead::find($serviceType->expense_gl_id) : null; @endphp
+                        @if(!empty($glLocked))
+                          <input type="hidden" name="expense_gl_id" value="{{ $serviceType->expense_gl_id }}">
+                          <small class="text-muted d-block mb-1">{{ $glLockMessage }}</small>
+                        @endif
+                        <select class="form-control form-control-lg gl-select" id="expense_gl_id" {{ !empty($glLocked) ? 'disabled' : 'name=expense_gl_id' }}>
                           <option value="0" {{ empty($serviceType->expense_gl_id) || $serviceType->expense_gl_id == 0 ? 'selected' : '' }}>NULL</option>
+    @if($curGl && !$expenseAccounts->contains('id', $curGl->id))
+        <option value="{{ $curGl->id }}" selected>{{ $curGl->Code }} - {{ $curGl->name }}</option>
+    @endif
 
     {{-- Account options --}}
     @foreach($expenseAccounts as $account)
