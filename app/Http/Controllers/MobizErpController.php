@@ -88709,10 +88709,22 @@ public function production_printJobUpdateProgress(Request $request, $id)
             $orderNames = Product::whereIn('id', $orders->pluck('product_id'))->pluck('name', 'id');
         }
 
+        // (2026-12-17) batches each component line used (in the line's unit), shown in the Batches column
+        $usedLots = [];
+        if ($production && $this->production_paIsCorrection($pa->type) && $production->production_store) {
+            foreach ($items as $it) {
+                if ($it->line_type !== 'component' || !empty($it->is_added)) continue;
+                $f = $this->production_paUnitFactor($it->item_id, $it->unit_id) ?: 1;
+                $usedLots[$it->id] = array_map(fn ($l) => ['batch' => $l['batch'], 'expiry' => $l['expiry'], 'qty' => round($l['base'] / $f, 3)],
+                    $this->production_paLots((object) ['id' => 0], $production, $it->item_id, $production->production_store, 'production'));
+            }
+        }
+
         return view('production.adjustment.view', [
             'pa'          => $pa,
             'types'       => self::PA_TYPES,
             'items'       => $items,
+            'usedLots'    => $usedLots,
             'production'  => $production,
             'names'       => $names,
             'units'       => $units,
