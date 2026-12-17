@@ -88412,6 +88412,33 @@ public function production_printJobUpdateProgress(Request $request, $id)
         ]);
     }
 
+    /**
+     * (2026-12-17) Batch picker for quantity correction / cancel (as on production confirm): without ?batch the recent
+     * batches that have confirmed productions (newest first, searchable); with ?batch its confirmed productions.
+     */
+    public function production_paBatches(Request $request)
+    {
+        $this->production_paAuthorize();
+        $sid = Auth::user()->store_id;
+        if ($request->filled('batch')) {
+            $rows = DB::table('production_master as p')->leftJoin('products as pr', 'pr.id', '=', 'p.product_id')
+                ->leftJoin('work_center as w', 'w.id', '=', 'p.work_center_id')
+                ->where('p.store_id', $sid)->where('p.batch_no', $request->batch)->where('p.status', 2)->whereNull('p.deleted_at')
+                ->orderBy('p.id')
+                ->get(['p.invoice_no', 'p.quantity', 'p.in_date', 'pr.name as product', 'w.name as work_center']);
+            return response()->json(['rows' => $rows]);
+        }
+        $q = trim((string) $request->q);
+        $rows = DB::table('production_master')->where('store_id', $sid)->where('status', 2)->whereNull('deleted_at')
+            ->whereNotNull('batch_no')->where('batch_no', '<>', '')
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('batch_no', 'like', "%$q%")->orWhere('invoice_no', 'like', "%$q%")))
+            ->when($q === '', fn ($w) => $w->where('in_date', '>=', now()->subDays(45)->toDateString()))
+            ->groupBy('batch_no')
+            ->selectRaw('batch_no, MAX(in_date) AS in_date, COUNT(*) AS n, MAX(id) AS last_id')
+            ->orderByDesc('last_id')->limit(60)->get();
+        return response()->json(['rows' => $rows]);
+    }
+
     public function production_paStore(Request $request)
     {
         $this->production_paAuthorize();

@@ -1067,6 +1067,7 @@ Route::get('production-adjustment', [MobizErpController::class, 'production_paIn
 Route::get('production-adjustment/create', [MobizErpController::class, 'production_paCreate'])->name('production.adjustment.create');
 Route::post('production-adjustment', [MobizErpController::class, 'production_paStore'])->name('production.adjustment.store');
 Route::post('production-adjustment/work-center', [MobizErpController::class, 'production_paMoveWorkCenter'])->name('production.adjustment.workcenter');
+Route::get('production-adjustment/batches', [MobizErpController::class, 'production_paBatches'])->name('production.adjustment.batches');
 Route::get('production-adjustment/{id}', [MobizErpController::class, 'production_paView'])->name('production.adjustment.view');
 Route::put('production-adjustment/{id}/lines', [MobizErpController::class, 'production_paSaveLines'])->name('production.adjustment.lines');
 Route::post('production-adjustment/{id}/post', [MobizErpController::class, 'production_paPost'])->name('production.adjustment.post');

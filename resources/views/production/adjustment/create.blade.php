@@ -14,6 +14,19 @@
     .pa-panel { display:none; }
     .pa-panel.active { display:block; }
     @media (max-width: 768px) { .pa-types { grid-template-columns:1fr; } }
+    /* (2026-12-17) batch picker */
+    @media (min-width: 1200px) { .prod-form .span-9 { grid-column: span 9; } }
+    .pa-batch { display:flex; gap:8px; align-items:center; }
+    .pa-batch select { flex:1; }
+    .pa-plist { margin-top:8px; border:1px solid #e5e7eb; border-radius:8px; max-height:300px; overflow:auto; display:none; }
+    .pa-plist table { width:100%; border-collapse:collapse; font-size:13px; }
+    .pa-plist th { position:sticky; top:0; background:#f8fafc; color:#64748b; font-size:11px; text-transform:uppercase; letter-spacing:.03em; text-align:left; padding:6px 10px; border-bottom:1px solid #e5e7eb; }
+    .pa-plist td { padding:6px 10px; border-bottom:1px solid #f1f5f9; }
+    .pa-plist td.num { text-align:right; font-variant-numeric:tabular-nums; }
+    .pa-plist tr.pick { cursor:pointer; }
+    .pa-plist tr.pick:hover td { background:#eef2ff; }
+    .pa-plist tr.on td { background:#e0e7ff; font-weight:600; }
+    .pa-hint { font-size:12px; color:#6b7280; margin-top:4px; }
 </style>
 <div class="main-panel mz-panel">
   <div class="content-wrapper">
@@ -68,7 +81,16 @@
                                 {{-- correction --}}
                                 <div class="pf-field span-3 pa-panel" data-for="correction correction_nostock cancel_nostock">
                                     <label class="required">Production No</label>
-                                    <input type="text" class="form-control" name="production_no" value="{{ old('production_no') }}" placeholder="e.g. PD31216" autocomplete="off">
+                                    <input type="text" class="form-control" name="production_no" id="pa_prod_no" value="{{ old('production_no') }}" placeholder="e.g. PD31216" autocomplete="off">
+                                    <div class="pa-hint">Type it, or pick it from its batch.</div>
+                                </div>
+                                {{-- (2026-12-17) pick from the batch, as on production confirm --}}
+                                <div class="pf-field span-9 pf-wide pa-panel" data-for="correction correction_nostock cancel_nostock">
+                                    <label>Batch</label>
+                                    <div class="pa-batch">
+                                        <select class="form-control" id="pa_batch"><option value="">Select a batch</option></select>
+                                    </div>
+                                    <div class="pa-plist" id="pa_plist"><table><thead><tr><th>Production No</th><th>Product</th><th>Work center</th><th>Date</th><th style="text-align:right">Qty</th></tr></thead><tbody></tbody></table></div>
                                 </div>
 
                                 {{-- late --}}
@@ -152,6 +174,38 @@
         });
     });
     sync();
+
+    // (2026-12-17) batch picker: recent batches with confirmed productions (search by batch or production no),
+    // then the batch's productions; a click fills Production No
+    var url = @json(route('production.adjustment.batches'));
+    var $ = window.jQuery, sel = $('#pa_batch'), list = document.getElementById('pa_plist'), no = document.getElementById('pa_prod_no');
+    function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+    function fmt(d) { if (!d) return ''; var p = String(d).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : d; }
+    sel.select2({
+        width: '100%', placeholder: 'Select a batch', allowClear: true,
+        ajax: { url: url, dataType: 'json', delay: 200,
+            data: function (p) { return { q: p.term || '' }; },
+            processResults: function (d) { return { results: d.rows.map(function (r) {
+                return { id: r.batch_no, text: r.batch_no + '  ·  ' + fmt(r.in_date) + '  ·  ' + r.n + ' production' + (r.n == 1 ? '' : 's') };
+            }) }; } }
+    });
+    sel.on('change', function () {
+        var b = sel.val(), tb = list.querySelector('tbody');
+        if (!b) { list.style.display = 'none'; return; }
+        tb.innerHTML = '<tr><td colspan="5">Loading…</td></tr>'; list.style.display = 'block';
+        fetch(url + '?batch=' + encodeURIComponent(b), { headers: { 'Accept': 'application/json' } }).then(function (r) { return r.json(); }).then(function (d) {
+            if (!d.rows.length) { tb.innerHTML = '<tr><td colspan="5">No confirmed productions in this batch.</td></tr>'; return; }
+            tb.innerHTML = d.rows.map(function (r) {
+                return '<tr class="pick' + (r.invoice_no === no.value.trim() ? ' on' : '') + '" data-no="' + esc(r.invoice_no) + '"><td>' + esc(r.invoice_no) + '</td><td>' + esc(r.product) + '</td><td>' + esc(r.work_center || '') + '</td><td>' + fmt(r.in_date) + '</td><td class="num">' + esc(Number(r.quantity).toLocaleString(undefined, { maximumFractionDigits: 3 })) + '</td></tr>';
+            }).join('');
+        }).catch(function () { tb.innerHTML = '<tr><td colspan="5">Could not load the batch. Try again.</td></tr>'; });
+    });
+    list.addEventListener('click', function (e) {
+        var tr = e.target.closest('tr.pick'); if (!tr) return;
+        no.value = tr.dataset.no;
+        list.querySelectorAll('tr.on').forEach(function (x) { x.classList.remove('on'); });
+        tr.classList.add('on');
+    });
 })();
 </script>
 @endsection
