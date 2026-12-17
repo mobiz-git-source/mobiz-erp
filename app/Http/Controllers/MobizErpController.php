@@ -2447,7 +2447,9 @@ if (!$customer || $customer->receivable_gl_id === null || $customer->receivable_
 if ($storeSettings->account_posting == 'Yes') {
 $accountHead=AccountHead::where('store_id',$groupChequeCollection->store_id)->where('is_pdc_receivable', 1)->first();
 
-$totalAmount=$groupChequeCollection->amount;
+// (2026-12-17) rounded like the credits (allocations + round off), which are entered to the currency decimals:
+// GR3235 was received as 1,514.693 and posted PDC Dr 1,514.693 against 1,514.690 of credits
+$totalAmount=round((float) $groupChequeCollection->amount, $this->currencyDecimals());
 if($accountHead)
 {     
 AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $groupChequeCollection->in_date, $accountHead->id, $groupChequeCollection->id, null, 'ChequeCollection', $totalAmount, null,$groupChequeCollection->narration);
@@ -2669,6 +2671,12 @@ AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $
                  $drTotal += abs($request->round_off);
                 }
             }
+        }
+
+        // (2026-12-17) never leave an unbalanced entry: Dr must equal Cr to the fil, or nothing is saved
+        if ($storeSettings->account_posting == 'Yes' && $drTotal > 0 && abs(round($drTotal - $crTotal, 3)) >= 0.001) {
+            throw new \Exception('Not saved: the entry does not balance (Dr ' . number_format($drTotal, 3) . ', Cr ' . number_format($crTotal, 3)
+                . '). Check the cheque amount, the allocations and the round off.');
         }
 
      }); 
@@ -3493,8 +3501,9 @@ $tolerance = pow(10, -$currencyDecimals);
     }
 
     $newCollection->payment_type = $request->customer_type;
-    $newCollection->amount = $request->amount;
-    $newCollection->bank_charge = $request->bank_charge ?? 0;
+    // (2026-12-17) amounts to the currency decimals (GR3235 was saved as 1,514.693)
+    $newCollection->amount = round((float) $request->amount, $this->currencyDecimals());
+    $newCollection->bank_charge = round((float) ($request->bank_charge ?? 0), $this->currencyDecimals());
     $newCollection->payment_channel_id = $request->payment_channel_id ?? null;
     $newCollection->bank_reference = $request->bank_reference ?? null;   // for a cheque: the customer's bank (same column the app uses)
     $newCollection->cheque_date = $request->cheque_date ?? null;
