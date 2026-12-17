@@ -100,6 +100,21 @@ class DeliveriesController extends Controller
                 ->where('o.status', '!=', 0)->where('o.close_status', 0)
                 ->orderByDesc('dn.id')->get($dnCols);
 
+            // (2026-12-17) each delivery note's own value: its pick lines' delivered qty at the order line's price (incl. VAT).
+            // The order's whole value was shown on every note, so two notes of one order looked like twice the order
+            $dnVal = [];
+            $pls = $dns->pluck('picklist_id')->filter()->unique()->values();
+            if ($pls->isNotEmpty()) {
+                $qty = Schema::hasColumn('pick_list_detail', 'delivered_qty') ? 'COALESCE(d.delivered_qty, d.quantity)' : 'd.quantity';
+                foreach ($pls->chunk(1000) as $ch) {
+                    $rows = DB::table('pick_list_detail as d')->join('goods_out_order_detail as l', 'l.id', '=', 'd.so_detail_id')
+                        ->whereIn('d.goods_out_id', $ch->values())->whereNull('d.deleted_at')->where('d.status', 1)
+                        ->groupBy('d.goods_out_id', 'd.so_id')
+                        ->selectRaw("d.goods_out_id pl, d.so_id so, SUM($qty * COALESCE(l.amount, 0) / NULLIF(l.quantity, 0)) v")->get();
+                    foreach ($rows as $x) $dnVal[$x->pl . '|' . $x->so] = (float) $x->v;
+                }
+            }
+
             $names = function ($ids, $table) { return DB::table($table)->whereIn('id', collect($ids)->filter()->unique()->values()->all() ?: [0])->pluck('name', 'id'); };
             $cust = DB::table('customers')->whereIn('id', $pick->pluck('customer_id')->merge($deliver->pluck('customer_id'))->merge($dns->pluck('customer_id'))->filter()->unique()->values()->all() ?: [0])
                 ->get(['id', 'name', 'code'])->keyBy('id');
@@ -124,7 +139,7 @@ class DeliveriesController extends Controller
                 $row = ['id' => $r->id, 'dn' => $r->dn_no, 'date' => $d($r->in_date), 'so_id' => $r->so_id, 'so' => $r->so_no, 'pl_id' => $r->picklist_id, 'pl' => $r->pl_no,
                     'customer' => $c->name ?? '—', 'code' => $c->code ?? null, 'user_id' => (int) $r->user_id, 'user' => $users[$r->user_id] ?? null,
                     'driver_id' => (int) $r->driver_id, 'driver' => $r->driver_id ? ($users[$r->driver_id] ?? null) : null, 'due' => $d($r->schedule_date),
-                    'delivered' => (int) $r->deliverd === 1, 'value' => (float) $r->grand_total, 'key' => $r->so_id . '|' . $r->id . '|' . $r->picklist_id];
+                    'delivered' => (int) $r->deliverd === 1, 'value' => round($dnVal[$r->picklist_id . '|' . $r->so_id] ?? (float) $r->grand_total, 2), 'order_value' => (float) $r->grand_total, 'key' => $r->so_id . '|' . $r->id . '|' . $r->picklist_id];
                 $out['invoice'][] = $row;
                 if (!$row['delivered'] && empty($r->invoice_id)) $out[$r->schedule_date ? 'out' : 'schedule'][] = $row;
             }
@@ -180,7 +195,7 @@ class DeliveriesController extends Controller
             'kpi' => [
                 'today' => $outRows->filter(fn ($r) => $r['due'] === $today)->count(),
                 'late' => $outRows->filter(fn ($r) => $r['due'] && $r['due'] < $today)->count(),
-                'inv_v' => round(collect($all['invoice'])->unique('so_id')->sum('value'), $dec),
+                'inv_v' => round(collect($all['invoice'])->sum('value'), $dec),
                 'unpicked' => collect($all['deliver'])->where('picked', false)->count(),
             ],
         ]);

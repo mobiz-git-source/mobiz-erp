@@ -20670,7 +20670,7 @@ $toDate = $request->to_date ?? date('Y-m-d');
             }
             $results = GoodsOutOrder::with(['van','user','customer','picklist','details'])
              ->join('delivery_note as dn', 'goods_out_order.id', '=', 'dn.so_id')
-              ->select('goods_out_order.*', 'dn.invoice_no as delivery_note_invoice','dn.id as delivery_note_id')   // Optional: select what you want
+              ->select('goods_out_order.*', 'dn.invoice_no as delivery_note_invoice','dn.id as delivery_note_id', 'dn.picklist_id as delivery_note_picklist')
             ->store() // Assuming this is a local scope for filtering store
             ->whereIn('goods_out_order.id', $goodsOutOrderIds)
             ->whereIn('dn.id', $deliveryNoteIds)   // (2026-11-18) an order can have several delivery notes: only the chosen ones
@@ -20705,6 +20705,7 @@ $toDate = $request->to_date ?? date('Y-m-d');
                 'goods_out_order_detail.product_type as product_type_id',
                 'pick_list.invoice_no as picklistNo',
                 'pick_list.id as picklistID',
+                'pick_list_detail.id as pick_line_id',
                 'product_setup.inventory_required',
                 'product_setup.cogs_required',
                 // (2026-11-18) the quantity of THIS delivery (several deliveries per order): the delivered qty
