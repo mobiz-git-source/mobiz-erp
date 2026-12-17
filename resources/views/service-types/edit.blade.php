@@ -79,8 +79,9 @@
                            <option value="{{ $tx->id }}" {{ $tx->id == $serviceType->tax_id ? 'selected' : '' }}>
           {{ $tx->name }}
         </option>
-                    
                    @endforeach
+                   {{-- (2026-12-17) No VAT: the company's 0% tax is made on save when it has none --}}
+                   @if(!$tax->contains(fn ($x) => (float) $x->percentage == 0))<option value="novat">No VAT (0%)</option>@endif
                        </select>
                           </div>
                         </div>
