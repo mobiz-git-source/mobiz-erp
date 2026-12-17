@@ -37,6 +37,14 @@
             {{ csrf_field() }}
             @method('PUT')
 <input type="hidden" name="idempotency_token" value="{{ \Illuminate\Support\Str::uuid() }}">
+            {{-- (2026-12-17) once the type has postings its GLs and kind are fixed (the server refuses a change too) --}}
+            @php $lk = !empty($glLocked); @endphp
+            @if($lk)
+              <div class="alert alert-warning py-2"><i class="mdi mdi-lock-outline"></i> {{ $glLockMessage }} Name, unit and tax can still change.</div>
+              <input type="hidden" name="assetAccounts_gl_id" value="{{ $assetType->assetAccounts_gl_id }}">
+              <input type="hidden" name="accrual_gl_id" value="{{ $assetType->accrual_gl_id }}">
+              <input type="hidden" name="asset_type" value="{{ $assetType->asset_type }}">
+            @endif
             <div class="row">
 
               {{-- Name --}}
@@ -76,6 +84,7 @@
                           {{ $tx->name }}
                         </option>
                       @endforeach
+                      @if(!$tax->contains(fn ($x) => (float) $x->percentage == 0))<option value="novat">No VAT (0%)</option>@endif
                     </select>
                   </div>
                 </div>
@@ -86,7 +95,7 @@
                 <div class="form-group row">
                   <label class="col-sm-2 col-form-label required">Asset GL</label>
                   <div class="col-sm-9">
-                    <select class="form-control form-control-lg gl-select" id="assetAccounts_gl_id" name="assetAccounts_gl_id" required>
+                    <select class="form-control form-control-lg gl-select" id="assetAccounts_gl_id" {{ $lk ? 'disabled' : 'name=assetAccounts_gl_id required' }}>
                       <option value="">Select</option>
                       @foreach($assetAccounts as $account)
                         <option value="{{ $account->id }}" {{ $account->id == $assetType->assetAccounts_gl_id ? 'selected' : '' }}>
@@ -102,7 +111,7 @@
                 <div class="form-group row">
                   <label class="col-sm-2 col-form-label required">Asset Type</label>
                   <div class="col-sm-9">
-                    <select class="form-control" name="asset_type" id="asset_type" required>
+                    <select class="form-control" id="asset_type" {{ $lk ? 'disabled' : 'name=asset_type required' }}>
                       <option value="Current" {{ $assetType->asset_type == 'Current' ? 'selected' : '' }}>Current</option>
                       <option value="Non Current" {{ $assetType->asset_type == 'Non Current' ? 'selected' : '' }}>Non Current</option>
                       <option value="Employee" {{ $assetType->asset_type == 'Employee' ? 'selected' : '' }}>Employee</option>
@@ -116,7 +125,7 @@
                 <div class="form-group row">
                   <label class="col-sm-2 col-form-label required" id="accrualLabel">Expense GL</label>
                   <div class="col-sm-9">
-                    <select class="form-control form-control-lg gl-select" id="accrual_gl_id" name="accrual_gl_id" required>
+                    <select class="form-control form-control-lg gl-select" id="accrual_gl_id" {{ $lk ? 'disabled' : 'name=accrual_gl_id required' }}>
                       <option value="">Select</option>
                       @foreach($accrualAccounts as $acc)
                         <option value="{{ $acc->id }}" {{ $acc->id == $assetType->accrual_gl_id ? 'selected' : '' }}>
@@ -219,7 +228,7 @@ $(function () {
     const assetType = $('#asset_type').val();
     const accrualValue = $('#accrual_gl_id').val();
     
-    if (assetType !== 'General' && !accrualValue) {
+    if (assetType !== 'General' && !accrualValue && !$('#accrual_gl_id').prop('disabled')) {
       e.preventDefault();
       alert('Accrual GL is required for selected asset type');
       $('#accrual_gl_id').focus();
