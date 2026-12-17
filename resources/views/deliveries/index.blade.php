@@ -184,10 +184,10 @@
       row: function (r) { return ck(r) + '<td><b>' + esc(r.dn) + '</b><small>' + fmtD(r.date) + '</small></td><td>' + soLink(r) + '<small>' + esc(r.pl || '') + '</small></td><td>' + cust(r) + '</td><td>' + esc(r.user || '—') + '</td><td><div class="dv-rb">' + cancelBtn(r) + '</div></td>'; } },
     out: { head: ['<th class="ck"><input type="checkbox" id="dvAll"></th>', '<th class="sortable" data-k="due">Delivery</th>', '<th>Driver</th>', '<th class="sortable" data-k="date">Delivery note</th>', '<th>SO</th>', '<th class="sortable" data-k="customer">Customer</th>', '<th></th>'],
       row: function (r) { return ck(r) + '<td>' + due(r) + '</td><td>' + esc(r.driver || '—') + '</td><td><b>' + esc(r.dn) + '</b><small>' + fmtD(r.date) + '</small></td><td>' + soLink(r) + '</td><td>' + cust(r) + '</td><td><div class="dv-rb">' + cancelBtn(r) + '</div></td>'; } },
-    invoice: { head: ['<th class="ck"><input type="checkbox" id="dvAll"></th>', '<th class="sortable" data-k="date">Delivery note</th>', '<th>SO</th>', '<th class="sortable" data-k="customer">Customer</th>', '<th>Delivery</th>', '<th class="n">Order value</th>', '<th></th>'],
+    invoice: { head: ['<th class="ck"><input type="checkbox" id="dvAll"></th>', '<th class="sortable" data-k="date">Delivery note</th>', '<th>SO</th>', '<th class="sortable" data-k="customer">Customer</th>', '<th>Delivery</th>', '<th class="n">Delivery value</th>', '<th></th>'],
       row: function (r) {
         var dl = r.delivered ? '<span class="dv-pill good">delivered</span>' : (r.due ? '<span class="dv-pill blue">' + fmtD(r.due) + (r.driver ? ' · ' + esc(r.driver) : '') + '</span>' : '<span class="dv-pill amber">not scheduled</span>');
-        return ck(r) + '<td><b>' + esc(r.dn) + '</b><small>' + fmtD(r.date) + '</small></td><td>' + soLink(r) + '</td><td>' + cust(r) + '</td><td>' + dl + '</td><td class="n">' + money(r.value) + '</td><td><div class="dv-rb">' + cancelBtn(r) + '</div></td>';
+        return ck(r) + '<td><b>' + esc(r.dn) + '</b><small>' + fmtD(r.date) + '</small></td><td>' + soLink(r) + '</td><td>' + cust(r) + '</td><td>' + dl + '</td><td class="n">' + money(r.value) + (r.order_value && Math.abs(r.order_value - r.value) > 0.01 ? '<small>of order ' + money(r.order_value) + '</small>' : '') + '</td><td><div class="dv-rb">' + cancelBtn(r) + '</div></td>';
       } }
   };
 
@@ -240,7 +240,7 @@
     var c = j.counts || {}, k = j.kpi || {};
     document.querySelectorAll('[data-c]').forEach(function (b) { b.textContent = Number(c[b.dataset.c] || 0).toLocaleString(); });
     var s = { pick: 'confirmed orders', deliver: k.unpicked ? k.unpicked + ' not picked in the app yet' : 'pick lists waiting for a DN',
-      schedule: 'delivery notes without a date', out: (k.late ? k.late + ' late · ' : '') + (k.today || 0) + ' due today', invoice: money(k.inv_v) + ' order value' };
+      schedule: 'delivery notes without a date', out: (k.late ? k.late + ' late · ' : '') + (k.today || 0) + ' due today', invoice: money(k.inv_v) + ' to invoice' };
     document.querySelectorAll('[data-s]').forEach(function (b) { b.textContent = s[b.dataset.s]; b.className = (b.dataset.s === 'out' && k.late) ? 'bad' : ((b.dataset.s === 'deliver' && k.unpicked) ? 'warn' : ''); });
     var rows = j.rows || [], n = COLS[st.tab].head.length;
     $('#dvBody').innerHTML = rows.length ? rows.map(function (r) { return '<tr' + (sel[r.id] ? ' class="picked"' : '') + '>' + COLS[st.tab].row(r) + '</tr>'; }).join('')

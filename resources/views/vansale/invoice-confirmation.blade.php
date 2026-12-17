@@ -426,7 +426,7 @@
 
                   @if(count($results))
                   
-                  @php $lineIndex = 0; @endphp
+                  @php $lineIndex = 0; $shownPickLines = []; @endphp
                   @foreach($results as $key=>$result)
                 
                    <input type="hidden" name="supplier_id" id="supplier_id" class="form-control" value="{{$result->customer_id}}">
@@ -459,7 +459,12 @@
                       <tbody>
                   
                      @foreach($details as $item)
-                   @if($item->goods_out_id == $result->id)
+                   {{-- (2026-12-17) a delivery note shows only its own pick list's lines, each pick line once: with two delivery
+                        notes of one order ticked, every note listed the lines of both and the invoice came out double --}}
+                   @if($item->goods_out_id == $result->id
+                       && (empty($result->delivery_note_picklist) || (int) $item->picklistID === (int) $result->delivery_note_picklist)
+                       && !isset($shownPickLines[$item->pick_line_id]))
+                   @php $shownPickLines[$item->pick_line_id] = true; @endphp
 
                         <tr data-inventory-required="{{ $item->inventory_required ?? 0 }}"
                             data-cogs-required="{{ $item->cogs_required ?? 1 }}"
@@ -563,6 +568,10 @@
                       
                       </tbody>
                     </table>
+                  @endforeach
+                  {{-- (2026-12-17) one summary for the invoice: it sat inside the loop, so two delivery notes gave two
+                       Total / Grand total bars with the same field names (the second posted over the first) --}}
+                  @php $result = $results->first(); @endphp
                 
                 <!-- <button type="button" class="btn btn-primary" id="addComponentRowBtn">Add New Row</button> -->
                   <hr>
@@ -647,7 +656,6 @@
                             <label for="grand_total">Narration:</label>
                             <input type="text" class="form-control" id="narration" name="narration" value="{{ old('narration') }}">
                         </div>
-@endforeach
                 @endif
                                         </div>
                                        
