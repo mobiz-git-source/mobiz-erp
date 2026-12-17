@@ -311,6 +311,12 @@
                                                 <input type="number" step="0.001" min="0" class="form-control form-control-sm pa-new {{ $i->line_type === 'product' ? 'pa-produced' : '' }}" style="text-align:right;"
                                                        name="new_qty[{{ $i->id }}]" value="{{ old('new_qty.' . $i->id, $i->new_qty) }}"
                                                        data-old="{{ $i->old_qty }}" data-row="{{ $i->id }}">
+                                                @if($i->line_type === 'component' && $pa->type === 'correction')
+                                                    {{-- (2026-12-17) batches the extra quantity is taken from (as on production confirm) --}}
+                                                    <input type="hidden" class="pa-pick" name="pick[{{ $i->id }}]" value="{{ old('pick.' . $i->id, $i->batches ?? '') }}"
+                                                           data-row="{{ $i->id }}" data-item="{{ $i->new_item_id ?: $i->item_id }}" data-orig-item="{{ $i->item_id }}"
+                                                           data-orig-unit="{{ $i->unit_id }}" data-old="{{ $i->old_qty }}" data-added="{{ !empty($i->is_added) ? 1 : 0 }}">
+                                                @endif
                                                 @if(!empty($perBom) && $i->line_type !== 'product' && in_array($pa->type, ['correction', 'correction_nostock']))
                                                     <span class="pa-bom" data-line="{{ $i->line_type }}" data-row="{{ $i->id }}"
                                                           data-item="{{ $i->new_item_id ?: $i->item_id }}" data-unit="{{ $newUnit }}"></span>
@@ -344,7 +350,8 @@
                                             </select></td>
                                             <td>—</td><td class="num-col">—</td>
                                             <td><select name="add_unit[{{ $k }}]" class="form-control form-control-sm pa-add-unit" data-selected="{{ old('add_unit.' . $k) }}"><option value="">Loading…</option></select></td>
-                                            <td class="num-col"><input type="number" step="0.001" min="0" class="form-control form-control-sm" style="text-align:right;" name="add_qty[{{ $k }}]" value="{{ old('add_qty.' . $k) }}"></td>
+                                            <td class="num-col"><input type="number" step="0.001" min="0" class="form-control form-control-sm" style="text-align:right;" name="add_qty[{{ $k }}]" value="{{ old('add_qty.' . $k) }}">
+                                                @if($pa->type === 'correction')<input type="hidden" class="pa-pick pa-pick-add" name="add_pick[{{ $k }}]" value="{{ old('add_pick.' . $k) }}" data-key="{{ $k }}">@endif</td>
                                             <td class="num-col"><button type="button" class="btn btn-sm btn-outline-danger pa-add-remove" title="Remove"><i class="mdi mdi-close"></i></button></td>
                                         </tr>
                                     @endforeach
@@ -378,7 +385,8 @@
                                         </select></td>
                                         <td>—</td><td class="num-col">—</td>
                                         <td><select name="add_unit[__K__]" class="form-control form-control-sm pa-add-unit"><option value="">Select item first</option></select></td>
-                                        <td class="num-col"><input type="number" step="0.001" min="0" class="form-control form-control-sm" style="text-align:right;" name="add_qty[__K__]" placeholder="Qty"></td>
+                                        <td class="num-col"><input type="number" step="0.001" min="0" class="form-control form-control-sm" style="text-align:right;" name="add_qty[__K__]" placeholder="Qty">
+                                            @if($pa->type === 'correction')<input type="hidden" class="pa-pick pa-pick-add" name="add_pick[__K__]" value="" data-key="__K__">@endif</td>
                                         <td class="num-col"><button type="button" class="btn btn-sm btn-outline-danger pa-add-remove" title="Remove"><i class="mdi mdi-close"></i></button></td>
                                     </tr>
                                 </template>
@@ -627,6 +635,9 @@ if (window.jQuery && jQuery.fn.select2 && document.getElementById('paOrder')) {
     paint();
 })();
 </script>
+@endif
+@if($pa->type === 'correction' && $editable && $production)
+    @include('production.adjustment._batch-pick', ['productionId' => $production->id])
 @endif
 <script>
 (function () {

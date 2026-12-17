@@ -88531,6 +88531,7 @@ public function production_printJobUpdateProgress(Request $request, $id)
                 }
                 if ($type !== 'late') {
                     foreach ($lines as $idx => &$l) {
+                        $l['_idx'] = $idx;
                         if ((string) $request->input("line_key.$idx") !== $l['line_type'] . ':' . $l['item_id']) {
                             throw new \Exception('The production changed while you were editing — start the adjustment again.');
                         }
@@ -88588,7 +88589,9 @@ public function production_printJobUpdateProgress(Request $request, $id)
                         'new_item_id'   => $l['new_item_id'] ?? null,
                         'created_at'    => now(),
                         'updated_at'    => now(),
-                    ]);
+                    ] + ($l['line_type'] === 'component'
+                        ? (isset($l['add_key']) ? $this->production_paPickColumn($request, 'add_pick', $l['add_key']) : $this->production_paPickColumn($request, 'pick', $l['_idx'] ?? -1))
+                        : []));
                 }
                 $this->production_paAudit($paId, 'Production Adjustment Created',
                     (self::PA_TYPES[$type] ?? $type) . ($production ? ' | ' . $production->invoice_no : '')
@@ -89363,6 +89366,7 @@ public function production_printJobUpdateProgress(Request $request, $id)
             $lines[] = [
                 'line_type' => $type, 'is_added' => 1, 'detail_id' => null, 'item_id' => $itemId,
                 'unit_id' => $unitId, 'qty' => 0.0, 'new_qty' => $qty, 'new_unit_id' => $unitId, 'new_item_id' => null,
+                'add_key' => $k,
             ];
         }
         return $lines;
@@ -89412,7 +89416,7 @@ public function production_printJobUpdateProgress(Request $request, $id)
             DB::table('production_adjustment_items')->where('id', $row->id)->update([
                 'new_qty' => $qty, 'new_unit_id' => $unit, 'new_item_id' => $newItem,
                 'diff_qty' => round($qty - (float) $row->old_qty, 3), 'updated_at' => now(),
-            ]);
+            ] + ($row->line_type === 'component' && $request->has("pick.$itemRowId") ? $this->production_paPickColumn($request, 'pick', $itemRowId) : []));
         }
 
         // components added on this save
@@ -89428,7 +89432,7 @@ public function production_printJobUpdateProgress(Request $request, $id)
                         'item_id' => $l['item_id'], 'unit_id' => $l['unit_id'], 'old_qty' => 0, 'new_qty' => $l['new_qty'],
                         'diff_qty' => $l['new_qty'], 'new_unit_id' => $l['unit_id'], 'new_item_id' => null,
                         'created_at' => now(), 'updated_at' => now(),
-                    ]);
+                    ] + ($l['line_type'] === 'component' ? $this->production_paPickColumn($request, 'add_pick', $l['add_key']) : []));
                 }
             } catch (\Exception $e) {
                 return back()->withErrors(['error' => $e->getMessage()])->withInput();
@@ -89694,7 +89698,8 @@ public function production_printJobUpdateProgress(Request $request, $id)
                             . ' but the correction takes ' . round(abs($diffBase), 3) . ' out — the rest was already sold or used.');
                     }
                 }
-                $this->production_paStockOutFifo($i->item_id, $toUnit, $qtyInUnit, $toFactor, $warehouse->id, $storeId, $groupNo, $pa, $name);
+                $this->production_paStockOutFifo($i->item_id, $toUnit, $qtyInUnit, $toFactor, $warehouse->id, $storeId, $groupNo, $pa, $name,
+                    $i->line_type === 'component' && !$reverse ? $this->production_paPicks($i->batches ?? null) : null);
             }
         }
     }
@@ -89741,7 +89746,8 @@ public function production_printJobUpdateProgress(Request $request, $id)
         // 2. the new item: component → stock OUT, by-product → stock IN
         if ($toQty > 0 && !$noStock) {
             if ($isComponent) {
-                $this->production_paStockOutFifo($toItem, $toUnit, $toQty, $toFactor, $warehouse->id, $storeId, $groupNo, $pa, $toName);
+                $this->production_paStockOutFifo($toItem, $toUnit, $toQty, $toFactor, $warehouse->id, $storeId, $groupNo, $pa, $toName,
+                    $reverse ? null : $this->production_paPicks($i->batches ?? null));
             } else {
                 $this->production_paStockIn($toItem, $toUnit, $toQty, $toFactor, $warehouse->id, $storeId, $groupNo, $pa, $batch, $expiry);
             }
@@ -89844,7 +89850,8 @@ public function production_printJobUpdateProgress(Request $request, $id)
             DB::table('production_adjustment_items')->where('id', $i->id)->update(['detail_id' => $detail->id, 'updated_at' => now()]);
 
             if (!$noStock) {
-                $this->production_paStockOutFifo($itemId, $unitId, $qty, $factor, $warehouse->id, $storeId, $groupNo, $pa, $name);
+                $this->production_paStockOutFifo($itemId, $unitId, $qty, $factor, $warehouse->id, $storeId, $groupNo, $pa, $name,
+                    $this->production_paPicks($i->batches ?? null));
             }
             // customer supplied: zero cost line, recorded now (as at confirmation)
             if ($product && $product->supply_type == 'Supplied by Customer') {
@@ -90152,8 +90159,65 @@ public function production_printJobUpdateProgress(Request $request, $id)
         return back()->with('success', 'Recalculation started.');
     }
 
-    private function production_paStockOutFifo($itemId, $unitId, float $qty, float $factor, $warehouseId, $storeId, $groupNo, $pa, string $name): void
+    /** (2026-12-17) production_adjustment_items.batches exists (SQL 113) */
+    private function production_paHasBatchCol(): bool
     {
+        static $has = null;
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('production_adjustment_items', 'batches');
+    }
+
+    /** Batches picked for a component line: JSON [{batch, expiry, qty}] → clean list (same lot merged, qty > 0), or null. */
+    private function production_paPicks($json): ?array
+    {
+        $list = is_array($json) ? $json : json_decode((string) $json, true);
+        if (!is_array($list)) return null;
+        $out = [];
+        foreach ($list as $l) {
+            $q = round((float) ($l['qty'] ?? 0), 3);
+            if ($q <= 0) continue;
+            $b = ($l['batch'] ?? '') !== '' ? (string) $l['batch'] : null;
+            $e = !empty($l['expiry']) ? Carbon::parse($l['expiry'])->toDateString() : null;
+            $k = self::production_compBatchKey($b, $e);
+            $out[$k] = ['batch' => $b, 'expiry' => $e, 'qty' => round(($out[$k]['qty'] ?? 0) + $q, 3)];
+        }
+        return $out ? array_values($out) : null;
+    }
+
+    /** The line's picked batches for the column, from pick[key] / add_pick[key]. */
+    private function production_paPickColumn(Request $request, string $field, $key): array
+    {
+        if (!$this->production_paHasBatchCol()) return [];
+        $p = $this->production_paPicks($request->input("$field.$key"));
+        return ['batches' => $p ? json_encode($p) : null];
+    }
+
+    /**
+     * Stock out of a component. With batches picked on the adjustment (as on production confirm) it takes exactly
+     * those; otherwise oldest first.
+     */
+    private function production_paStockOutFifo($itemId, $unitId, float $qty, float $factor, $warehouseId, $storeId, $groupNo, $pa, string $name, ?array $picks = null): void
+    {
+        if ($picks) {
+            $sum = round(array_sum(array_column($picks, 'qty')), 3);
+            if (abs($sum - $qty) > 0.001) {
+                throw new \Exception("{$name}: the batches picked add up to {$sum} but {$qty} is taken out of stock. Correct the batches on the adjustment.");
+            }
+            $avail = [];
+            foreach ($this->production_getAvailableBatches($itemId, $warehouseId, $storeId) as $b) {
+                $k = self::production_compBatchKey(!empty($b->batch_code) ? $b->batch_code : null,
+                    ($b->expiry && $b->expiry !== '1900-01-01') ? Carbon::parse($b->expiry)->toDateString() : null);
+                $avail[$k] = ($avail[$k] ?? 0) + ($factor > 0 ? $b->balance / $factor : $b->balance);
+            }
+            foreach ($picks as $p) {
+                $k = self::production_compBatchKey($p['batch'], $p['expiry']);
+                if (($avail[$k] ?? 0) + 0.0005 < $p['qty']) {
+                    throw new \Exception("{$name}: batch " . ($p['batch'] ?: '(no batch)') . ' has only ' . round($avail[$k] ?? 0, 3)
+                        . ' left, ' . $p['qty'] . ' picked. Pick other batches on the adjustment.');
+                }
+                $this->production_paStockRow($itemId, $unitId, 0, $p['qty'], $factor, $warehouseId, $storeId, $groupNo, $pa, $p['batch'], $p['expiry']);
+            }
+            return;
+        }
         $required = $qty;
         foreach ($this->production_getAvailableBatches($itemId, $warehouseId, $storeId) as $batch) {
             if ($required <= 0) break;
