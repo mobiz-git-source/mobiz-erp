@@ -1309,5 +1309,6 @@ $(document).ready(function() {
 {{-- (2026-11-18) VAT filing reminder (admin / management) --}}
 @auth @include('partials.vat-alert') @endauth
 @include('partials.select-search')
+@include('partials.mz-flash')
 </body>
 </html>

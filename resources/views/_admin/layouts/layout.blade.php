@@ -333,6 +333,7 @@
   <script src="{{url('admin-site/js/Chart.roundedBarCharts.js')}}"></script>
   @yield('script')
   <!-- End custom js for this page-->
+@include('partials.mz-flash')
 </body>
 
 </html>
