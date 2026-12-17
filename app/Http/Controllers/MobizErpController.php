@@ -6918,6 +6918,13 @@ if ($accountingValidation !== true) {
         
         // Calculate roundoff
         $roundOff = round($request->round_off ?? 0, $currencyDecimals);
+        // (2026-12-17) a round off is a few fils: PM8564 (180 petrol) was saved with Round Off 180, posted 180 to the
+        // Round Off account and credited the cash 360. Anything of 1.00 or more is refused before anything is saved.
+        if (abs($roundOff) >= 1) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'round_off' => 'Round Off is ' . number_format($roundOff, $currencyDecimals) . ': it must be less than 1.00. Clear the Round Off box (the amount goes in Amount).',
+            ]);
+        }
 
         if ($request->payment_type === 'Cash') {
             $cashRegister = CashRegister::where('store_id', Auth::user()->store_id)
