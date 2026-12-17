@@ -468,6 +468,25 @@ window.oldAllocations = {};
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script>
+// (2026-12-17) Round Off is a few fils: 1.00 or more is refused here (and by the server). PM8564 was saved with the
+// amount (180) in Round Off and posted twice the payment.
+(function () {
+    const ro = document.getElementById('round_off');
+    if (!ro) return;
+    const tip = document.createElement('div');
+    tip.className = 'invalid-feedback';
+    tip.textContent = 'Round Off must be less than 1.00. The amount goes in Amount.';
+    ro.after(tip);
+    const bad = () => Math.abs(parseFloat(ro.value) || 0) >= 1;
+    const show = () => ro.classList.toggle('is-invalid', bad());
+    ro.addEventListener('input', show);
+    ro.addEventListener('change', show);
+    document.getElementById('accountspayment').addEventListener('submit', function (e) {
+        if (!bad()) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        show(); ro.focus();
+    }, true);
+})();
 window.apSubmitLabel = (document.getElementById('submit_button') || {}).innerHTML;
 document.getElementById('accountspayment').addEventListener('submit', function (e) {
     // FIX: this line was literally the text "..." (a placeholder that was
