@@ -106531,6 +106531,91 @@ $customers = collect();
         ];
     }
 
+    /**
+     * (2026-12-17) Labour qty report: the qty (KG) each person did (pitted ...) in a period, ranked, for the reward of
+     * the best one. From the work center labour allocations (qty per person present).
+     * GET work-center-labor-allocations/qty-report?period=month|last_month|week|last_week|custom&from=&to=&work_center_id=&shift_id=
+     */
+    public function laborAlloc_qtyReport(Request $request)
+    {
+        $sid = $this->laborAlloc_sid();
+        $t = Carbon::today();
+        $period = (string) $request->input('period', 'month');
+        [$from, $to] = match ($period) {
+            'last_month' => [$t->copy()->subMonthNoOverflow()->startOfMonth(), $t->copy()->subMonthNoOverflow()->endOfMonth()],
+            'week' => [$t->copy()->startOfWeek(), $t->copy()->endOfWeek()],
+            'last_week' => [$t->copy()->startOfWeek()->subWeek(), $t->copy()->startOfWeek()->subDay()],
+            'custom' => [$request->filled('from') ? Carbon::parse($request->from) : $t->copy()->startOfMonth(),
+                         $request->filled('to') ? Carbon::parse($request->to) : $t->copy()],
+            default => [$t->copy()->startOfMonth(), $t->copy()->endOfMonth()],
+        };
+        if ($to->lt($from)) [$from, $to] = [$to, $from];
+        if (!in_array($period, ['month', 'last_month', 'week', 'last_week', 'custom'], true)) $period = 'month';
+        $from = $from->toDateString();
+        $to = $to->toDateString();
+        $wcId = (int) $request->input('work_center_id') ?: null;
+        $shiftId = (int) $request->input('shift_id') ?: null;
+
+        $hasQtyFlag = Schema::hasColumn('work_center', 'labour_qty_required');
+        $workCenters = WorkCenter::Store()->where('status', 1)->orderBy('name')
+            ->get(array_merge(['id', 'name'], $hasQtyFlag ? ['labour_qty_required'] : []));
+
+        $lines = DB::table('work_center_labor_allocation_details as dt')
+            ->join('work_center_labor_allocation_master as m', 'm.id', '=', 'dt.master_id')
+            ->leftJoin('payroll_master as p', 'p.id', '=', 'dt.employee_id')
+            ->leftJoin('shift as s', 's.id', '=', 'm.shift_id')
+            ->leftJoin('work_center as w', 'w.id', '=', 'm.work_center_id')
+            ->where('m.store_id', $sid)->whereBetween(DB::raw('DATE(m.date)'), [$from, $to])
+            ->where('dt.is_present', 1)->where('dt.total_qty_kg', '>', 0)
+            ->when(Schema::hasColumn('work_center_labor_allocation_master', 'deleted_at'), fn ($q) => $q->whereNull('m.deleted_at'))
+            ->when(Schema::hasColumn('work_center_labor_allocation_details', 'deleted_at'), fn ($q) => $q->whereNull('dt.deleted_at'))
+            ->when($wcId, fn ($q) => $q->where('m.work_center_id', $wcId))
+            ->when($shiftId, fn ($q) => $q->where('m.shift_id', $shiftId))
+            ->orderBy(DB::raw('DATE(m.date)'))
+            ->get(['dt.employee_id', 'p.name', DB::raw('DATE(m.date) as d'), 'm.id as master_id', 's.name as shift', 'w.name as work_center', 'dt.total_qty_kg as kg']);
+
+        $people = [];
+        foreach ($lines as $l) {
+            $id = (int) $l->employee_id;
+            $p = &$people[$id];
+            $p ??= ['id' => $id, 'name' => $l->name ?: ('Employee #' . $id), 'kg' => 0.0, 'days' => [], 'best' => null, 'lines' => []];
+            $p['kg'] += (float) $l->kg;
+            $p['days'][$l->d] = ($p['days'][$l->d] ?? 0) + (float) $l->kg;
+            $p['lines'][] = ['d' => $l->d, 'shift' => $l->shift, 'wc' => $l->work_center, 'kg' => round((float) $l->kg, 3), 'm' => (int) $l->master_id];
+            unset($p);
+        }
+        $total = 0.0;
+        foreach ($people as &$p) {
+            arsort($p['days']);
+            $bestDay = array_key_first($p['days']);
+            $p['best'] = $bestDay ? ['d' => $bestDay, 'kg' => round($p['days'][$bestDay], 3)] : null;
+            $p['n_days'] = count($p['days']);
+            $p['avg'] = $p['n_days'] ? round($p['kg'] / $p['n_days'], 2) : 0;
+            $p['kg'] = round($p['kg'], 3);
+            unset($p['days']);
+            $total += $p['kg'];
+        }
+        unset($p);
+        $rows = array_values($people);
+        usort($rows, fn ($a, $b) => [$b['kg'], $a['name']] <=> [$a['kg'], $b['name']]);
+        // equal totals share a rank
+        $rank = 0;
+        $prev = null;
+        foreach ($rows as $i => &$r) {
+            if ($prev === null || $r['kg'] < $prev) $rank = $i + 1;
+            $r['rank'] = $rank;
+            $prev = $r['kg'];
+        }
+        unset($r);
+
+        return view('work-center-labor-allocations.qty-report', [
+            'rows' => $rows, 'total' => round($total, 3), 'days' => $lines->pluck('d')->unique()->count(),
+            'from' => $from, 'to' => $to, 'period' => $period, 'wcId' => $wcId, 'shiftId' => $shiftId,
+            'shifts' => Shift::Store()->where('status', 1)->orderBy('name')->get(['id', 'name']),
+            'workCenters' => $workCenters, 'hasQtyFlag' => $hasQtyFlag,
+        ]);
+    }
+
     /** GET create (and edit, same form). Query string date / shift_id / work_center_id prefill it. */
     public function laborAlloc_create(Request $request)
     {

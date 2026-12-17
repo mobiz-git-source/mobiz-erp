@@ -194,6 +194,13 @@ Keywords: management app, manager dashboard, app dashboard, pdc app, cheques app
 5. **Credit approvals** (from the attention list or the side menu): new credit customers and changes of bill type, credit limit or credit days waiting for approval. **Approve** applies the change; **Reject** needs a reason. It is the same list as the web [Bill type & credit approvals](/customer-credit-approvals): whichever is used first counts.
 6. Net profit is not shown on the dashboard (web or app), because it depends on entries such as depreciation, accruals and stock valuation that are often not posted yet. Use the [P&L report](/pl-report).
 
+## Labour qty per person (pitted qty, reward)
+Keywords: pitted qty, pitting, qty per person, labour qty report, best worker, reward, top performer, kg per employee, labour ranking
+1. Open [Qty per person](/work-center-labor-allocations/qty-report) (button on [Work center labour allocation](/work-center-labor-allocations)).
+2. Pick **This month**, **Last month**, **This week**, **Last week** or **Dates**, and if needed a work center (e.g. the pitting one) and a shift.
+3. The top 3 are shown first, then the ranking: qty (KG), share of the total, days worked, average per day and best day. Equal totals share a rank. Click a person to see each day (shift, work center, qty) with a link to the allocation.
+4. **Excel** downloads the ranking and the per-day lines. The qty comes from the labour allocations (qty per person present, asked on work centers set to "qty per person"); people marked absent are not counted.
+
 ## Production entry and labour allocation in the mobile app
 Keywords: production app, production entry app, enter production phone, labour allocation app, labor allocation mobile, who worked app, tablet production
 1. Give the user the **Production entry** and/or **Labour allocation** programs in [User Access](/user-access-list) (App programs tab). The user needs a production location (as on the web).

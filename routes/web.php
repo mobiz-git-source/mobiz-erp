@@ -2184,6 +2184,7 @@ Route::get('employee-accruals-report/export', [MobizErpController::class, 'empAc
 
 Route::get('work-center-labor-allocations', [MobizErpController::class, 'laborAlloc_index'])->name('work-center-labor-allocations.index');
 Route::get('work-center-labor-allocations/create', [MobizErpController::class, 'laborAlloc_create'])->name('work-center-labor-allocations.create');
+Route::get('work-center-labor-allocations/qty-report', [MobizErpController::class, 'laborAlloc_qtyReport'])->name('work-center-labor-allocations.qty-report');   // (2026-12-17) qty per person, ranked
 Route::post('work-center-labor-allocations', [MobizErpController::class, 'laborAlloc_store'])->name('work-center-labor-allocations.store');
 Route::get('work-center-labor-allocations/{work_center_labor_allocation}', [MobizErpController::class, 'laborAlloc_show'])->whereNumber('work_center_labor_allocation')->name('work-center-labor-allocations.show');
 Route::get('work-center-labor-allocations/{work_center_labor_allocation}/edit', [MobizErpController::class, 'laborAlloc_edit'])->whereNumber('work_center_labor_allocation')->name('work-center-labor-allocations.edit');

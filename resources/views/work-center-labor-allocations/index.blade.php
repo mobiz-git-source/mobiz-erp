@@ -25,6 +25,7 @@
         </div>
         <div class="mz-right">
           <a href="{{ route('reports.productivity') }}" class="mz-hb"><i class="mdi mdi-chart-line"></i> Productivity</a>
+          <a href="{{ route('work-center-labor-allocations.qty-report') }}" class="mz-hb"><i class="mdi mdi-trophy-outline"></i> Qty per person</a>
           <a href="{{ route('work-center-labor-allocations.create') }}" class="mz-hb solid"><i class="mdi mdi-plus"></i> New allocation</a>
         </div>
       </div>
