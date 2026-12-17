@@ -2673,10 +2673,17 @@ AccountTransactions::saveaccount($group_no,$groupChequeCollection->invoice_no, $
             }
         }
 
-        // (2026-12-17) never leave an unbalanced entry: Dr must equal Cr to the fil, or nothing is saved
-        if ($storeSettings->account_posting == 'Yes' && $drTotal > 0 && abs(round($drTotal - $crTotal, 3)) >= 0.001) {
-            throw new \Exception('Not saved: the entry does not balance (Dr ' . number_format($drTotal, 3) . ', Cr ' . number_format($crTotal, 3)
-                . '). Check the cheque amount, the allocations and the round off.');
+        // (2026-12-17) never leave an unbalanced entry. A difference below 0.01 (3-decimal allocations against a 2-decimal
+        // cheque) goes to Round Off; anything larger is refused and nothing is saved.
+        $gap = round($drTotal - $crTotal, 3);
+        if ($storeSettings->account_posting == 'Yes' && $drTotal > 0 && abs($gap) >= 0.001) {
+            $roGl = abs($gap) < 0.01 ? AccountHead::where('store_id', $groupChequeCollection->store_id)->where('is_round_off', 1)->first() : null;
+            if (!$roGl) {
+                throw new \Exception('Not saved: the entry does not balance (Dr ' . number_format($drTotal, 3) . ', Cr ' . number_format($crTotal, 3)
+                    . '). Check the cheque amount, the allocations and the round off.');
+            }
+            AccountTransactions::saveaccount($group_no, $groupChequeCollection->invoice_no, $groupChequeCollection->in_date, $roGl->id, $groupChequeCollection->id, null, 'ChequeCollection',
+                $gap < 0 ? abs($gap) : null, $gap > 0 ? $gap : null, $groupChequeCollection->narration);
         }
 
      }); 
@@ -140911,10 +140918,7 @@ $currencyDecimals = \App\Models\Currancy::Store()
         }
     }
 
-/**
- * (2026-12-12) does the company have postings whose in_date is written dd-mm-yyyy (old imports)? Those need the slow
- * STR_TO_DATE filter; everything the system writes now is yyyy-mm-dd. Checked once a day per company.
- */
+/** (2026-12-17) does account_transactions have this index (checked once a day)? */
 private function acTypeRpt_hasIndex(string $name): bool
 {
     return (bool) \Cache::remember('at_index_' . $name, 86400, fn () =>
@@ -140922,6 +140926,10 @@ private function acTypeRpt_hasIndex(string $name): bool
             ->where('table_name', 'account_transactions')->where('index_name', $name)->exists() ? 1 : 0);
 }
 
+/**
+ * (2026-12-12) does the company have postings whose in_date is written dd-mm-yyyy (old imports)? Those need the slow
+ * STR_TO_DATE filter; everything the system writes now is yyyy-mm-dd. Checked once a day per company.
+ */
 private function acTypeRpt_hasLegacyDates(): bool
 {
     $store = (int) (Auth::user()->store_id ?? 0);
