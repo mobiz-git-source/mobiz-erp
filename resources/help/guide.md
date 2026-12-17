@@ -142,6 +142,8 @@ Keywords: purchase, purchase order, PO, GRN, goods receipt, purchase invoice, su
 2. **Goods received (GRN)**: [Add GRN](/purchase-grn/create) against the PO when the goods arrive.
 3. **Supplier invoice**: [New purchase invoice](/warehouse-purchase/create). It is saved as Active (draft).
 4. **Confirm** it in [Purchases to confirm](/warehouse-purchase/pending): confirming posts the stock and the accounts.
+From a GRN: [GRN Confirm List](/purchase-grn/confirm/list) lists the confirmed GRNs with no purchase invoice yet. Tick the GRN(s) of one supplier and click **Create Purchase**, enter the supplier's invoice no. and date, save, then confirm it in Purchases to confirm.
+**Direct delivery**: the GRN against the PO is made for you when you save the direct delivery (into the Direct Delivery warehouse; its narration names the customer and SO). Make the supplier's invoice from that GRN on [GRN Confirm List](/purchase-grn/confirm/list) as above, not a new purchase invoice typed from the PO: that would add the stock a second time.
 Returns: [Add Purchase Return](/warehouse-purchase-return/create), then confirm.
 Payroll deductions on a purchase (employee fines and the like) follow the line's quantity and rate; click an amount to change it. They can be less than the line (the company bears the rest) but never more: saving or confirming with more is refused.
 
