@@ -44,9 +44,10 @@ class GeneralLedgerReconciliationCheck implements ReconciliationCheckInterface
                 'Store ID'      => $storeId,
                 'Date'          => $r->in_date,
                 'Reference No'  => $r->reference_no,
-                'Total DR'      => number_format($r->total_dr, 2),
-                'Total CR'      => number_format($r->total_cr, 2),
-                'Difference'    => number_format($r->total_dr - $r->total_cr, 2),
+                // (2026-12-17) 3 decimals, as the ledger keeps them: a 0.001-0.004 difference showed as 0.00 (GR3235)
+                'Total DR'      => number_format($r->total_dr, 3),
+                'Total CR'      => number_format($r->total_cr, 3),
+                'Difference'    => number_format($r->total_dr - $r->total_cr, 3),
             ];
         })->all();
     }
