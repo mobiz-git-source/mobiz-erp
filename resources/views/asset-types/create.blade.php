@@ -73,6 +73,7 @@
                       @foreach($tax as $tx)
                         <option value="{{ $tx->id }}">{{ $tx->name }}</option>
                       @endforeach
+                      @if(!$tax->contains(fn ($x) => (float) $x->percentage == 0))<option value="novat">No VAT (0%)</option>@endif
                     </select>
                   </div>
                 </div>

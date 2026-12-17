@@ -537,6 +537,14 @@ Keywords: documents, document expiry, trade licence expiry, expired documents, r
 7. **Expiry alerts**: in Store settings, setup, turn on `document_expiry_alerts`. Every morning (08:15) the responsible person (or the admins and operations managers when there is none) gets a notification and an email at the reminder days before expiry, 7 days before, on the day and once after it expires.
 Expired documents and those expiring in the next 30 days also show on the dashboard under **Needs attention**.
 
+## Expense types and asset types: which GL
+Keywords: expense type, employee fines, deduction code, recover from salary, expense GL, asset GL, accrual GL, GL locked
+- **[Expense types](/expense-type)**, General: a cost of the company. Choose an **Expense** account.
+- Expense types, **Employee**: paid by the company but recovered from the employee's salary (fines, damages, personal charges). Choose the **deduction code**; the type posts to that deduction code's GL, there is no separate GL to choose. The payment debits that account and the payroll deduction credits it, so nothing stays as a company expense. Give the deduction code (Allowance master) an **asset** account such as "Employee fines recoverable": its balance is what employees still owe.
+- **[Asset types](/asset-type)**: the Asset GL is an **Asset** account; the Expense GL (where the monthly accrual goes) is an **Expense** account, needed for every kind except General.
+- Every GL must be a posting (Normal) account of the company. Names are unique per kind.
+- Once a type has payments, purchases or accruals, its GLs (and an asset type's kind) are fixed and it cannot be deleted: changing the GL would leave the past entries on the old account. Make a new type, or ask support to move the past entries.
+
 ## Asset types: attach the policy or contract and get expiry alerts
 Keywords: asset type document, insurance policy, annual rent, tenancy, licence renewal, prepaid expense, renewal alert, paid till
 Renewable asset types (insurance, rent, licence, tenancy, sponsor fee…) are bought every year through a purchase. Their paper is kept in Company documents, which sends the expiry alerts. Link the two once:

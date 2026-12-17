@@ -47,7 +47,17 @@
                             
                               
                              <td>
-                            {{ optional($service->accounts)->name ?? 'N/A' }} </td>
+                            {{-- (2026-12-17) flags: no GL; Employee type not posting to its deduction code's GL --}}
+                            @if(!$service->expense_gl_id || !$service->accounts)
+                              <span class="text-danger">No GL — edit to set it</span>
+                            @else
+                              {{ $service->accounts->name }}
+                              @if($service->accounts->account_type !== 'Expense' && $service->expense_type !== 'Employee')<small class="text-warning d-block">{{ $service->accounts->account_type }} account</small>@endif
+                              @if($service->expense_type === 'Employee' && $service->deduction && (int) $service->deduction->gl_id !== (int) $service->expense_gl_id)
+                                <small class="text-warning d-block">not the deduction code's GL</small>
+                              @endif
+                            @endif
+                            </td>
                              <td class="name">{{$service->expense_type ?? ''}}</td>
                                                           <td>{{ optional($service->deduction)->name ?? '' }} </td>
 

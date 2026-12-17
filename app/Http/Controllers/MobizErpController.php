@@ -125551,6 +125551,151 @@ public function bankMaster_destroy(Request $request, $id)
     // AssetTypeController (merged 2026-11-16) -- methods prefixed assetType_
     // ======================================================================
 
+    // ======================================================================
+    // (2026-12-17) Expense / asset type rules, shared by create and edit (server side; the forms follow them):
+    //  - name unique among the company's types of that kind; unit and tax are the company's
+    //  - every GL is the company's, a Normal (posting) account of the right type
+    //  - Employee expense type: posts to its deduction code's GL (set in Allowance master), no separate choice, so
+    //    the payment and the payroll deduction hit the same account and the company carries no expense
+    //  - once a type has postings its GLs (and the asset type's kind) are fixed; a used type cannot be deleted
+    // ======================================================================
+    private function typeRule_fail(string $field, string $msg): void
+    {
+        throw \Illuminate\Validation\ValidationException::withMessages([$field => $msg]);
+    }
+
+    /** A GL of the company of one of $types, or null when empty and not required. */
+    private function typeRule_gl($value, array $types, string $field, string $label, bool $required): ?int
+    {
+        $id = (int) $value;
+        if ($id <= 0) {
+            if ($required) $this->typeRule_fail($field, "Choose the $label.");
+            return null;
+        }
+        $a = AccountHead::Store()->find($id);
+        if (!$a) $this->typeRule_fail($field, "The $label is not an account of this company.");
+        if (!in_array($a->account_type, $types, true)) {
+            $this->typeRule_fail($field, "The $label must be an " . implode(' or ', $types) . " account ({$a->name} is {$a->account_type}).");
+        }
+        if ($a->classification && $a->classification !== 'Normal') {
+            $this->typeRule_fail($field, "The $label must be a posting (Normal) account; {$a->name} is a {$a->classification} account.");
+        }
+        return $id;
+    }
+
+    private function typeRule_name(string $name, string $productType, ?int $exceptId, string $what): string
+    {
+        $name = trim(preg_replace('/\s+/', ' ', $name));
+        if ($name === '') $this->typeRule_fail('name', 'Enter a name.');
+        $dup = DB::table('products')->where('store_id', Auth::user()->store_id)->where('product_type', $productType)
+            ->whereNull('deleted_at')->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+            ->when($exceptId, fn ($q) => $q->where('id', '<>', $exceptId))->value('id');
+        if ($dup) $this->typeRule_fail('name', "There is already $what named \"$name\".");
+        return $name;
+    }
+
+    private function typeRule_unit($value): int
+    {
+        if (!Unit::Store()->where('id', (int) $value)->exists()) $this->typeRule_fail('base_unit_id', 'Choose a unit.');
+        return (int) $value;
+    }
+
+    /** The deduction code of an Employee expense type, with the account it posts to. */
+    private function typeRule_deduction($value): array
+    {
+        $d = AllowanceMaster::Store()->where('allowance_type', 'Deduction')->find((int) $value);
+        if (!$d) $this->typeRule_fail('deduction_code', 'Choose the deduction code (Employee expense type).');
+        if (!(int) $d->gl_id) {
+            $this->typeRule_fail('deduction_code', "Deduction code \"{$d->name}\" has no GL. Set its GL in Allowance master first (e.g. an asset account \"Employee fines recoverable\").");
+        }
+        $gl = $this->typeRule_gl($d->gl_id, ['Asset', 'Expense'], 'deduction_code', "GL of deduction code \"{$d->name}\"", true);
+        return [$d, $gl];
+    }
+
+    /** Postings and documents that use a type (expense or asset). */
+    private function typeRule_usage(int $id): array
+    {
+        $sid = Auth::user()->store_id;
+        return [
+            'payments'  => DB::table('accounts_payment')->where('store_id', $sid)->where('account_type', 'Expense')->where('gl_id', $id)->whereNull('deleted_at')->where('status', '<>', 0)->count(),
+            'purchases' => DB::table('purchase_detail as d')->join('purchase as p', 'p.id', '=', 'd.purchase_id')->where('p.store_id', $sid)
+                ->where('d.item_id', $id)->whereNull('d.deleted_at')->whereNull('p.deleted_at')->where('p.status', '<>', 0)->distinct()->count('p.id'),
+            'accruals'  => DB::table('warehouse_purchase_accrual_amount')->where('store_id', $sid)->where('product_id', $id)->whereNull('deleted_at')->count(),
+        ];
+    }
+
+    private function typeRule_usageText(array $u): string
+    {
+        $p = [];
+        if ($u['payments'])  $p[] = $u['payments'] . ' payment' . ($u['payments'] === 1 ? '' : 's');
+        if ($u['purchases']) $p[] = $u['purchases'] . ' purchase' . ($u['purchases'] === 1 ? '' : 's');
+        if ($u['accruals'])  $p[] = $u['accruals'] . ' accrual line' . ($u['accruals'] === 1 ? '' : 's');
+        return implode(', ', $p);
+    }
+
+    /** Checked expense type fields: [name, expense_type, deduction_code, expense_gl_id, base_unit_id, tax_id]. */
+    private function serviceType_checked(Request $request, ?ServiceType $current): array
+    {
+        $name = $this->typeRule_name((string) $request->name, 'Expense', $current?->id, 'an expense type');
+        $type = $request->expense_type;
+        if (!in_array($type, ['General', 'Employee'], true)) $this->typeRule_fail('expense_type', 'Choose General or Employee.');
+        $unit = $this->typeRule_unit($request->base_unit_id);
+        if ($type === 'Employee') {
+            [$d, $gl] = $this->typeRule_deduction($request->deduction_code);
+            $ded = (int) $d->id;
+        } else {
+            $ded = null;
+            $gl = $this->typeRule_gl($request->expense_gl_id, ['Expense'], 'expense_gl_id', 'Expense GL', true);
+        }
+        if ($current && (int) $current->expense_gl_id && (int) $current->expense_gl_id !== (int) $gl) {
+            $u = $this->typeRule_usage((int) $current->id);
+            if (array_sum($u)) {
+                $old = AccountHead::find($current->expense_gl_id);
+                $this->typeRule_fail($type === 'Employee' ? 'deduction_code' : 'expense_gl_id',
+                    'This expense type posts to ' . ($old->name ?? ('GL #' . $current->expense_gl_id)) . ' and already has ' . $this->typeRule_usageText($u)
+                    . '. Its GL cannot change' . ($type === 'Employee' ? ' (the deduction code posts to a different account)' : '')
+                    . ': past entries would stay on the old account. Ask support to move them, or make a new expense type.');
+            }
+        }
+        $tax = $this->serviceType_taxId($request->tax_id);
+        return [$name, $type, $ded, $gl, $unit, $tax];
+    }
+
+    /** Checked asset type fields. */
+    private function assetType_checked(Request $request, ?AssetType $current): array
+    {
+        $name = $this->typeRule_name((string) $request->name, 'Asset', $current?->id, 'an asset type');
+        $kind = $request->asset_type;
+        if (!in_array($kind, ['Current', 'Non Current', 'Employee', 'General'], true)) $this->typeRule_fail('asset_type', 'Choose the asset type.');
+        $unit = $this->typeRule_unit($request->base_unit_id);
+        $asset = $this->typeRule_gl($request->assetAccounts_gl_id, ['Asset'], 'assetAccounts_gl_id', 'Asset GL', true);
+        $accr = $this->typeRule_gl($request->accrual_gl_id, ['Expense'], 'accrual_gl_id', 'Expense GL', $kind !== 'General');
+        $rev = $this->typeRule_gl($request->revenue_gl_id, ['Revenue', 'Expense'], 'revenue_gl_id', 'Revenue GL', false);
+        $liab = $this->typeRule_gl($request->liability_gl_id, ['Liability'], 'liability_gl_id', 'Liability GL', false);
+        if ($current) {
+            $changed = [];
+            if ((int) $current->assetAccounts_gl_id !== (int) $asset) $changed[] = 'Asset GL';
+            if ((int) $current->accrual_gl_id !== (int) $accr) $changed[] = 'Expense GL';
+            if ((string) $current->asset_type !== (string) $kind) $changed[] = 'asset type';
+            if ($changed) {
+                $u = $this->typeRule_usage((int) $current->id);
+                if (array_sum($u)) {
+                    $this->typeRule_fail('assetAccounts_gl_id', 'This asset type already has ' . $this->typeRule_usageText($u) . ', so its '
+                        . implode(', ', $changed) . ' cannot change: past entries would stay on the old accounts. Ask support, or make a new asset type.');
+                }
+            }
+        }
+        $tax = $this->serviceType_taxId($request->tax_id);
+        return compact('name', 'kind', 'unit', 'asset', 'accr', 'rev', 'liab', 'tax');
+    }
+
+    /** Usage of a type, for the edit forms: [locked, message]. */
+    private function typeRule_lockInfo(int $id): array
+    {
+        $u = $this->typeRule_usage($id);
+        return array_sum($u) ? [true, 'Used in ' . $this->typeRule_usageText($u) . ': the GLs are fixed.'] : [false, null];
+    }
+
 public function assetType_index()
     {
         $assetTypes = AssetType::Store()->with('accounts')
@@ -125606,14 +125751,8 @@ public function assetType_create(Request $request)
 
 public function assetType_store(Request $request)
 {
-    $data = $request->validate([
-        'name'  => 'required|string|max:255',
-        'base_unit_id' => 'required',
-        'tax_id' => 'required',
-        'assetAccounts_gl_id' => 'required|integer',
-        'accrual_gl_id' => 'nullable|integer',
-        'asset_type' => 'required|string'
-    ]);
+    $request->validate(['name' => 'required|string|max:255']);
+    $chk = $this->assetType_checked($request, null);   // (2026-12-17) every field checked before anything is saved
 
     // ✅ IDEMPOTENCY GUARD — blocks duplicate asset type creation on double-click or retry.
     $idempotencyToken = $request->input('idempotency_token');
@@ -125647,18 +125786,18 @@ public function assetType_store(Request $request)
 
         $assetType = new AssetType;
         $assetType->code = null;
-        $assetType->name = $request->name;
-        $assetType->assetAccounts_gl_id = $request->assetAccounts_gl_id;
-        $assetType->accrual_gl_id = $request->accrual_gl_id ?? 0;
-        $assetType->asset_type = $request->asset_type;
+        $assetType->name = $chk['name'];
+        $assetType->assetAccounts_gl_id = $chk['asset'];
+        $assetType->accrual_gl_id = $chk['accr'] ?? 0;
+        $assetType->asset_type = $chk['kind'];
         $assetType->category_id = 0;
         $assetType->sub_category_id = 0;
         $assetType->product_type = 'Asset';
-        $assetType->tax_id = $request->tax_id;
-        $assetType->base_unit_id = $request->base_unit_id;
+        $assetType->tax_id = $chk['tax'];
+        $assetType->base_unit_id = $chk['unit'];
         $assetType->store_id = Auth::user()->store_id;
-        $assetType->revenue_gl_id = $request->revenue_gl_id ?? 0;
-        $assetType->liability_gl_id = $request->liability_gl_id ?: null;
+        $assetType->revenue_gl_id = $chk['rev'] ?? 0;
+        $assetType->liability_gl_id = $chk['liab'];
         $assetType->save();
 
         $productDetail = new ProductDetail;
@@ -125720,11 +125859,14 @@ public function assetType_edit($id)
         ->where('account_type','Liability')
         ->orderBy('code','ASC')->get();
 
-    return view('asset-types.edit', compact('assetType', 'assetAccounts', 'accrualAccounts', 'unit', 'tax','revenueAccounts','liabilityAccounts'));
+    [$glLocked, $glLockMessage] = $this->typeRule_lockInfo((int) $assetType->id);
+    return view('asset-types.edit', compact('assetType', 'assetAccounts', 'accrualAccounts', 'unit', 'tax','revenueAccounts','liabilityAccounts', 'glLocked', 'glLockMessage'));
 }
 
 public function assetType_update(Request $request, $id)
 {
+    $request->validate(['name' => 'required|string|max:255']);
+    $chk = $this->assetType_checked($request, AssetType::where('store_id', Auth::user()->store_id)->findOrFail($id));
     // ✅ IDEMPOTENCY GUARD — blocks duplicate asset type update on double-click or retry.
     $idempotencyToken = $request->input('idempotency_token');
 
@@ -125758,19 +125900,15 @@ public function assetType_update(Request $request, $id)
 
         $assetType = AssetType::where('store_id', Auth::user()->store_id)->findOrFail($id);
 
-        $data = $request->validate([
-            'name'  => 'required|string|max:255',
-        ]);
-
         $assetType->code = null;
-        $assetType->name = $request->name;
-        $assetType->assetAccounts_gl_id = $request->assetAccounts_gl_id ?? 0;
-        $assetType->accrual_gl_id = $request->accrual_gl_id ?? 0;
-        $assetType->asset_type = $request->asset_type;
-        $assetType->tax_id = $request->tax_id;
-        $assetType->base_unit_id = $request->base_unit_id;
-        $assetType->revenue_gl_id = $request->revenue_gl_id ?? 0;
-        $assetType->liability_gl_id = $request->liability_gl_id ?: null;
+        $assetType->name = $chk['name'];
+        $assetType->assetAccounts_gl_id = $chk['asset'];
+        $assetType->accrual_gl_id = $chk['accr'] ?? 0;
+        $assetType->asset_type = $chk['kind'];
+        $assetType->tax_id = $chk['tax'];
+        $assetType->base_unit_id = $chk['unit'];
+        $assetType->revenue_gl_id = $chk['rev'] ?? 0;
+        $assetType->liability_gl_id = $chk['liab'];
         $assetType->save();
 
         $productDetail = ProductDetail::Store()->where('product_id', $id)->first();
@@ -125820,7 +125958,10 @@ public function assetType_update(Request $request, $id)
 
 public function assetType_destroy($id)
     {
-        AssetType::where('store_id', Auth::user()->store_id)->findOrFail($id)->delete();
+        $t = AssetType::where('store_id', Auth::user()->store_id)->findOrFail($id);
+        $u = $this->typeRule_usage((int) $t->id);   // (2026-12-17) a used type stays: its documents point at it
+        if (array_sum($u)) return back()->with('error', "Asset type \"{$t->name}\" is used in " . $this->typeRule_usageText($u) . ' and cannot be deleted.');
+        $t->delete();
         return back()->with('success', 'Asset type deleted');
     }
 
@@ -125830,10 +125971,9 @@ public function assetType_destroy($id)
 
 public function serviceType_index()
     {
+        // (2026-12-17) every expense type, also one without a GL (it was hidden; the list now flags it)
         $serviceTypes = ServiceType::Store()->with('accounts','revenueaccounts','units','deduction')
                         ->where('product_type','Expense')
-                         ->where('expense_gl_id','!=', 0)
-                        ->whereNotNull('expense_gl_id')
                        ->orderBy('id','DESC')->get();
 
         $accounts = AccountHead::Store()->whereIn('account_type',['Revenue','Expenses'])->orderBy('code','ASC')->get();   // for the create form
@@ -125856,14 +125996,15 @@ public function serviceType_create(Request $request)
     $unit = Unit::Store()->get();
     $tax = Tax::Store()->get();
     
-    // Get deduction codes from allowance_master where type = Deduction
+    // Get deduction codes from allowance_master where type = Deduction (with the account each posts to)
     $deductionCodes = AllowanceMaster::Store()
         ->where('allowance_type', 'Deduction')
         ->orderBy('name', 'ASC')
         ->get();
+    $dedGls = AccountHead::Store()->whereIn('id', $deductionCodes->pluck('gl_id')->filter())->get()->keyBy('id');
 
     return view('service-types.create',
-                compact('expenseAccounts', 'revenueAccounts', 'unit', 'tax', 'deductionCodes'));
+                compact('expenseAccounts', 'revenueAccounts', 'unit', 'tax', 'deductionCodes', 'dedGls'));
 }
 
 public function serviceType_store(Request $request)
@@ -125872,12 +126013,8 @@ public function serviceType_store(Request $request)
         'name'         => 'required|string|max:255',
         'expense_type' => 'required|in:Employee,General',
     ]);
-
-    if ($request->expense_type === 'Employee') {
-        $request->validate([
-            'deduction_code' => 'required|exists:allowance_master,id',
-        ]);
-    }
+    // (2026-12-17) every field checked before anything is saved; Employee posts to its deduction code's GL
+    [$chkName, $chkType, $chkDed, $chkGl, $chkUnit, $chkTax] = $this->serviceType_checked($request, null);
 
     // ✅ IDEMPOTENCY GUARD — blocks duplicate create on double-click or retry.
     $idempotencyToken = $request->input('idempotency_token');
@@ -125915,18 +126052,18 @@ public function serviceType_store(Request $request)
     try {
         $serviceType                  = new ServiceType;
         $serviceType->code            = $request->code ?? null;
-        $serviceType->name            = $request->name;
-        $serviceType->expense_gl_id   = $request->expense_gl_id ?? 0;
+        $serviceType->name            = $chkName;
+        $serviceType->expense_gl_id   = $chkGl;
         $serviceType->revenue_gl_id   = 0;
         $serviceType->category_id     = 0;
         $serviceType->sub_category_id = 0;
         $serviceType->product_type    = 'Expense';
-        $serviceType->tax_id          = $this->serviceType_taxId($request->tax_id);
-        $serviceType->base_unit_id    = $request->base_unit_id;
+        $serviceType->tax_id          = $chkTax;
+        $serviceType->base_unit_id    = $chkUnit;
         $serviceType->store_id        = Auth::user()->store_id;
         $serviceType->accrual_gl_id   = 0;
-        $serviceType->expense_type    = $request->expense_type;
-        $serviceType->deduction_code  = $request->expense_type === 'Employee' ? $request->deduction_code : null;
+        $serviceType->expense_type    = $chkType;
+        $serviceType->deduction_code  = $chkDed;
         $serviceType->save();
 
         $productDetail               = new ProductDetail;
@@ -125970,7 +126107,7 @@ public function serviceType_store(Request $request)
 private function serviceType_taxId($value)
 {
     if ($value !== 'novat') {
-        if (!Tax::Store()->where('id', (int) $value)->exists()) throw new \Exception('Choose a tax.');
+        if (!Tax::Store()->where('id', (int) $value)->exists()) $this->typeRule_fail('tax_id', 'Choose a tax.');
         return (int) $value;
     }
     $zero = Tax::Store()->where('percentage', 0)->orderBy('id')->first();
@@ -126004,21 +126141,20 @@ public function serviceType_edit($id)
     $unit = Unit::Store()->get();
     $tax = Tax::Store()->get();
     
-    // Get deduction codes from allowance_master where type = Deduction
+    // Get deduction codes from allowance_master where type = Deduction (with the account each posts to)
     $deductionCodes = AllowanceMaster::Store()
         ->where('allowance_type', 'Deduction')
         ->orderBy('name', 'ASC')
         ->get();
+    $dedGls = AccountHead::Store()->whereIn('id', $deductionCodes->pluck('gl_id')->filter())->get()->keyBy('id');
 
     // GL LOCK: once this expense type has posted entries, its Expense GL
     // can't be changed from this screen (the blade disables the field and
     // shows $glLockMessage). update() enforces the same rule server-side.
-    $glUsage       = $this->serviceType_expenseGlUsage($serviceType);
-    $glLocked      = $glUsage['payments'] > 0 || $glUsage['purchases'] > 0;
-    $glLockMessage = $glLocked ? $this->serviceType_expenseGlLockMessage($glUsage) : null;
+    [$glLocked, $glLockMessage] = $this->typeRule_lockInfo((int) $serviceType->id);
 
     return view('service-types.edit',
-                compact('serviceType', 'expenseAccounts', 'revenueAccounts', 'unit', 'tax', 'deductionCodes',
+                compact('serviceType', 'expenseAccounts', 'revenueAccounts', 'unit', 'tax', 'deductionCodes', 'dedGls',
                         'glLocked', 'glLockMessage'));
 }
 
@@ -126030,12 +126166,8 @@ public function serviceType_update(Request $request, $id)
         'name'         => 'required|string|max:255',
         'expense_type' => 'required|in:Employee,General',
     ]);
-
-    if ($request->expense_type === 'Employee') {
-        $request->validate([
-            'deduction_code' => 'required|exists:allowance_master,id',
-        ]);
-    }
+    // (2026-12-17) every field checked (and the GL lock) before anything is saved
+    [$chkName, $chkType, $chkDed, $chkGl, $chkUnit, $chkTax] = $this->serviceType_checked($request, $serviceType);
 
     // ✅ IDEMPOTENCY GUARD — blocks duplicate update on double-click or retry.
     $idempotencyToken = $request->input('idempotency_token');
@@ -126069,33 +126201,17 @@ public function serviceType_update(Request $request, $id)
             ->with('error', 'This submission is already being processed.');
     }
 
-    // GL LOCK (server-side enforcement) — business rule, evaluated AFTER the
-    // guard. If it fires, the token is deleted so the user can keep the
-    // current GL / reclassify / contact support and retry the same form load.
-    $currentGl   = (int) $serviceType->expense_gl_id;
-    $requestedGl = $request->filled('expense_gl_id') ? (int) $request->expense_gl_id : $currentGl;
-
-    if ($requestedGl !== $currentGl) {
-        $glUsage = $this->serviceType_expenseGlUsage($serviceType);
-
-        if ($glUsage['payments'] > 0 || $glUsage['purchases'] > 0) {
-            DB::table('idempotency_tokens')->where('token', $idempotencyToken)->delete();
-
-            return back()->withInput()->with('error', $this->serviceType_expenseGlLockMessage($glUsage));
-        }
-    }
-
     DB::beginTransaction();
     try {
         $serviceType->code            = $request->code;
-        $serviceType->name            = $request->name;
-        $serviceType->expense_gl_id   = $requestedGl;
+        $serviceType->name            = $chkName;
+        $serviceType->expense_gl_id   = $chkGl;
         $serviceType->revenue_gl_id   = 0;
-        $serviceType->tax_id          = $this->serviceType_taxId($request->tax_id);
-        $serviceType->base_unit_id    = $request->base_unit_id;
+        $serviceType->tax_id          = $chkTax;
+        $serviceType->base_unit_id    = $chkUnit;
         $serviceType->accrual_gl_id   = 0;
-        $serviceType->expense_type    = $request->expense_type;
-        $serviceType->deduction_code  = $request->expense_type === 'Employee' ? $request->deduction_code : null;
+        $serviceType->expense_type    = $chkType;
+        $serviceType->deduction_code  = $chkDed;
         $serviceType->save();
 
         $productDetail = ProductDetail::Store()->where('product_id', $id)->first();
@@ -126182,6 +126298,8 @@ public function serviceType_destroy(Request $request, $id)
     DB::beginTransaction();
     try {
         $serviceType = ServiceType::where('store_id', Auth::user()->store_id)->findOrFail($id);
+        $u = $this->typeRule_usage((int) $serviceType->id);   // (2026-12-17) a used type stays
+        if (array_sum($u)) throw new \Exception("\"{$serviceType->name}\" is used in " . $this->typeRule_usageText($u) . ' and cannot be deleted.');
         $deletedId   = $serviceType->id;
         $serviceType->delete();
 
