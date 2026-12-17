@@ -125674,9 +125674,10 @@ public function bankMaster_destroy(Request $request, $id)
         $liab = $this->typeRule_gl($request->liability_gl_id, ['Liability'], 'liability_gl_id', 'Liability GL', false);
         if ($current) {
             $changed = [];
-            if ((int) $current->assetAccounts_gl_id !== (int) $asset) $changed[] = 'Asset GL';
-            if ((int) $current->accrual_gl_id !== (int) $accr) $changed[] = 'Expense GL';
-            if ((string) $current->asset_type !== (string) $kind) $changed[] = 'asset type';
+            // a GL or kind that was never set may be filled in on a used type: only a real change is locked
+            if ((int) $current->assetAccounts_gl_id && (int) $current->assetAccounts_gl_id !== (int) $asset) $changed[] = 'Asset GL';
+            if ((int) $current->accrual_gl_id && (int) $current->accrual_gl_id !== (int) $accr) $changed[] = 'Expense GL';
+            if ((string) $current->asset_type !== '' && (string) $current->asset_type !== (string) $kind) $changed[] = 'asset type';
             if ($changed) {
                 $u = $this->typeRule_usage((int) $current->id);
                 if (array_sum($u)) {
@@ -125690,8 +125691,9 @@ public function bankMaster_destroy(Request $request, $id)
     }
 
     /** Usage of a type, for the edit forms: [locked, message]. */
-    private function typeRule_lockInfo(int $id): array
+    private function typeRule_lockInfo(int $id, bool $hasGl = true): array
     {
+        if (!$hasGl) return [false, null];   // a type with its GL missing must be fixable on the form
         $u = $this->typeRule_usage($id);
         return array_sum($u) ? [true, 'Used in ' . $this->typeRule_usageText($u) . ': the GLs are fixed.'] : [false, null];
     }
@@ -125859,7 +125861,8 @@ public function assetType_edit($id)
         ->where('account_type','Liability')
         ->orderBy('code','ASC')->get();
 
-    [$glLocked, $glLockMessage] = $this->typeRule_lockInfo((int) $assetType->id);
+    [$glLocked, $glLockMessage] = $this->typeRule_lockInfo((int) $assetType->id,
+        (int) $assetType->assetAccounts_gl_id > 0 && ((int) $assetType->accrual_gl_id > 0 || $assetType->asset_type === 'General') && (string) $assetType->asset_type !== '');
     return view('asset-types.edit', compact('assetType', 'assetAccounts', 'accrualAccounts', 'unit', 'tax','revenueAccounts','liabilityAccounts', 'glLocked', 'glLockMessage'));
 }
 
@@ -126151,7 +126154,7 @@ public function serviceType_edit($id)
     // GL LOCK: once this expense type has posted entries, its Expense GL
     // can't be changed from this screen (the blade disables the field and
     // shows $glLockMessage). update() enforces the same rule server-side.
-    [$glLocked, $glLockMessage] = $this->typeRule_lockInfo((int) $serviceType->id);
+    [$glLocked, $glLockMessage] = $this->typeRule_lockInfo((int) $serviceType->id, (int) $serviceType->expense_gl_id > 0);
 
     return view('service-types.edit',
                 compact('serviceType', 'expenseAccounts', 'revenueAccounts', 'unit', 'tax', 'deductionCodes', 'dedGls',
