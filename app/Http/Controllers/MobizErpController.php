@@ -4991,9 +4991,15 @@ private function advanceCollectionNewStoreProcess(Request $request)
             ? $this->ca_apply((int) $request->customer_id, $creditRows, $request->in_date, $request->narration)
             : null;
 
+        // (2026-12-18) every row that is not saved says why; nothing saved at all is an error, not "updated
+        // successfully" (rows were dropped silently and the page said done)
+        $saved = 0;
+        $skipped = [];
         foreach ($request->allocations as $allocation) {
 
-            $amount = floatval($allocation['amount'] ?? 0);
+            // the page sends the amount signed like the invoice (CR rows negative): the size is what counts,
+            // the sign is taken from the invoice below
+            $amount = abs(floatval($allocation['amount'] ?? 0));
 
             // skip zero allocations
             if ($amount <= 0) {
@@ -5010,6 +5016,12 @@ private function advanceCollectionNewStoreProcess(Request $request)
             $invoice = InvoiceOutstanding::find($invoiceId);
 
             if (!$advance || !$invoice) {
+                $skipped[] = ($invoice->invoice_no ?? 'A line') . ': the advance receipt or the invoice was not found';
+                continue;
+            }
+            if ((float) $invoice->amount < 0) {
+                // an advance is a credit already: it settles what the customer owes, not a return / credit note
+                $skipped[] = "{$invoice->invoice_no}: it is a credit (CR), an advance can only settle invoices (DR)";
                 continue;
             }
 
@@ -5044,6 +5056,7 @@ private function advanceCollectionNewStoreProcess(Request $request)
                 // No source row to draw down from -- do not silently apply
                 // the invoice-side update alone, since that would create the
                 // exact phantom-balance-improvement bug this fix closes.
+                $skipped[] = "{$invoice->invoice_no}: advance {$advance->invoice_no} has no outstanding receipt line";
                 continue;
             }
 
@@ -5057,6 +5070,7 @@ private function advanceCollectionNewStoreProcess(Request $request)
             if ($amount - $advanceAvailable > 0.01) {
                 // Requested allocation exceeds what's actually left on this
                 // advance -- reject rather than silently over-allocating.
+                $skipped[] = "{$invoice->invoice_no}: only " . number_format(max(0, $advanceAvailable), $this->currencyDecimals()) . " is left on advance {$advance->invoice_no}";
                 continue;
             }
 
@@ -5073,6 +5087,7 @@ private function advanceCollectionNewStoreProcess(Request $request)
                 ? ($signedAmount > $invoiceRemaining + 0.01)
                 : ($signedAmount < $invoiceRemaining - 0.01);
             if ($invoiceOverAllocated) {
+                $skipped[] = "{$invoice->invoice_no}: more than its balance of " . number_format(abs($invoiceRemaining), $this->currencyDecimals());
                 continue;
             }
 
@@ -5108,6 +5123,7 @@ private function advanceCollectionNewStoreProcess(Request $request)
                 // receipt -- nothing to attach a real allocation to. Skip
                 // rather than silently falling back to the old, wrong-table
                 // write.
+                $skipped[] = "{$invoice->invoice_no}: advance {$advance->invoice_no} has no cheque collection record";
                 continue;
             }
 
@@ -5139,6 +5155,11 @@ private function advanceCollectionNewStoreProcess(Request $request)
             // from the app could be drawn again in full.
             $advanceOutstanding->paid = CustomerOutstandingPaid::invoiceRow($advanceOutstanding->id, $this->currencyDecimals());
             $advanceOutstanding->save();
+            $saved++;
+        }
+
+        if (!$saved && !$creditVoucher) {
+            throw new \Exception('Nothing was allocated. ' . ($skipped ? implode('; ', $skipped) . '.' : 'Enter an amount against an invoice.'));
         }
 
         DB::commit();
@@ -5156,9 +5177,9 @@ private function advanceCollectionNewStoreProcess(Request $request)
                 'customer_id'   => $request->customer_id,
             ]);
         return redirect($to)
-            ->with('success', $creditVoucher
+            ->with('success', ($creditVoucher
                 ? "Allocation saved. Credits settled under {$creditVoucher}."
-                : 'Advance allocation updated successfully');
+                : 'Advance allocation updated successfully') . ($skipped ? ' Not allocated: ' . implode('; ', $skipped) . '.' : ''));
 
     } catch (\Exception $e) {
         DB::rollBack();

@@ -1089,9 +1089,10 @@ $(document).ready(function() {
             return;
         }
         
+        // (2026-12-18) amounts are signed like the invoice (CR rows negative): any non-zero amount counts
         let hasAllocations = false;
         $('.hidden-amount').each(function() {
-            if (parseFloat($(this).val()) > 0) {
+            if (Math.abs(parseFloat($(this).val()) || 0) > 0) {
                 hasAllocations = true;
             }
         });
@@ -1132,8 +1133,18 @@ $(function () {
             }
         });
     });
+    // (2026-12-18) an advance receipt is a credit already: it settles invoices (DR), not returns / credit notes (CR)
     $('.advance-radio').on('change', function () {
-        if ($(this).is(':checked') && String($(this).val()).charAt(0) !== 'c') $('.invoice-row').css('opacity', '');
+        if (!$(this).is(':checked') || String($(this).val()).charAt(0) === 'c') return;
+        $('.invoice-row').each(function () {
+            var $r = $(this);
+            if (parseFloat($r.data('amount')) < 0) {
+                $r.find('.invoice-allocate-amount').prop('disabled', true).val(0).attr('placeholder', 'CR: not for advances');
+                $r.css('opacity', .45);
+            } else {
+                $r.css('opacity', '');
+            }
+        });
     });
     $('.ca-undo').on('submit', function () { $(this).find('button').prop('disabled', true).text('Undoing…'); });
     var $pre = $('.advance-radio:checked');
