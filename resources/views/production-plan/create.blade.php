@@ -49,7 +49,13 @@
   .pc-o .meta { color:var(--muted); font-size:.76rem; }
   .pc-o .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; justify-content:flex-end; }
   .pc-o .ctl label { display:flex; flex-direction:column; gap:2px; margin:0; font-size:.66rem; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }
-  .pc-o .ctl select, .pc-o .ctl input[type=date] { height:32px; border:1px solid var(--line); border-radius:8px; padding:0 8px; font-size:.8rem; background:#fff; }
+  .pc-o .ctl select, .pc-o .ctl input { height:34px; border:1px solid var(--line); border-radius:9px; padding:0 10px; font-size:.82rem; font-weight:600; color:var(--ink); background-color:#fff; box-shadow:none; outline:0; }
+  /* the date boxes are the site's date picker (a text box in the company format, mz-dates) */
+  .pc-o .ctl input { width:138px; } .pc-o .ctl input.mz-date-alt { padding-right:30px !important; background-position:right 9px center; }
+  .pc-o .ctl select:focus, .pc-o .ctl input:focus { border-color:#a5a0ff; box-shadow:0 0 0 3px rgba(124,108,255,.15); }
+  .pc-oplan.done { background:#ecfdf5; border-color:#a7e3c8; color:#0e7c6b; }
+  .pc-r.flash td { animation:pcFlash 1.2s ease-out; } @keyframes pcFlash { 0% { background:#eef0ff; } 100% { background:transparent; } }
+  .pc-onote { flex-basis:100%; text-align:right; font-size:.72rem; font-weight:700; color:var(--muted); min-height:0; }
   .pc-o .ctl select.p1 { border-color:#e0891b; color:#b45309; font-weight:700; } .pc-o .ctl select.p2 { border-color:#ef4444; color:#b91c1c; font-weight:700; }
   .pc-ostat { display:inline-flex; align-items:center; gap:4px; font-size:.72rem; font-weight:800; padding:2px 9px; border-radius:999px; margin-left:8px; }
   .pc-ostat.ok { color:#0e7c6b; background:#e3f6f2; } .pc-ostat.short { color:#b91c1c; background:#fee2e2; } .pc-ostat.semi { color:#b45309; background:#fef3c7; }
@@ -180,7 +186,7 @@
 <script>
 $(function () {
   const esc = s => $('<div>').text(s == null ? '' : String(s)).html();
-  const MAT = @json($materials);
+  const MAT = Object.assign({ need: {}, items: {}, free: {}, elsewhere: {} }, {!! $materialsJson !!} || {});
   const n3 = v => Math.round((parseFloat(v) || 0) * 1000) / 1000;
   const fmtQ = v => (Math.round(v * 1000) / 1000).toLocaleString('en', { maximumFractionDigits: 3 });
   const rows = () => $('#pcTable .pc-r').filter(function () { return $(this).css('display') !== 'none'; });
@@ -188,6 +194,12 @@ $(function () {
 
   // (2026-12-18) materials, line by line in planning order: priority, then start day, then needed-by
   function materials() {
+    try { materialsRun(); } catch (e) {   // the rest of the page keeps working
+      console.error('Materials check failed', e);
+      $('#pcTable .pc-mat').html('<span class="mute">Materials could not be checked</span>');
+    }
+  }
+  function materialsRun() {
     const pool = {};
     Object.keys(MAT.free || {}).forEach(i => { pool[i] = Object.assign({}, MAT.free[i]); });
     const lines = $('#pcTable .pc-r').toArray().map((r, idx) => {
@@ -250,10 +262,29 @@ $(function () {
   }
   $('#pcTable').on('input change', '.pc-qty, .pc-loc, .pc-ostart, .pc-odue', sum);
   $('#pcTable').on('change', '.pc-opri', function () { $(this).toggleClass('p1', this.value === '1').toggleClass('p2', this.value === '2'); sum(); });
-  $('#pcTable .pc-opri').trigger('change');
+  // Plan order: every line of the order gets what it still needs (and the location, when there is only one)
   $('#pcTable').on('click', '.pc-oplan', function () {
-    $(`#pcTable .pc-r[data-so="${$(this).closest('.pc-o').data('so')}"]`).each(function () { const i = $(this).find('.pc-qty'); i.val(i.data('max')); });
+    const $o = $(this).closest('.pc-o'), $btn = $(this);
+    let filled = 0, noLoc = 0;
+    $(`#pcTable .pc-r[data-so="${$o.data('so')}"]`).each(function () {
+      const i = $(this).find('.pc-qty'), max = n3(i.data('max'));
+      if (max <= 0) return;
+      i.val(max); filled++;
+      const $l = $(this).find('.pc-loc');
+      if (!$l.val() && $l.find('option[value!=""]').length === 1) $l.val($l.find('option[value!=""]').val());
+      if (!$l.val()) noLoc++;
+      $(this).removeClass('flash'); void this.offsetWidth; $(this).addClass('flash');
+    });
     sum();
+    let $note = $o.find('.pc-onote');
+    if (!$note.length) $note = $('<div class="pc-onote"></div>').appendTo($o.find('.ctl'));
+    $note.text(filled ? `${filled} line${filled > 1 ? 's' : ''} set to what is still needed` + (noLoc ? ` · choose the location for ${noLoc}` : '') : 'Nothing left to plan on this order.');
+    if (filled) $btn.addClass('done').html('<i class="mdi mdi-check"></i> Planned');
+    if (noLoc) $(`#pcTable .pc-r[data-so="${$o.data('so')}"] .pc-loc`).filter(function () { return !this.value; }).first().focus();
+  });
+  // a changed quantity un-marks the button
+  $('#pcTable').on('input', '.pc-qty', function () {
+    orderOf($(this).closest('.pc-r')).find('.pc-oplan.done').removeClass('done').html('<i class="mdi mdi-arrow-collapse-down"></i> Plan order');
   });
   $('#pcTable').on('change', '.pc-otick', function () { $(`#pcTable .pc-r[data-so="${$(this).closest('.pc-o').data('so')}"] .pc-tick`).prop('checked', this.checked); });
   $('#pcClub').on('change', function () { $('#pcClubOff').prop('disabled', this.checked); sum(); });
@@ -263,7 +294,11 @@ $(function () {
     (ticked.length ? ticked : rows()).each(function () { const i = $(this).find('.pc-qty'); i.val(i.data('max')); });
     sum();
   });
-  $('#pcClear').on('click', function () { $('#pcTable .pc-qty').val(''); sum(); });
+  $('#pcClear').on('click', function () {
+    $('#pcTable .pc-qty').val(''); $('#pcTable .pc-onote').remove();
+    $('#pcTable .pc-oplan.done').removeClass('done').html('<i class="mdi mdi-arrow-collapse-down"></i> Plan order');
+    sum();
+  });
   $('#pcLocAll').on('change', function () {
     const v = this.value; if (!v) return;
     const ticked = $('#pcTable .pc-tick:checked').closest('.pc-r');
@@ -287,6 +322,7 @@ $(function () {
     if (miss) { e.preventDefault(); miss.find('.pc-loc').focus(); alert('Choose the production location for every line you plan.'); return; }
     $('#pcGo').prop('disabled', true).text('Creating…');
   });
+  $('#pcTable .pc-opri').each(function () { $(this).toggleClass('p1', this.value === '1').toggleClass('p2', this.value === '2'); });
   sum();
 
   $('.view-details').on('click', function () {
