@@ -10,6 +10,8 @@
     .pa-bcell { font-size:12px; color:#6b7280; vertical-align:middle; }
     .pa-bcell .pa-used { line-height:1.3; }
     .pb-sum a.pb-open { display:inline-block; margin-top:2px; padding:2px 8px; border:1px solid #c7d2fe; border-radius:6px; background:#eef2ff; }
+    .pb-sum a.pb-full, .pb-sum a.pb-undo { color:#4b49ac; cursor:pointer; font-weight:600; }
+    .pb-sum .pb-chg { color:#1e3a8a; font-weight:600; }
     .pb-sum a { color:#4b49ac; font-weight:600; cursor:pointer; text-decoration:none; }
     .pb-sum a:hover { text-decoration:underline; }
     .pb-sum .bad { color:#be123c; font-weight:600; }
@@ -67,8 +69,23 @@
         if (cache[k]) return $.Deferred().resolve(cache[k]).promise();
         return $.get(URL, { product_id: item, unit_id: unit, production_id: PID }).then(function (r) { if (r && r.success) cache[k] = r; return r; });
     }
-    function get(h) { try { var v = JSON.parse(h.value || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
-    function put(h, list, auto) { h.value = list.length ? JSON.stringify(list) : ''; $(h).data('auto', !!auto); }
+    // a line's value: [lots] (the extra only) or {full:1, lots:[...]} (batches of the whole corrected quantity)
+    function parse(h) { try { return JSON.parse(h.value || '[]'); } catch (e) { return []; } }
+    function isFull(h) { var v = parse(h); return !!(v && !Array.isArray(v) && v.full); }
+    function get(h) { var v = parse(h); if (v && !Array.isArray(v)) v = v.lots || []; return Array.isArray(v) ? v : []; }
+    function put(h, list, auto, full) { h.value = full ? JSON.stringify({ full: 1, lots: list }) : (list.length ? JSON.stringify(list) : ''); $(h).data('auto', !!auto); }
+    function used(h) { try { var u = JSON.parse(h.dataset.used || '[]'); return Array.isArray(u) ? u : []; } catch (e) { return []; } }
+    // an existing component line whose batches can be changed for the whole quantity
+    function canFull(h) {
+        if ($(h).hasClass('pa-pick-add')) return null;
+        var d = h.dataset, $tr = $(h).closest('tr');
+        if (d.added === '1') return null;
+        var item = $tr.find('.pa-item').val() || d.item, unit = $('#pa-unit-' + d.row).val() || d.origUnit;
+        if (String(item) !== String(d.origItem) || String(unit) !== String(d.origUnit)) return null;
+        var q = n3($tr.find('.pa-new[data-row="' + d.row + '"]').val());
+        if (q <= 0) return null;
+        return { item: item, unit: unit, qty: q, name: $.trim($tr.find('.pa-item option:selected').text()) || $.trim($tr.find('td').eq(1).text()), full: true };
+    }
 
     // what this line takes out of stock: {item, unit, qty, name} or {fifo: reason} / null
     function info(h) {
@@ -104,20 +121,32 @@
         if (!$s.length) { $s = $('<div class="pb-sum"></div>'); $slot.length ? $slot.append($s) : $(h).after($s); }
         return $s;
     }
+    function lotsText(list) { return list.map(function (p) { return esc(p.batch || 'no batch') + ' × ' + fmt(p.qty); }).join(', '); }
     function render(h) {
-        var r = info(h), $s = summary(h);
-        if (!r) { put(h, []); var lr = less(h); $s.html(lr ? '<span class="auto">−' + fmt(lr) + ' goes back to the batches used</span>' : ''); return; }
+        var $s = summary(h), cf = canFull(h);
+        var change = cf ? ' <a class="pb-full" title="Choose the batches for the whole quantity">Change batches</a>' : '';
+        if (isFull(h)) {
+            if (!cf) { put(h, [], false, false); autoFill(h); return; }    // item / unit changed or qty 0: back to normal
+            var fl = get(h), fs = sum(fl), fbad = Math.abs(fs - cf.qty) > 0.0005;
+            $s.html('<span class="pb-chg">Changed to: ' + (fl.length ? lotsText(fl) : '—') + '</span>'
+                + (fbad ? ' <span class="bad">' + fmt(fs) + '/' + fmt(cf.qty) + '</span>' : '')
+                + '<br><a class="pb-full">Change</a> · <a class="pb-undo">Keep the batches used</a>');
+            return;
+        }
+        var r = info(h);
+        if (!r) { put(h, []); var lr = less(h); $s.html((lr ? '<span class="auto">−' + fmt(lr) + ' goes back to the batches used</span>' : '') + change); return; }
         if (r.fifo) { put(h, []); $s.html('<span class="auto">' + esc(r.fifo) + '</span>'); return; }
         var list = get(h);
-        if (!list.length) { $s.html('<a class="pb-open">Select batch' + (r.extra ? ' for +' + fmt(r.qty) : '') + '</a>'); return; }
+        if (!list.length) { $s.html('<a class="pb-open">Select batch' + (r.extra ? ' for +' + fmt(r.qty) : '') + '</a>' + change); return; }
         var s = sum(list), full = list.map(function (p) { return (p.batch || 'no batch') + (p.expiry ? ' (' + dmy(p.expiry) + ')' : '') + ' × ' + fmt(p.qty); }).join('\n');
         var label = list.length === 1 ? esc(list[0].batch || 'no batch') + ' × ' + fmt(list[0].qty) : list.length + ' batches';
         var bad = Math.abs(s - r.qty) > 0.0005 ? ' <span class="bad">' + fmt(s) + '/' + fmt(r.qty) + '</span>' : '';
         $s.html((r.extra ? '+' + fmt(r.qty) + ' from ' : '') + '<a class="pb-open" title="' + esc(full).replace(/"/g, '&quot;') + '">' + label + '</a>' + bad
-            + ($(h).data('auto') && !bad ? ' <span class="auto">oldest first</span>' : ''));
+            + ($(h).data('auto') && !bad ? ' <span class="auto">oldest first</span>' : '') + change);
     }
     // a quantity with nothing picked (or an automatic pick that no longer fits) → oldest first, shown
     function autoFill(h) {
+        if (isFull(h)) { render(h); return; }
         var r = info(h);
         if (!r || r.fifo) { render(h); return; }
         var key = r.item + '|' + r.unit, list = get(h), k = $(h).data('k');
@@ -136,15 +165,31 @@
 
     // dialog
     var cur = null;
-    function open(h) {
-        var r = info(h); if (!r || r.fifo) return;
-        cur = { h: h, r: r, list: get(h) };
+    function open(h, full) {
+        var r = full ? canFull(h) : info(h); if (!r || r.fifo) return;
+        var list = get(h);
+        if (full && !isFull(h)) {
+            // start from the batches used plus the extra picked (or less: the batches used, to be lowered)
+            var m = {};
+            used(h).concat(list).forEach(function (p) { var k = (p.batch || '') + '|' + (p.expiry || ''); m[k] = m[k] ? { batch: p.batch, expiry: p.expiry, qty: n3(m[k].qty + p.qty) } : { batch: p.batch, expiry: p.expiry, qty: n3(p.qty) }; });
+            list = Object.keys(m).map(function (k) { return m[k]; });
+        }
+        cur = { h: h, r: r, list: list, full: !!full };
         $('#pbTitle').text(r.name || 'Batches'); $('#pbSub').text('Loading stock…');
         $('#pbBody').html('<div class="pb-empty">Loading…</div>'); $('#pbOverlay').addClass('on');
         load(r.item, r.unit).then(function (res) {
             if (!res || !res.success) { $('#pbBody').html('<div class="pb-empty">' + esc((res && res.message) || 'Could not load the batches.') + '</div>'); $('#pbSub').text(''); return; }
-            cur.batches = res.batches || [];
-            $('#pbSub').text('Stock in ' + (res.warehouse || 'the production location') + ' · in ' + (res.unit || 'the line unit') + ' · taken out today: ' + fmt(r.qty));
+            cur.batches = (res.batches || []).map(function (b) { return $.extend({}, b); });
+            if (cur.full) {
+                // what this production already used of a lot can be chosen again: add it to that lot's available
+                used(h).forEach(function (u) {
+                    var b = cur.batches.find(function (x) { return (x.batch || '') === (u.batch || '') && (x.expiry || '') === (u.expiry || ''); });
+                    if (b) { b.qty = n3(b.qty + u.qty); b.usedHere = u.qty; }
+                    else cur.batches.push({ batch: u.batch, expiry: u.expiry, in_date: '', qty: n3(u.qty), usedHere: u.qty });
+                });
+            }
+            $('#pbSub').text('Stock in ' + (res.warehouse || 'the production location') + ' · in ' + (res.unit || 'the line unit') + ' · '
+                + (cur.full ? 'batches for the whole corrected quantity: ' + fmt(r.qty) + ' (available includes what this production used)' : 'taken out today: ' + fmt(r.qty)));
             draw();
         }, function () { $('#pbBody').html('<div class="pb-empty">Could not load the batches.</div>'); });
     }
@@ -154,7 +199,7 @@
         var h = '<table><thead><tr><th>Batch</th><th>Expiry</th><th>Received</th><th class="n">Available</th><th class="n">Use</th></tr></thead><tbody>';
         cur.batches.forEach(function (b, i) {
             var k = (b.batch || '') + '|' + (b.expiry || '');
-            h += '<tr><td><strong>' + esc(b.batch || 'no batch') + '</strong></td><td>' + (b.expiry ? dmy(b.expiry) : '—') + '</td><td>' + dmy(b.in_date) + '</td><td class="n">' + fmt(b.qty)
+            h += '<tr><td><strong>' + esc(b.batch || 'no batch') + '</strong>' + (b.usedHere ? '<br><small style="color:#6b7280">used here ' + fmt(b.usedHere) + '</small>' : '') + '</td><td>' + (b.expiry ? dmy(b.expiry) : '—') + '</td><td>' + dmy(b.in_date) + '</td><td class="n">' + fmt(b.qty)
                + '</td><td class="n"><input type="number" step="0.001" min="0" max="' + b.qty + '" data-i="' + i + '" value="' + (by[k] ? fmt(by[k]) : '') + '"></td></tr>';
         });
         $('#pbBody').html(h + '</tbody></table>'); tot();
@@ -178,11 +223,13 @@
         if (!cur) return;
         var l = read(), s = sum(l);
         if (l.some(function (p) { var b = (cur.batches || []).find(function (x) { return x.batch === p.batch && x.expiry === p.expiry; }); return b && p.qty - b.qty > 0.0005; })) { alert('A batch quantity is more than what is available.'); return; }
-        if (Math.abs(s - cur.r.qty) > 0.0005 && !confirm('The batches add up to ' + fmt(s) + ' but ' + fmt(cur.r.qty) + ' is taken out. Keep it like this? (Posting will ask you to correct it.)')) return;
-        put(cur.h, l, false); $(cur.h).data('k', cur.r.item + '|' + cur.r.unit);
+        if (Math.abs(s - cur.r.qty) > 0.0005 && !confirm('The batches add up to ' + fmt(s) + ' but ' + fmt(cur.r.qty) + (cur.full ? ' is the corrected quantity' : ' is taken out') + '. Keep it like this? (Posting will ask you to correct it.)')) return;
+        put(cur.h, l, false, cur.full); $(cur.h).data('k', cur.r.item + '|' + cur.r.unit);
         $('#pbOverlay').removeClass('on'); render(cur.h); cur = null;
     });
-    $(document).on('click', '.pb-sum .pb-open', function () { open($(this).closest('tr').find('.pa-pick')[0]); });
+    $(document).on('click', '.pb-sum .pb-open', function () { open($(this).closest('tr').find('.pa-pick')[0], false); });
+    $(document).on('click', '.pb-sum .pb-full', function () { open($(this).closest('tr').find('.pa-pick')[0], true); });
+    $(document).on('click', '.pb-sum .pb-undo', function () { var h = $(this).closest('tr').find('.pa-pick')[0]; put(h, [], false, false); $(h).removeData('k'); autoFill(h); });
 
     function scan() { $('.pa-pick').each(function () { if (this.name.indexOf('__K__') < 0) autoFill(this); }); }
     var t = null;

@@ -318,7 +318,8 @@
                                                     {{-- (2026-12-17) batches the extra quantity is taken from (as on production confirm) --}}
                                                     <input type="hidden" class="pa-pick" name="pick[{{ $i->id }}]" value="{{ old('pick.' . $i->id, $i->batches ?? '') }}"
                                                            data-row="{{ $i->id }}" data-item="{{ $i->new_item_id ?: $i->item_id }}" data-orig-item="{{ $i->item_id }}"
-                                                           data-orig-unit="{{ $i->unit_id }}" data-old="{{ $i->old_qty }}" data-added="{{ !empty($i->is_added) ? 1 : 0 }}">
+                                                           data-orig-unit="{{ $i->unit_id }}" data-old="{{ $i->old_qty }}" data-added="{{ !empty($i->is_added) ? 1 : 0 }}"
+                                                           data-used="{{ json_encode($usedLots[$i->id] ?? []) }}">
                                                 @endif
                                                 @if(!empty($perBom) && $i->line_type !== 'product' && in_array($pa->type, ['correction', 'correction_nostock']))
                                                     <span class="pa-bom" data-line="{{ $i->line_type }}" data-row="{{ $i->id }}"
