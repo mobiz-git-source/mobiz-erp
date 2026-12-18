@@ -136712,12 +136712,12 @@ public function payAllocRpt_index(Request $request)
             ];
 
             // Get filter options
-            $paymentTypes = AccountsPayment::select('payment_type')
+            $paymentTypes = AccountsPayment::Store()->select('payment_type')
                 ->distinct()
                 ->whereNotNull('payment_type')
                 ->pluck('payment_type');
 
-            $accountTypes = AccountsPayment::select('account_type')
+            $accountTypes = AccountsPayment::Store()->select('account_type')
                 ->distinct()
                 ->whereNotNull('account_type')
                 ->pluck('account_type');
@@ -136745,17 +136745,18 @@ public function payAllocRpt_index(Request $request)
         $this->payAllocRpt_applyFilters($query, $request);
 
         $allocations = $query->orderBy('id', 'desc')->get();
+        $ctx = $this->payAllocRpt_preload($allocations);
         foreach ($allocations as $allocation) {
-            $allocation->display = $this->payAllocRpt_resolveDisplayFields($allocation);
+            $allocation->display = $this->payAllocRpt_resolveDisplayFields($allocation, $ctx);
         }
 
         // Get filter options
-        $paymentTypes = AccountsPayment::select('payment_type')
+        $paymentTypes = AccountsPayment::Store()->select('payment_type')
             ->distinct()
             ->whereNotNull('payment_type')
             ->pluck('payment_type');
 
-        $accountTypes = AccountsPayment::select('account_type')
+        $accountTypes = AccountsPayment::Store()->select('account_type')
             ->distinct()
             ->whereNotNull('account_type')
             ->pluck('account_type');
@@ -136788,116 +136789,81 @@ public function payAllocRpt_index(Request $request)
      */
     private function payAllocRpt_applyFilters($query, Request $request)
     {
-        // Date range: widened to ALSO match via each credit-funding
-        // source's own date, not just a real payment's in_date.
-        if ($request->filled('from_date') && $request->filled('to_date')) {
-            $from = $request->from_date;
-            $to = $request->to_date . ' 23:59:59';
-            $query->where(function ($q) use ($from, $to) {
-                $q->whereHas('payment', fn($p) => $p->whereBetween('in_date', [$from, $to]));
-                foreach (self::PAYALLOCRPT_FUNDING_SOURCE_RELATIONS as $rel) {
-                    $q->orWhereHas($rel, fn($p) => $p->whereBetween('in_date', [$from, $to]));
-                }
-            });
-        } elseif ($request->filled('from_date')) {
-            $from = $request->from_date;
-            $query->where(function ($q) use ($from) {
-                $q->whereHas('payment', fn($p) => $p->whereDate('in_date', '>=', $from));
-                foreach (self::PAYALLOCRPT_FUNDING_SOURCE_RELATIONS as $rel) {
-                    $q->orWhereHas($rel, fn($p) => $p->whereDate('in_date', '>=', $from));
-                }
-            });
-        } elseif ($request->filled('to_date')) {
-            $to = $request->to_date;
-            $query->where(function ($q) use ($to) {
-                $q->whereHas('payment', fn($p) => $p->whereDate('in_date', '<=', $to));
-                foreach (self::PAYALLOCRPT_FUNDING_SOURCE_RELATIONS as $rel) {
-                    $q->orWhereHas($rel, fn($p) => $p->whereDate('in_date', '<=', $to));
-                }
-            });
+        // (2026-12-18) The filters are IN (subquery) on the payment / funding source ids instead of whereHas: whereHas
+        // ran a correlated EXISTS per allocation row for each relation (0.7 s+ on a big store). A credit-funding
+        // source only matches rows of its own funding_source_type (funding_source_id alone also equals ids of
+        // unrelated tables on payment-funded rows).
+        $sid = Auth::user()->store_id;
+        $payments = fn () => AccountsPayment::query()->select('id')->where('store_id', $sid);
+        $sources = [
+            'DebitNote' => fn () => \App\Models\SupplierDebitNote::query()->select('id'),
+            'purchase_return' => fn () => \App\Models\PurchaseReturn::query()->select('id'),
+            'CreditNote' => fn () => \App\Models\SupplierCreditNote::query()->select('id'),
+        ];
+        // payment OR any credit-funding source matching $cond
+        $byAnySource = function ($q, callable $cond) use ($payments, $sources) {
+            $q->whereIn('accounts_payment_id', $cond($payments()));
+            foreach ($sources as $type => $src) {
+                $q->orWhere(fn ($w) => $w->where('funding_source_type', $type)->whereIn('funding_source_id', $cond($src())));
+            }
+        };
+
+        // Date range: a real payment's in_date, or the credit-funding source's own date
+        $from = $request->filled('from_date') ? $request->from_date : null;
+        $toNext = $request->filled('to_date') ? Carbon::parse($request->to_date)->addDay()->toDateString() : null;
+        if ($from || $toNext) {
+            $query->where(fn ($q) => $byAnySource($q, function ($s) use ($from, $toNext) {
+                if ($from) $s->where('in_date', '>=', $from);
+                if ($toNext) $s->where('in_date', '<', $toNext);
+                return $s;
+            }));
         }
 
-        // payment_type/bank_id genuinely only apply to a real payment (a
-        // DebitNote has no bank or payment method) -- left as payment-only
-        // deliberately. A credit-funded row correctly does not match these
-        // when they're used; that's not the bug this fix addresses.
+        // payment_type / status / bank_id describe a real payment only (a credit-funded row has none)
         if ($request->filled('payment_type')) {
-            $query->whereHas('payment', function($q) use ($request) {
-                $q->where('payment_type', $request->payment_type);
-            });
+            $query->whereIn('accounts_payment_id', $payments()->where('payment_type', $request->payment_type));
         }
 
-        // account_type: credit-funding (DebitNote/purchase_return/
-        // CreditNote) is ALWAYS supplier-side -- see
-        // RebuildSupplierAllocations::CREDIT_FUNDING_TYPES / the comment on
-        // AccountsPaymentAllocation::debitNoteSource(). So filtering for
-        // 'Supplier' should include credit-funded rows too; filtering for
-        // 'Employee'/'Customer' correctly should not.
+        // account_type: credit funding is always supplier-side, so 'Supplier' also takes credit-funded rows
         if ($request->filled('account_type')) {
             $accountType = $request->account_type;
             if ($accountType === 'Supplier') {
-                $query->where(function ($q) use ($accountType) {
-                    $q->whereHas('payment', fn($p) => $p->where('account_type', $accountType))
-                      ->orWhere('funding_source_type', '!=', 'accounts_payment');
+                $query->where(function ($q) use ($payments, $accountType) {
+                    $q->whereIn('accounts_payment_id', $payments()->where('account_type', $accountType))
+                      ->orWhere(fn ($w) => $w->whereNotNull('funding_source_type')->where('funding_source_type', '!=', 'accounts_payment'));
                 });
             } else {
-                $query->whereHas('payment', function($q) use ($accountType) {
-                    $q->where('account_type', $accountType);
-                });
+                $query->whereIn('accounts_payment_id', $payments()->where('account_type', $accountType));
             }
         }
 
-        // status/bank_id: same reasoning as payment_type -- these describe
-        // a real payment's own lifecycle/bank, which a credit-funded row
-        // simply doesn't have. Left payment-only deliberately.
         if ($request->filled('status')) {
-            $query->whereHas('payment', function($q) use ($request) {
-                $q->where('status', $request->status);
-            });
+            $query->whereIn('accounts_payment_id', $payments()->where('status', $request->status));
         }
 
         if ($request->filled('bank_id')) {
-            $query->whereHas('payment', function($q) use ($request) {
-                $q->where('bank_id', $request->bank_id);
-            });
+            $query->whereIn('accounts_payment_id', $payments()->where('bank_id', $request->bank_id));
         }
 
-        // Search: widened to also match each credit-funding source's own
-        // invoice_no (e.g. a DebitNote's SDN0001), AND the single
-        // PartyOffset voucher_no when the underlying DebitNote/CreditNote
-        // was created by that feature -- searching "OFF0001" should find
-        // its allocations even though OFF0001 isn't stored on the
-        // DebitNote/CreditNote row itself (it's on party_offsets, linked
-        // via supplier_debit_note_id/credit_note_id).
+        // Search: payment voucher, invoice / employee invoice no, a credit-funding source's invoice_no (e.g. SDN0001),
+        // and the PartyOffset voucher_no (OFF0001) of the DebitNote / CreditNote it created
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
-                $q->whereHas('payment', function($sub) use ($search) {
-                    $sub->where('voucher_no', 'LIKE', "%{$search}%");
-                })->orWhereHas('invoices', function($sub) use ($search) {
-                    $sub->where('invoice_no', 'LIKE', "%{$search}%");
-                })->orWhereHas('empOutstanding', function($sub) use ($search) {
-                    $sub->where('invoice_no', 'LIKE', "%{$search}%");
-                });
-                foreach (self::PAYALLOCRPT_FUNDING_SOURCE_RELATIONS as $rel) {
-                    $q->orWhereHas($rel, function($sub) use ($search) {
-                        $sub->where('invoice_no', 'LIKE', "%{$search}%");
-                    });
+            $like = '%' . $request->search . '%';
+            $query->where(function ($q) use ($like, $sid, $payments, $sources) {
+                $q->whereIn('accounts_payment_id', $payments()->where('voucher_no', 'LIKE', $like))
+                  ->orWhereIn('transaction_id', \App\Models\SupplierInvoiceOutstanding::query()->select('id')->where('store_id', $sid)->where('invoice_no', 'LIKE', $like))
+                  ->orWhereIn('transaction_id', \App\Models\EmpOutstanding::query()->select('id')->where('store_id', $sid)->where('invoice_no', 'LIKE', $like));
+                foreach ($sources as $type => $src) {
+                    $q->orWhere(fn ($w) => $w->where('funding_source_type', $type)->whereIn('funding_source_id', $src()->where('invoice_no', 'LIKE', $like)));
                 }
-                $q->orWhere(function ($q2) use ($search) {
+                $q->orWhere(function ($q2) use ($like) {
                     $q2->where('funding_source_type', 'DebitNote')
-                       ->whereIn('funding_source_id', function ($sub) use ($search) {
-                           $sub->select('supplier_debit_note_id')->from('party_offsets')
-                               ->where('voucher_no', 'LIKE', "%{$search}%")
-                               ->whereNotNull('supplier_debit_note_id');
-                       });
-                })->orWhere(function ($q2) use ($search) {
+                       ->whereIn('funding_source_id', fn ($sub) => $sub->select('supplier_debit_note_id')->from('party_offsets')
+                           ->where('voucher_no', 'LIKE', $like)->whereNotNull('supplier_debit_note_id'));
+                })->orWhere(function ($q2) use ($like) {
                     $q2->where('funding_source_type', 'CreditNote')
-                       ->whereIn('funding_source_id', function ($sub) use ($search) {
-                           $sub->select('credit_note_id')->from('party_offsets')
-                               ->where('voucher_no', 'LIKE', "%{$search}%")
-                               ->whereNotNull('credit_note_id');
-                       });
+                       ->whereIn('funding_source_id', fn ($sub) => $sub->select('credit_note_id')->from('party_offsets')
+                           ->where('voucher_no', 'LIKE', $like)->whereNotNull('credit_note_id'));
                 });
             });
         }
@@ -136915,16 +136881,75 @@ public function payAllocRpt_index(Request $request)
      * pre-existing bug even in the non-credit-funded branch, not just
      * something the credit-funding fix introduced).
      */
-    private function payAllocRpt_resolveDisplayFields($allocation): \stdClass
+    /**
+     * (2026-12-18) Everything resolveDisplayFields / getPayeeName look up per row, fetched once for the whole list
+     * (was ~5 queries a row: 602 queries for the report).
+     */
+    private function payAllocRpt_preload($allocations): array
+    {
+        $ctx = ['receipt' => [], 'offsetDn' => [], 'offsetCn' => [], 'links' => [], 'suppliers' => [], 'customers' => [], 'employees' => []];
+        if ($allocations->isEmpty()) return $ctx;
+        $real = $allocations->filter(fn ($a) => !$a->is_credit_funded && $a->payment);
+        $credit = $allocations->filter(fn ($a) => $a->is_credit_funded && $a->funding_source);
+
+        $supPay = $real->filter(fn ($a) => $a->payment->account_type === 'Supplier')->pluck('accounts_payment_id')->unique()->values();
+        foreach ($supPay->chunk(1000) as $ids) {
+            foreach (\App\Models\SupplierInvoiceOutstanding::where('store_id', Auth::user()->store_id)->where('invoice_type', 'Payment')->whereIn('master_id', $ids->all())->orderBy('id')->get(['id', 'master_id', 'amount']) as $o) {
+                $ctx['receipt'][$o->master_id] ??= $o->amount;
+            }
+        }
+
+        $dn = $credit->where('funding_source_type', 'DebitNote')->map(fn ($a) => $a->funding_source->id)->unique()->values()->all();
+        $cn = $credit->where('funding_source_type', 'CreditNote')->map(fn ($a) => $a->funding_source->id)->unique()->values()->all();
+        if ($dn || $cn) {
+            $offs = DB::table('party_offsets')->where(function ($q) use ($dn, $cn) {
+                if ($dn) $q->whereIn('supplier_debit_note_id', $dn);
+                if ($cn) $q->orWhereIn('credit_note_id', $cn);
+            })->orderBy('id')->get();
+            foreach ($offs as $o) {
+                if ($o->supplier_debit_note_id && in_array($o->supplier_debit_note_id, $dn)) $ctx['offsetDn'][$o->supplier_debit_note_id] ??= $o;
+                if ($o->credit_note_id && in_array($o->credit_note_id, $cn)) $ctx['offsetCn'][$o->credit_note_id] ??= $o;
+            }
+            $linkIds = collect($ctx['offsetDn'])->merge(collect($ctx['offsetCn']))->pluck('supplier_customer_id')->filter()->unique()->all();
+            if ($linkIds) $ctx['links'] = DB::table('supplier_customers')->whereIn('id', $linkIds)->get()->keyBy('id')->all();
+        }
+
+        $supIds = $real->filter(fn ($a) => $a->payment->account_type === 'Supplier')->pluck('payment.gl_id')
+            ->merge($credit->map(fn ($a) => $a->funding_source->customer_id ?? null))
+            ->merge(collect($ctx['links'])->pluck('supplier_id'))->filter()->unique()->values()->all();
+        $cusIds = $real->filter(fn ($a) => $a->payment->account_type === 'Customer')->pluck('payment.gl_id')
+            ->merge(collect($ctx['links'])->pluck('customer_id'))->filter()->unique()->values()->all();
+        $empIds = $real->filter(fn ($a) => $a->payment->account_type === 'Employee')->pluck('payment.gl_id')->filter()->unique()->values()->all();
+        if ($supIds) $ctx['suppliers'] = \App\Models\Supplier::whereIn('id', $supIds)->pluck('name', 'id')->all();
+        if ($cusIds) $ctx['customers'] = \App\Models\Customer::whereIn('id', $cusIds)->pluck('name', 'id')->all();
+        if ($empIds) $ctx['employees'] = \App\Models\Payroll::where('store_id', Auth::user()->store_id)->whereIn('id', $empIds)->pluck('employee_name', 'id')->all();
+        return $ctx;
+    }
+
+    /** the PartyOffset that created a DebitNote / CreditNote funding source, if any */
+    private function payAllocRpt_partyOffset($allocation, $source, ?array $ctx)
+    {
+        if (!$source) return null;
+        if ($ctx !== null) {
+            return match ($allocation->funding_source_type) {
+                'DebitNote' => $ctx['offsetDn'][$source->id] ?? null,
+                'CreditNote' => $ctx['offsetCn'][$source->id] ?? null,
+                default => null,
+            };
+        }
+        return DB::table('party_offsets')
+            ->where('supplier_debit_note_id', $allocation->funding_source_type === 'DebitNote' ? $source->id : null)
+            ->orWhere('credit_note_id', $allocation->funding_source_type === 'CreditNote' ? $source->id : null)
+            ->first();
+    }
+
+    private function payAllocRpt_resolveDisplayFields($allocation, ?array $ctx = null): \stdClass
     {
         $out = new \stdClass();
 
         if ($allocation->is_credit_funded) {
             $source = $allocation->funding_source;
-            $partyOffset = $source ? DB::table('party_offsets')
-                ->where('supplier_debit_note_id', $allocation->funding_source_type === 'DebitNote' ? $source->id : null)
-                ->orWhere('credit_note_id', $allocation->funding_source_type === 'CreditNote' ? $source->id : null)
-                ->first() : null;
+            $partyOffset = $this->payAllocRpt_partyOffset($allocation, $source, $ctx);
 
             $out->date = $partyOffset->in_date ?? optional($source)->in_date ?? null;
             $out->voucherNo = $partyOffset->voucher_no ?? optional($source)->invoice_no ?? 'N/A';
@@ -136933,7 +136958,7 @@ public function payAllocRpt_index(Request $request)
             $out->currency = 'N/A';
             $out->statusText = 'Completed'; // these are only ever written as already-confirmed
             $out->statusBadge = 'success';
-            $out->payeeName = $this->payAllocRpt_getPayeeName($allocation);
+            $out->payeeName = $this->payAllocRpt_getPayeeName($allocation, $ctx);
             $out->isLinkable = false; // no real accounts_payment row to link to
         } else {
             // Defensive: is_credit_funded=false implies a real
@@ -136946,10 +136971,14 @@ public function payAllocRpt_index(Request $request)
 
             $receiptAmount = 0;
             if ($payment && $payment->account_type === 'Supplier') {
-                $outstanding = \App\Models\SupplierInvoiceOutstanding::where('master_id', $allocation->accounts_payment_id)
-                    ->where('invoice_type', 'Payment')
-                    ->first();
-                $receiptAmount = $outstanding ? ($outstanding->amount ?? 0) : 0;
+                if ($ctx !== null) {
+                    $receiptAmount = $ctx['receipt'][$allocation->accounts_payment_id] ?? 0;
+                } else {
+                    $outstanding = \App\Models\SupplierInvoiceOutstanding::where('master_id', $allocation->accounts_payment_id)
+                        ->where('invoice_type', 'Payment')
+                        ->first();
+                    $receiptAmount = $outstanding ? ($outstanding->amount ?? 0) : 0;
+                }
             } else {
                 $receiptAmount = optional($payment)->doc_amount ?? 0;
             }
@@ -136978,7 +137007,7 @@ public function payAllocRpt_index(Request $request)
             $out->currency = $payment ? optional($payment->currency)->code ?? 'N/A' : 'N/A';
             $out->statusText = $statusText;
             $out->statusBadge = $statusBadge;
-            $out->payeeName = $this->payAllocRpt_getPayeeName($allocation);
+            $out->payeeName = $this->payAllocRpt_getPayeeName($allocation, $ctx);
             $out->isLinkable = (bool) $payment;
             $out->bankName = $payment ? optional($payment->bank)->bank_name ?? 'N/A' : 'N/A';
         }
@@ -137027,6 +137056,7 @@ public function payAllocRpt_export(Request $request)
     $this->payAllocRpt_applyFilters($query, $request);
 
     $allocations = $query->orderBy('created_at', 'desc')->get();
+    $ctx = $this->payAllocRpt_preload($allocations);
 
     $data = [];
     $totalPaid = 0;
@@ -137034,7 +137064,7 @@ public function payAllocRpt_export(Request $request)
     $totalLocalAmount = 0;
 
     foreach ($allocations as $allocation) {
-        $d = $this->payAllocRpt_resolveDisplayFields($allocation);
+        $d = $this->payAllocRpt_resolveDisplayFields($allocation, $ctx);
 
         $data[] = [
             'Date' => $d->date ?? 'N/A',
@@ -137073,8 +137103,31 @@ public function payAllocRpt_export(Request $request)
     return response()->json(['data' => $data]);
 }
 
-private function payAllocRpt_getPayeeName($allocation)
+private function payAllocRpt_getPayeeName($allocation, ?array $ctx = null)
 {
+    if ($ctx !== null) {   // names from payAllocRpt_preload
+        if ($allocation->is_credit_funded) {
+            $source = $allocation->funding_source;
+            if (!$source) return 'N/A';
+            $po = $this->payAllocRpt_partyOffset($allocation, $source, $ctx);
+            $link = $po ? ($ctx['links'][$po->supplier_customer_id] ?? null) : null;
+            if ($link) {
+                $sn = $ctx['suppliers'][$link->supplier_id] ?? null;
+                $cn = $ctx['customers'][$link->customer_id] ?? null;
+                if ($sn || $cn) return ($sn ?? '?') . ' <-> ' . ($cn ?? '?');
+            }
+            return $ctx['suppliers'][$source->customer_id ?? 0] ?? 'N/A';
+        }
+        $p = $allocation->payment;
+        if (!$p) return 'N/A';
+        return match ($p->account_type) {
+            'Employee' => $ctx['employees'][$p->gl_id] ?? 'N/A',
+            'Supplier' => $ctx['suppliers'][$p->gl_id] ?? 'N/A',
+            'Customer' => $ctx['customers'][$p->gl_id] ?? 'N/A',
+            default => 'N/A',
+        };
+    }
+
     if ($allocation->is_credit_funded) {
         // Credit-funding source's own customer_id column holds the
         // SUPPLIER id (confirmed convention across SupplierDebitNote/
