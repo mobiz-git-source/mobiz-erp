@@ -677,6 +677,7 @@ $(document).ready(function() {
     let totalAllocatedAmount = 0;
 
     // Function to update total allocation display
+    let allocDr = 0, allocCr = 0;
     function updateTotalAllocation() {
         let total = 0;
         
@@ -689,10 +690,14 @@ $(document).ready(function() {
         // signed values would let a CR-direction allocation subtract from
         // the running total instead of adding to it, letting the client
         // think more of the advance remains than the server will allow.
+        // (2026-12-18) credits (CR lines) chosen with the receipt settle the invoices chosen too: what is taken from
+        // the receipt is invoices (DR) less credits (CR) -- receipt 2000 + sales return 500 settle an invoice of 2500
+        allocDr = 0; allocCr = 0;
         $('.hidden-amount').each(function() {
-            total += Math.abs(parseFloat($(this).val()) || 0);
+            const v = parseFloat($(this).val()) || 0;
+            if (v > 0) allocDr += v; else allocCr += -v;
         });
-        
+        total = allocDr - allocCr;
         totalAllocatedAmount = total;
         
         // Update the total allocation field
@@ -711,15 +716,18 @@ $(document).ready(function() {
                     <span class="text-warning">Fully Utilized (0.00)</span>
                 `);
                 
-                // Disable all remaining unallocated invoice fields
+                // invoices (DR) not allocated yet wait; allocated lines stay editable, and a credit (CR) chosen
+                // frees part of the receipt again
                 $('.invoice-allocate-amount:not(:disabled)').each(function() {
-                    if (!$(this).prop('disabled')) {
-                        $(this).prop('disabled', true);
+                    if (parseFloat($(this).data('direction')) > 0 && !(parseFloat($(this).val()) > 0)) {
+                        $(this).prop('disabled', true).attr('data-full', '1');
                     }
                 });
                 
                 $(`#advance-amount-${selectedAdvanceId}`).addClass('bg-warning');
             } else {
+                $('.invoice-allocate-amount[data-full]').prop('disabled', false).removeAttr('data-full');
+                $(`#advance-amount-${selectedAdvanceId}`).removeClass('bg-warning');
                 // Update remaining balance info
                 $('#selectedAdvanceInfo').html(`
                     <i class="mdi mdi-bank"></i> 
@@ -729,8 +737,8 @@ $(document).ready(function() {
             }
         }
         
-        // Enable submit button ONLY when total allocation > 0
-        const hasPositiveAllocations = totalAllocatedAmount > 0;
+        // Enable submit button when an invoice (DR) is allocated
+        const hasPositiveAllocations = allocDr > 0;
         $('#submitBtn').prop('disabled', !hasPositiveAllocations);
         
         if (hasPositiveAllocations) {
@@ -865,8 +873,9 @@ $(document).ready(function() {
         // own prior value as "used elsewhere," wrongly under-capping
         // legitimate increases.
         const $hiddenRowForCap = $(`#allocation-hidden-${invoiceId}`);
-        const previousAllocationForThisRow = Math.abs(parseFloat($hiddenRowForCap.find('.hidden-amount').val())) || 0;
-        const remainingAdvance = (selectedAdvanceAmount - totalAllocatedAmount) + previousAllocationForThisRow;
+        // (2026-12-18) net: an invoice (DR) takes from the receipt, a credit (CR) adds to what it can settle
+        const previousSignedForThisRow = parseFloat($hiddenRowForCap.find('.hidden-amount').val()) || 0;
+        const remainingAdvance = direction < 0 ? Infinity : (selectedAdvanceAmount - totalAllocatedAmount) + previousSignedForThisRow;
 
         // Clamp to whichever cap is tighter: the invoice's own remaining
         // balance, or what's left on the selected advance. Both compared
@@ -1062,7 +1071,7 @@ $(document).ready(function() {
             });
             
             html += `<tr class="table-active">
-                <td><strong>Total Allocated</strong></td>
+                <td><strong>${allocCr > 0 ? 'From the receipt (invoices ' + allocDr.toFixed(currencyDecimals) + ' less credits ' + allocCr.toFixed(currencyDecimals) + ')' : 'Total Allocated'}</strong></td>
                 <td class="text-right"><strong>${parseFloat($('#total_allocated_amount').val()).toFixed(currencyDecimals)}</strong></td>
             </tr>`;
             html += '</tbody></table>';
@@ -1077,8 +1086,19 @@ $(document).ready(function() {
     $('#allocationForm').on('submit', function(e) {
         const totalAllocation = parseFloat($('#total_allocated_amount').val()) || 0;
         
-        if (totalAllocation === 0) {
-            alert('Please allocate at least one positive amount');
+        if (!(allocDr > 0)) {
+            alert('Please allocate an amount to at least one invoice (DR)');
+            e.preventDefault();
+            return;
+        }
+        // credits chosen can only settle the invoices chosen with them
+        if (allocCr - allocDr > 0.0005) {
+            alert(`The credits chosen (${allocCr.toFixed(currencyDecimals)}) are more than the invoices chosen (${allocDr.toFixed(currencyDecimals)}). Credits settle the invoices chosen with them.`);
+            e.preventDefault();
+            return;
+        }
+        if (totalAllocation - selectedAdvanceAmount > 0.0005) {
+            alert(`Invoices less credits come to ${totalAllocation.toFixed(currencyDecimals)}, but only ${selectedAdvanceAmount.toFixed(currencyDecimals)} is left on the receipt.`);
             e.preventDefault();
             return;
         }
@@ -1103,7 +1123,9 @@ $(document).ready(function() {
             return;
         }
         
-        let confirmationMessage = `Are you sure you want to allocate ${totalAllocation.toFixed(currencyDecimals)}?\n\n`;
+        let confirmationMessage = allocCr > 0
+            ? `Settle invoices of ${allocDr.toFixed(currencyDecimals)} with credits of ${allocCr.toFixed(currencyDecimals)} and ${totalAllocation.toFixed(currencyDecimals)} from the receipt?\n\n`
+            : `Are you sure you want to allocate ${totalAllocation.toFixed(currencyDecimals)}?\n\n`;
         confirmationMessage += `This will process payments using the selected advance receipt.\n`;
         confirmationMessage += `Remaining advance balance: ${(selectedAdvanceAmount - totalAllocatedAmount).toFixed(currencyDecimals)}`;
         
@@ -1133,19 +1155,8 @@ $(function () {
             }
         });
     });
-    // (2026-12-18) an advance receipt is a credit already: it settles invoices (DR), not returns / credit notes (CR)
-    $('.advance-radio').on('change', function () {
-        if (!$(this).is(':checked') || String($(this).val()).charAt(0) === 'c') return;
-        $('.invoice-row').each(function () {
-            var $r = $(this);
-            if (parseFloat($r.data('amount')) < 0) {
-                $r.find('.invoice-allocate-amount').prop('disabled', true).val(0).attr('placeholder', 'CR: not for advances');
-                $r.css('opacity', .45);
-            } else {
-                $r.css('opacity', '');
-            }
-        });
-    });
+    // (2026-12-18) with a receipt, credit lines (CR: opening credit balances, returns, credit notes) can be chosen
+    // too: they settle the invoices chosen together with the receipt
     $('.ca-undo').on('submit', function () { $(this).find('button').prop('disabled', true).text('Undoing…'); });
     // (2026-12-18) a customer with hundreds of open lines posted 3 fields per line: past PHP's max_input_vars (1000)
     // the rest was cut off (later lines and the total never reached the server). Only the lines with an amount are
