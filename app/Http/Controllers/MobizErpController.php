@@ -4674,7 +4674,9 @@ private function repostAppReceiptProcess($id)
             }
             // (2026-12-06) also an advance line (a receipt's excess kept as advance, app or web: Receipt, reference 'advance')
             $isAdvanceLine = $src->invoice_type === 'Receipt' && (string) $src->reference === 'advance';
-            if ((!in_array($src->invoice_type, self::CA_SOURCE_TYPES, true) && !$isAdvanceLine) || (float) $src->amount >= 0) {
+            // (2026-12-18) also an opening credit balance ('Balance' below zero) and any other credit line except a plain receipt
+            $isOtherCredit = !in_array($src->invoice_type, ['Receipt', 'Payment'], true);
+            if ((!in_array($src->invoice_type, self::CA_SOURCE_TYPES, true) && !$isAdvanceLine && !$isOtherCredit) || (float) $src->amount >= 0) {
                 throw new \Exception("{$src->invoice_no} cannot be used as a credit.");
             }
             if (!in_array($tgt->invoice_type, self::CA_TARGET_TYPES, true) || (float) $tgt->amount <= 0) {
@@ -4891,7 +4893,8 @@ public function advance_collection_new_filter(Request $request)
                 ->where('store_id', Auth::user()->store_id)
                 ->where('status', 1)
                 // (2026-12-06) + advance lines (a receipt's excess kept as advance, from the app or the web)
-                ->where(fn ($q) => $q->whereIn('invoice_type', self::CA_SOURCE_TYPES)
+                // (2026-12-18) + opening credit balances (Balance below zero)
+                ->where(fn ($q) => $q->whereIn('invoice_type', self::CA_SOURCE_TYPES)->orWhere('invoice_type', 'Balance')
                     ->orWhere(fn ($w) => $w->where('invoice_type', 'Receipt')->where('reference', 'advance')))
                 ->where('amount', '<', 0)
                 ->whereRaw("ROUND(ABS(amount - paid), {$dec}) > 0")
@@ -4998,6 +5001,45 @@ private function advanceCollectionNewStoreProcess(Request $request)
                 ];
             }
         }
+        // (2026-12-18) credit lines (CR: opening credit balances, returns, credit notes) chosen together with a receipt
+        // settle the invoices chosen with it: each credit is matched to those invoices (credit allocation, CA voucher)
+        // and only what is left of the invoices is taken from the receipt. Receipt 2000 + return 500 -> invoice 2500.
+        $allocs = $request->allocations;
+        $crPicked = [];
+        $drPicked = [];
+        $lines = InvoiceOutstanding::whereIn('id', collect($allocs)->pluck('invoice_id')->filter()->map(fn ($x) => (int) $x)->all())->get()->keyBy('id');
+        foreach ($allocs as $k => $a) {
+            $src = (string) ($a['advance_id'] ?? '');
+            $amt = abs((float) ($a['amount'] ?? 0));
+            $line = $lines[(int) ($a['invoice_id'] ?? 0)] ?? null;
+            if ($src === '' || $src[0] === 'c' || $amt <= 0 || !$line) continue;
+            if ((float) $line->amount < 0) $crPicked[$k] = ['line' => $line, 'left' => $amt];
+            else $drPicked[$k] = $amt;
+        }
+        if ($crPicked) {
+            $crTotal = array_sum(array_column($crPicked, 'left'));
+            $drTotal = array_sum($drPicked);
+            if ($crTotal - $drTotal > 0.0005) {
+                throw new \Exception('The credits chosen (' . number_format($crTotal, $this->currencyDecimals()) . ') are more than the invoices chosen ('
+                    . number_format($drTotal, $this->currencyDecimals()) . '). Credits settle the invoices chosen with them.');
+            }
+            foreach ($drPicked as $k => $need) {
+                foreach ($crPicked as $ck => &$c) {
+                    if ($need <= 0.0005) break;
+                    if ($c['left'] <= 0.0005) continue;
+                    $take = round(min($need, $c['left']), 3);
+                    $creditRows[] = ['source_id' => (int) $c['line']->id, 'target_id' => (int) $allocs[$k]['invoice_id'], 'amount' => $take];
+                    $c['left'] -= $take;
+                    $need -= $take;
+                }
+                unset($c);
+                // what the credits did not cover is taken from the receipt
+                $allocs[$k]['amount'] = (string) round(max(0, $need), 3);
+            }
+            foreach (array_keys($crPicked) as $ck) $allocs[$ck]['amount'] = '0';
+            $request->merge(['allocations' => $allocs]);
+        }
+
         $creditVoucher = $creditRows
             ? $this->ca_apply((int) $request->customer_id, $creditRows, $request->in_date, $request->narration)
             : null;
@@ -5032,7 +5074,7 @@ private function advanceCollectionNewStoreProcess(Request $request)
             }
             if ((float) $invoice->amount < 0) {
                 // an advance is a credit already: it settles what the customer owes, not a return / credit note
-                $skipped[] = "{$invoice->invoice_no}: it is a credit (CR), an advance can only settle invoices (DR)";
+                $skipped[] = "{$invoice->invoice_no}: it is a credit (CR); choose it together with an invoice (DR) it settles";
                 continue;
             }
 
@@ -5167,6 +5209,11 @@ private function advanceCollectionNewStoreProcess(Request $request)
             $advanceOutstanding->paid = CustomerOutstandingPaid::invoiceRow($advanceOutstanding->id, $this->currencyDecimals());
             $advanceOutstanding->save();
             $saved++;
+        }
+
+        // credits were matched to invoices on the understanding that the receipt pays the rest: all or nothing
+        if ($crPicked && $skipped) {
+            throw new \Exception('Nothing was allocated. ' . implode('; ', $skipped) . '.');
         }
 
         if (!$saved && !$creditVoucher) {
