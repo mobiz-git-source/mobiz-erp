@@ -107766,10 +107766,10 @@ $customers = collect();
     public function production_appDistributors(Request $request): array
     {
         $q = trim((string) $request->input('q', ''));
-        return Customer::store()->where('is_customer', 'Yes')->where('status', 1)->whereNotNull('name')
+        return ['customers' => Customer::store()->where('is_customer', 'Yes')->where('status', 1)->whereNotNull('name')
             ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('name', 'LIKE', "%{$q}%")->orWhere('code', 'LIKE', "%{$q}%")))
             ->orderBy('name')->limit(30)->get(['id', 'name', 'code'])
-            ->map(fn ($c) => ['id' => (int) $c->id, 'name' => $c->name, 'code' => $c->code])->values()->all();
+            ->map(fn ($c) => ['id' => (int) $c->id, 'name' => $c->name, 'code' => $c->code])->values()->all()];
     }
 
     /**
