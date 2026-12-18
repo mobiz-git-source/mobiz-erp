@@ -3198,11 +3198,20 @@ $tolerance = pow(10, -$currencyDecimals);
         }
         
         if ($request->has('collected_amount') && is_array($request->collected_amount)) {
+            // (2026-12-18) the invoices and customers read once (was two queries for every invoice on the page, also the
+            // ones left at 0: 684 queries on a group receipt for company 16); only invoices with an amount are checked
+            $allocIds = array_keys(array_filter($request->collected_amount, fn ($v) => (float) $v != 0));
+            $ioById = InvoiceOutstanding::whereIn('id', $allocIds ?: [0])->whereNull('deleted_at')->get()->keyBy('id');
+            $custById = Customer::whereIn('id', $ioById->pluck('customer_id')->filter()->unique()->values())->get()->keyBy('id');
             foreach ($request->collected_amount as $val => $detail) {
-                $invoiceOutstanding = InvoiceOutstanding::where('id', $val)->whereNull('deleted_at')->first();
-                $customer = Customer::find($invoiceOutstanding->customer_id);
+                if ((float) $detail == 0) continue;
+                $invoiceOutstanding = $ioById[$val] ?? null;
+                if (!$invoiceOutstanding) {
+                    return redirect()->back()->with('error', 'An invoice on this receipt is no longer open (deleted or cancelled). Reload the page and enter the amounts again.')->withInput();
+                }
+                $customer = $custById[$invoiceOutstanding->customer_id] ?? null;
                 if (!$customer || $customer->receivable_gl_id === null || $customer->receivable_gl_id == 0) {
-                    return redirect()->back()->with('error', 'Missing Gl Link: Customer GL')->withInput();
+                    return redirect()->back()->with('error', 'Missing Gl Link: Customer GL' . ($customer ? ' (' . $customer->name . ')' : ''))->withInput();
                 }
                 // ✅ CONFIRMED FIX (2026-08-01): hard-reject over-allocation.
                 // Runs before DB::beginTransaction() below, so a bad entry
@@ -33806,9 +33815,11 @@ private function sales_orderCurrency(Request $request): array
 
             // (2026-11-26 b) 3.7 s on store 16: the figures are kept 2 minutes (Refresh on the page rebuilds them)
             $key = 'so_dash_' . $storeId . '_' . $from . '_' . $to . '_' . $uid;
-            if ($request->boolean('fresh')) Cache::forget($key);
+
             // (2026-11-30) 5 minutes (was 2): the open-orders scan is still 1.7 s on store 16 when it expires
-            $data = Cache::remember($key, 300, fn () => $this->sales_soDashboardData($storeId, $from, $to, $uid) + ['built' => now()->toDateTimeString()]);
+            // (2026-12-18) shown at once from the last build; rebuilt in the background after 5 minutes (Refresh rebuilds now)
+            $data = $this->dashboard_swr($key, 300, fn () => $this->sales_soDashboardData($storeId, $from, $to, $uid) + ['built' => now()->toDateTimeString()],
+                $request->boolean('fresh'));
             $users = User::SalesPeople()->orderBy('name')->get(['id', 'name']);
             return view('van-salesorder.dashboard', $data + compact('from', 'to', 'uid', 'users') + ['decimals' => $this->sales_decimalsForCurrency(null, $storeId)]);
         } catch (\Throwable $e) {
@@ -56984,6 +56995,36 @@ private function warehouse_queuePurchaseCostRecalc(int $purchaseId): string
         return $q;
     }
 
+    /**
+     * (2026-12-18) Dashboard figures without the wait: the last result is shown at once; once it is older than $fresh
+     * seconds it is rebuilt after the page has been sent (one rebuild at a time), so the next visit gets new figures.
+     * Only the first visit (nothing kept yet) or Refresh builds while the user waits. Kept up to 6 hours.
+     */
+    private function dashboard_swr(string $key, int $fresh, callable $build, bool $force = false)
+    {
+        $box = $force ? null : Cache::get($key . ':swr');
+        if (is_array($box) && array_key_exists('data', $box)) {
+            if (time() - (int) $box['at'] > $fresh) {
+                app()->terminating(function () use ($key, $build) {
+                    $lock = null;
+                    try {
+                        $lock = Cache::lock($key . ':swr-lock', 120);
+                        if (!$lock->get()) return;
+                        Cache::put($key . ':swr', ['at' => time(), 'data' => $build()], 21600);
+                    } catch (\Throwable $e) {
+                        Log::warning('Dashboard refresh failed', ['key' => $key, 'error' => $e->getMessage()]);
+                    } finally {
+                        optional($lock)->release();
+                    }
+                });
+            }
+            return $box['data'];
+        }
+        $data = $build();
+        Cache::put($key . ':swr', ['at' => time(), 'data' => $data], 21600);
+        return $data;
+    }
+
     private function dashboard_hasCol(string $table, string $col): bool
     {
         $k = $table . '.' . $col;
@@ -72361,11 +72402,12 @@ private function payrollMaster_logAudit(string $tableModel, int $referenceId, st
         $key = 'pdash:' . $sid . ':' . $p['key'] . ':' . $p['from'] . ':' . $p['to'];
 
         try {
-            $build = fn () => $this->purchaseDash_build($p);
-            $data = $request->boolean('fresh')
-                ? tap($build(), fn ($d) => Cache::put($key, $d, 120))
-                : Cache::remember($key, 120, $build);
-            return response()->json(['period' => $p, 'data' => $data, 'generated_at' => Carbon::now()->format('H:i')]);
+            // (2026-12-18) shown at once from the last build, rebuilt in the background after 2 minutes (2.5 s on company 16)
+            $build = fn () => $this->purchaseDash_build($p) + ['_built' => Carbon::now()->format('H:i')];
+            $data = $this->dashboard_swr($key, 120, $build, $request->boolean('fresh'));
+            $built = $data['_built'] ?? Carbon::now()->format('H:i');
+            unset($data['_built']);
+            return response()->json(['period' => $p, 'data' => $data, 'generated_at' => $built]);
         } catch (\Throwable $e) {
             Log::error('Purchase dashboard: ' . $e->getMessage(), ['line' => $e->getLine()]);
             return response()->json(['error' => 'Could not load the purchase dashboard.'], 500);
