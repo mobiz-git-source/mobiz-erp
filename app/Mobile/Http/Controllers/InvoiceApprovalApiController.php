@@ -159,6 +159,12 @@ class InvoiceApprovalApiController extends Controller
                     'oldest_open' => collect($aging['oldest'])->map(fn ($r) => [
                         'invoice_no' => $r['invoice_no'], 'date' => $r['date'], 'age_days' => (int) $r['age'], 'open' => $r['open'],
                     ])->values(),
+                    // (2026-12-18) every open item, as the Aging Report's detail view (credits too)
+                    'open_count' => (int) ($aging['open_count'] ?? 0),
+                    'items' => collect($aging['items'] ?? [])->map(fn ($r) => [
+                        'invoice_no' => $r['invoice_no'], 'date' => $r['date'], 'age_days' => (int) $r['age'], 'bucket' => str_replace('–', '-', (string) $r['bucket']) . ' days',
+                        'open' => $r['open'], 'due_date' => $r['due'], 'overdue' => (bool) $r['overdue'], 'this' => (bool) $r['this'],
+                    ])->values(),
                 ] : null,
                 'lines' => collect($d['lines'])->map(fn ($l) => [
                     'product' => $l['name'],

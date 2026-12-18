@@ -18,7 +18,10 @@ use Illuminate\Support\Facades\Log;
  *   GET  production/board                               current shift, open orders and their items, this shift's entries
  *   GET  production/form?product_id=&bom_id=            BOMs, components / by-products per unit, unit, batch, expiry
  *   POST production/save                                order_id, product_id, bom_id, unit, quantity, damaged_quantity,
- *                                                       components[{product_id, unit_id, actual}], by_products[...]
+ *                                                       components[{product_id, unit_id, actual}], by_products[...];
+ *                                                       packing: label_prod_date, label_expiry_date, label_batch_no, type
+ *                                                       (default|export|private|local), distributor_id, manufacturer_details_required
+ *   GET  production/distributors?q=                     customers to pick as distributor (Export / Private)
  *   GET  labour/board?date=                             the day's allocations + productions with no labour yet
  *   GET  labour/employees?date=&shift_id=&work_center_id=   people (who is present, qty, where else that day)
  *   POST labour/save                                    date, shift_id, work_center_id, employees[{employee_id, is_present, total_qty_kg, remarks}]
@@ -41,6 +44,11 @@ class ProductionApiController extends Controller
     public function save(Request $request)
     {
         return $this->run(AppAccess::PRODUCTION_ENTRY, 'Could not save the production', fn ($erp) => $erp->production_appSave($request), true);
+    }
+
+    public function distributors(Request $request)
+    {
+        return $this->run(AppAccess::PRODUCTION_ENTRY, 'Could not load the distributors', fn ($erp) => $erp->production_appDistributors($request));
     }
 
     public function labourBoard(Request $request)
