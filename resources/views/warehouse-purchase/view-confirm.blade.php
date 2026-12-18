@@ -235,8 +235,8 @@
                                             </td>
                                              <!-- <td width="8%">
                                                <button type="button" class="btn btn-warning accrual-btn" 
-        style="display: {{ ($productType == 'Asset') || ($productType == 'Service' && $expenseType == 'Employee') ? 'block' : 'none' }};">
-        {{ $productType == 'Service' && $expenseType == 'Employee' ? 'Payroll Deduction' : 'Accrual' }}
+        style="display: {{ ($productType == 'Asset') || (in_array($productType, ['Service', 'Expense'], true) && $expenseType == 'Employee') ? 'block' : 'none' }};">
+        {{ in_array($productType, ['Service', 'Expense'], true) && $expenseType == 'Employee' ? 'Payroll Deduction' : 'Accrual' }}
     </button>
                                             </td> -->
                                             <!-- <td width="4%">
@@ -544,7 +544,7 @@ $(document).ready(function () {
         // Show/hide accrual button based on product type
         if (productType === "Asset") {
             row.find(".accrual-btn").show();
-        } else if (productType === "Service" && expenseType === "Employee") {
+        } else if ((productType === "Service" || productType === "Expense") && expenseType === "Employee") {
             row.find(".accrual-btn").show().text("Payroll Deduction");
         } else {
             row.find(".accrual-btn").hide();
@@ -661,7 +661,7 @@ $(document).ready(function () {
         // Show/hide accrual button
         if (productType === "Asset") {
             row.find(".accrual-btn").show().text("Accrual");
-        } else if (productType === "Service" && expenseType === "Employee") {
+        } else if ((productType === "Service" || productType === "Expense") && expenseType === "Employee") {
             row.find(".accrual-btn").show().text("Payroll Deduction");
         } else {
             row.find(".accrual-btn").hide();
@@ -1487,7 +1487,7 @@ function calculateTotal() {
             row.data("deduction-name", deductionName);
 
             // Show/hide deduction button based on product type and expense type
-            if (productType === "Service" && expenseType === "Employee") {
+            if ((productType === "Service" || productType === "Expense") && expenseType === "Employee") {
                 button.show().text("Payroll Deduction");
             } else {
                 button.hide();
@@ -1509,7 +1509,7 @@ function calculateTotal() {
             let expenseType = row.data("expense-type");
             let buttonText = $(this).text();
             
-            if (productType === "Service" && expenseType === "Employee") {
+            if ((productType === "Service" || productType === "Expense") && expenseType === "Employee") {
                 showPayrollDeductionSetup(row);
             }
         });
@@ -1536,7 +1536,7 @@ function calculateTotal() {
                 row.data("current-product-id", productId);
                 
                 // Set button visibility and text for existing rows
-                if (productType === "Service" && expenseType === "Employee") {
+                if ((productType === "Service" || productType === "Expense") && expenseType === "Employee") {
                     button.show().text("Payroll Deduction");
                 }
                 
