@@ -24,8 +24,16 @@ class PurchasePayrollDeduction extends Model
         'product_type',
         'expense_type',
         'store_id',
-        'user_id'
+        'user_id',
+        'line_no',   // (2026-12-18, SQL 119) position of the purchase line it belongs to
     ];
+
+    /** SQL 119 has been run */
+    public static function hasLineNo(): bool
+    {
+        static $has = null;
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('purchase_payroll_deductions', 'line_no');
+    }
 
     // Relationships
     public function purchase()

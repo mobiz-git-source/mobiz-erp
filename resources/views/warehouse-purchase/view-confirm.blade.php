@@ -405,6 +405,7 @@
         'date' => $item->deduction_date,
         'amount' => $item->amount,
         'narration' => $item->narration,
+        'line_no' => $item->line_no ?? null,
         'product_type' => $item->product_type,
         'expense_type' => $item->expense_type
     ];
@@ -2007,4 +2008,5 @@ function calculateTotal() {
 </script>
 {{-- (2026-11-27) payroll deductions follow the lines' qty / rate; amounts editable --}}
 @include('warehouse-purchase.partials.deduction-sync')
+@include('warehouse-purchase.partials.line-cols', ['cols' => [30, 8, 7, 9, 8, 10, 28]])
 @endsection

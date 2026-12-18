@@ -48300,7 +48300,7 @@ if (!$purchaseDetailId) {
                         'expense_type' => $deductionItem['expense_type'],
                         'store_id'     => Auth::user()->store_id,
                         'user_id'      => Auth::user()->id,
-                    ]);
+                    ] + (PurchasePayrollDeduction::hasLineNo() ? ['line_no' => (int) ($deductionItem['line_no'] ?? 0) ?: null] : []));
                 }
             } finally {
                 // (2026-12-18) errors are no longer swallowed (a failed deduction left the purchase without it)
@@ -48755,7 +48755,7 @@ if (!$purchaseDetailId) {
                         'expense_type' => $deductionItem['expense_type'],
                         'store_id' => Auth::user()->store_id,
                         'user_id' => Auth::user()->id,
-                    ]);
+                    ] + (PurchasePayrollDeduction::hasLineNo() ? ['line_no' => (int) ($deductionItem['line_no'] ?? 0) ?: null] : []));
                 }
             } finally {
                 // (2026-12-18) errors are no longer swallowed: the deductions were deleted first, so a failure here
@@ -49806,7 +49806,7 @@ if ($difference > 0) {
                         'user_id' => Auth::user()->id,
                         'created_at' => now(),
                         'updated_at' => now(),
-                    ]);
+                    ] + (PurchasePayrollDeduction::hasLineNo() ? ['line_no' => (int) ($deductionItem['line_no'] ?? 0) ?: null] : []));
 
                     PayrollDeduction::create([
                         'payroll_id' => $deductionItem['employee_id'],
