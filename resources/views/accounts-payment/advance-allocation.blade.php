@@ -975,6 +975,7 @@ $(document).on('focus', '.invoice-allocate-amount', function() {
         
         if (confirm(confirmationMessage)) {
             $('#submitBtn').prop('disabled', true).html('<span class="loading-spinner"></span> Processing...');
+            if (window.mzPackAllocations) window.mzPackAllocations(this);
             this.submit();
         }
     });
@@ -1342,6 +1343,32 @@ $(document).on('focus', '.invoice-allocate-amount', function() {
     updateTotalAllocation();
 });
     
+});
+<script>
+// (2026-12-18) hundreds of open lines posted 3 fields each: past PHP's max_input_vars (1000) the rest was cut off.
+// Only the lines with an advance and an amount are sent, as one field (allocations_json). Runs after the checks.
+$(function () {
+    // called by the submit handler above, right before the form is sent
+    window.mzPackAllocations = function (form) {
+        var pack = { invoice_advance: {}, invoice_amount: {}, allocation_type: {}, allocate_amount: {} }, $f = $(form);
+        $f.find('[name^="invoice_advance["]').each(function () {
+            var id = String(this.name).slice(16, -1), adv = $(this).val(), amt = parseFloat($f.find('[name="invoice_amount[' + id + ']"]').val()) || 0;
+            if (!adv || !amt) return;
+            pack.invoice_advance[id] = adv;
+            pack.invoice_amount[id] = $f.find('[name="invoice_amount[' + id + ']"]').val();
+            var t = $f.find('[name="allocation_type[' + id + ']"]').val(); if (t) pack.allocation_type[id] = t;
+        });
+        $f.find('[name^="allocate_amount["]').each(function () {
+            if (parseFloat($(this).val()) || 0) pack.allocate_amount[String(this.name).slice(16, -1)] = $(this).val();
+        });
+        $f.find('input[name="allocations_json"]').remove();
+        $('<input type="hidden" name="allocations_json">').val(JSON.stringify(pack)).appendTo(form);
+        $f.find('[name^="invoice_advance["], [name^="invoice_amount["], [name^="allocation_type["], [name^="allocate_amount["]').prop('disabled', true).attr('data-packed', '1');
+    };
+    window.addEventListener('pageshow', function () {
+        $('#allocationForm [data-packed]').prop('disabled', false).removeAttr('data-packed');
+        $('#allocationForm input[name="allocations_json"]').remove();
+    });
 });
 </script>
 @endsection
