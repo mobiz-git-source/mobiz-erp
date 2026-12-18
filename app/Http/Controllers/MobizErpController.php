@@ -4936,6 +4936,17 @@ $currencyDecimals = $this->currencyDecimals();
 // (see runGuardedSave) instead of an error page with the reason only in the log.
 public function advance_collection_new_store(Request $request)
 {
+    // (2026-12-18) the page sends the lines with an amount as one JSON field (max_input_vars cut long lists off)
+    if ($request->filled('allocations_json')) {
+        $rows = json_decode((string) $request->input('allocations_json'), true);
+        $alloc = [];
+        foreach (is_array($rows) ? $rows : [] as $r) {
+            if (!is_array($r) || empty($r['invoice_id'])) continue;
+            $alloc[(string) $r['invoice_id']] = ['invoice_id' => $r['invoice_id'], 'advance_id' => (string) ($r['advance_id'] ?? ''), 'amount' => (string) ($r['amount'] ?? 0)];
+        }
+        $request->merge(['allocations' => $alloc]);
+        $request->request->remove('allocations_json');
+    }
     return $this->runGuardedSave($request, 'advance_collection', 'Advance allocation not saved',
         fn() => $this->advanceCollectionNewStoreProcess($request));
 }
@@ -9532,6 +9543,18 @@ public function payments_advanceAllocation(Request $request)
 // ✅ FIX (2026-10-12): unexpected errors return to the page with a message (runGuardedSave).
 public function payments_storeAdvanceAllocation(Request $request)
 {
+    // (2026-12-18) the lines with an amount come as one JSON field (max_input_vars cut long lists off)
+    if ($request->filled('allocations_json')) {
+        $p = json_decode((string) $request->input('allocations_json'), true);
+        $p = is_array($p) ? $p : [];
+        $merge = [];
+        foreach (['invoice_advance', 'invoice_amount', 'allocation_type', 'allocate_amount'] as $k) {
+            $v = isset($p[$k]) && is_array($p[$k]) ? array_map(fn ($x) => is_scalar($x) ? (string) $x : '', $p[$k]) : [];
+            $merge[$k] = $v ?: null;
+        }
+        $request->merge($merge);
+        $request->request->remove('allocations_json');
+    }
     return $this->runGuardedSave($request, 'advance_allocation_create', 'Advance allocation not saved',
         fn() => $this->payments_storeAdvanceAllocationProcess($request));
 }

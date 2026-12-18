@@ -1147,6 +1147,30 @@ $(function () {
         });
     });
     $('.ca-undo').on('submit', function () { $(this).find('button').prop('disabled', true).text('Undoing…'); });
+    // (2026-12-18) a customer with hundreds of open lines posted 3 fields per line: past PHP's max_input_vars (1000)
+    // the rest was cut off (later lines and the total never reached the server). Only the lines with an amount are
+    // sent, as one field (allocations_json); the per-line fields are left out. Runs after the checks above.
+    $('#allocationForm').on('submit', function (e) {
+        if (e.isDefaultPrevented()) return;
+        var rows = [];
+        $(this).find('.hidden-amount').each(function () {
+            var amt = parseFloat($(this).val()) || 0;
+            if (!amt) return;
+            var m = String($(this).attr('name')).match(/^allocations\[([^\]]+)\]/);
+            if (!m) return;
+            var $f = $(this).closest('form'), id = m[1];
+            rows.push({ invoice_id: $f.find('[name="allocations[' + id + '][invoice_id]"]').val() || id,
+                        advance_id: $f.find('[name="allocations[' + id + '][advance_id]"]').val() || '', amount: $(this).val() });
+        });
+        $(this).find('input[name="allocations_json"]').remove();
+        $('<input type="hidden" name="allocations_json">').val(JSON.stringify(rows)).appendTo(this);
+        $(this).find('[name^="allocations["]').prop('disabled', true).attr('data-packed', '1');
+    });
+    // back to this page from the next one: the per-line fields work again
+    window.addEventListener('pageshow', function () {
+        $('#allocationForm [data-packed]').prop('disabled', false).removeAttr('data-packed');
+        $('#allocationForm input[name="allocations_json"]').remove();
+    });
     var $pre = $('.advance-radio:checked');
     if ($pre.length) { $pre.trigger('change'); $('html,body').animate({ scrollTop: $pre.closest('table').offset().top - 80 }, 300); }
 });
