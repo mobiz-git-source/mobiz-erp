@@ -130,7 +130,8 @@ class InvoiceApprovalApiController extends Controller
             $d = app(MobizErpController::class)->sales_approvalData($master);
             $reason = $d['approvalReason'];
             $creator = DB::table('users')->where('id', $master->user_id)->value('name');
-            $aging = $d['aging'] ?? null;
+            // (2026-12-18) the approver sees the customer's ageing before every approval (the web shows it for credit ones)
+            $aging = $d['aging'] ?? app(MobizErpController::class)->sales_customerAgingFor($master);
 
             return $this->ok([
                 'id' => (int) $master->id,

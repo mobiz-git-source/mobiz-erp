@@ -35973,6 +35973,12 @@ private function sales_customerCreditIssue($customerId, $storeId, float $newAmou
  * if it is not in the outstanding yet. Also returns the oldest open invoices and a link
  * to the Aging Report for this customer.
  */
+/** (2026-12-18) the ageing of an invoice's customer, for the app's approval review (every approval, not only credit ones) */
+public function sales_customerAgingFor(GoodsOut $master): ?array
+{
+    return $this->sales_customerAging($master->customer_id, $master->store_id, (float) $master->grand_total, $master->invoice_no);
+}
+
 private function sales_customerAging($customerId, $storeId, float $thisInvoice = 0.0, ?string $thisNo = null): ?array
 {
     $customer = $customerId ? Customer::find($customerId) : null;
