@@ -82377,8 +82377,16 @@ private function productionPlanner_board(\App\Services\ProductionScheduler $s, a
     } catch (\Throwable $e) {   // the plan is still shown without the materials hint
         Log::warning('Production planner: material status failed', ['error' => $e->getMessage()]);
     }
-    $orders = $orders->map(function ($o) use ($mat) {
+    $stock = [];
+    try {
+        $stock = $this->productionPlanner_stock($orders);
+    } catch (\Throwable $e) {   // the plan is still shown without the stock check
+        Log::warning('Production planner: stock check failed', ['error' => $e->getMessage()]);
+    }
+    $orders = $orders->map(function ($o) use ($mat, $stock) {
         $o['material'] = $mat[$o['id']]['status'] ?? null;
+        $o['stock'] = $stock[$o['id']]['status'] ?? null;
+        $o['short'] = $stock[$o['id']]['short'] ?? [];
         return $o;
     });
 
@@ -82403,6 +82411,7 @@ private function productionPlanner_board(\App\Services\ProductionScheduler $s, a
             'week_load' => $wk ? (int) round(array_sum($wk) / count($wk) * 100) : 0,
             'late' => $orders->where('late', true)->count(),
             'urgent' => $orders->where('priority', 2)->count(),
+            'short' => $orders->whereIn('stock', ['short', 'semi'])->count(),
             'waiting' => $waiting,
             'batches' => $batches->count(),
             'saved_setups' => $batches->sum(fn ($b) => $b->count() - 1),
@@ -82410,6 +82419,66 @@ private function productionPlanner_board(\App\Services\ProductionScheduler $s, a
         ],
         'priorities' => \App\Services\ProductionScheduler::PRIORITY,
     ];
+}
+
+/**
+ * (2026-12-18) Are the materials there? Stock at each production location is handed out to the open orders in the
+ * planned order (start day, then priority) against what each still needs (its components x left / quantity).
+ * [orderId => ['status' => ready|short|semi|nobom, 'short' => [[name, qty, unit, semi, elsewhere]]]]
+ * semi: what is short is a semi-finished item (it has a BOM), so it has to be made first.
+ */
+private function productionPlanner_stock($orders): array
+{
+    if ($orders->isEmpty()) return [];
+    $sid = Auth::user()->store_id;
+    $ids = $orders->pluck('id')->all();
+    $rows = DB::table('production_order_master as m')->join('production_order_detail as d', 'd.bom_master', '=', 'm.id')
+        ->whereIn('m.id', $ids)->whereNull('d.deleted_at')
+        ->get(['m.id', 'm.quantity', 'm.produced_qty', 'd.bom_product_id', 'd.bom_unit', 'd.bom_actual_quantity'])->groupBy('id');
+    $compIds = $rows->flatten(1)->pluck('bom_product_id')->unique()->values()->all();
+    if (!$compIds) return array_fill_keys($ids, ['status' => 'nobom', 'short' => []]);
+
+    $factor = [];
+    $f = function ($item, $unit) use (&$factor) {
+        $k = $item . '|' . $unit;
+        return $factor[$k] ??= $this->production_paUnitFactor($item, $unit);
+    };
+    $pool = [];
+    $all = [];
+    foreach (WarehouseStockTransaction::where('store_id', $sid)->whereIn('item_id', $compIds)->groupBy('item_id', 'warehouse_id')
+        ->selectRaw('item_id, warehouse_id, SUM(converted_in_qty - converted_out_qty) AS q')->get() as $r) {
+        $pool[$r->item_id][$r->warehouse_id] = (float) $r->q;
+        $all[$r->item_id][$r->warehouse_id] = max(0, (float) $r->q);
+    }
+    $names = Product::whereIn('id', $compIds)->pluck('name', 'id');
+    $base = DB::table('product_detail as d')->join('units as u', 'u.id', '=', 'd.unit')->whereIn('d.product_id', $compIds)
+        ->where('d.store_id', $sid)->where('d.base_unit', 'YES')->pluck('u.name', 'd.product_id');
+    $semi = Bom::where('store_id', $sid)->whereIn('product_id', $compIds)->distinct()->pluck('product_id')->flip();
+
+    $out = [];
+    foreach ($orders->sortBy([['start', 'asc'], ['priority', 'desc'], ['id', 'asc']]) as $o) {
+        $lines = $rows[$o['id']] ?? collect();
+        if ($lines->isEmpty()) { $out[$o['id']] = ['status' => 'nobom', 'short' => []]; continue; }
+        $first = $lines->first();
+        $qty = (float) $first->quantity;
+        $part = $qty > 0 ? max(0, $qty - (float) $first->produced_qty) / $qty : 0;
+        $need = [];
+        foreach ($lines as $l) {
+            $need[$l->bom_product_id] = ($need[$l->bom_product_id] ?? 0) + (float) $l->bom_actual_quantity * $part * $f($l->bom_product_id, $l->bom_unit);
+        }
+        $short = [];
+        foreach ($need as $item => $q) {
+            if ($q <= 0.0005) continue;
+            $have = max(0, $pool[$item][$o['loc']] ?? 0);
+            $pool[$item][$o['loc']] = ($pool[$item][$o['loc']] ?? 0) - $q;
+            if ($have + 0.0005 < $q) {
+                $short[] = ['name' => html_entity_decode((string) ($names[$item] ?? ('#' . $item)), ENT_QUOTES | ENT_HTML5), 'qty' => round($q - $have, 3),
+                    'unit' => $base[$item] ?? '', 'semi' => isset($semi[$item]), 'elsewhere' => round(array_sum(array_diff_key($all[$item] ?? [], [$o['loc'] => 1])), 3)];
+            }
+        }
+        $out[$o['id']] = ['status' => !$short ? 'ready' : (collect($short)->contains('semi', true) ? 'semi' : 'short'), 'short' => $short];
+    }
+    return $out;
 }
 
 /** what the planner noticed, most important first */
@@ -82425,6 +82494,17 @@ private function productionPlanner_insights(\App\Services\ProductionScheduler $s
         $out[] = ['type' => 'late', 'level' => 'bad', 'ids' => $late->pluck('id')->values(),
             'title' => $late->count() . ' order' . ($late->count() > 1 ? 's' : '') . ' will finish after the needed-by date',
             'text' => "{$first['no']} ({$first['product']}) is needed {$fmt($first['due'])} but finishes {$fmt($first['end'])}. Mark it urgent, add a line, or move the date with the customer."];
+    }
+
+    // materials not in stock for orders starting within a week (stock handed out in the planned order)
+    $short = $orders->filter(fn ($o) => in_array($o['stock'] ?? null, ['short', 'semi'], true) && $o['start'] <= Carbon::parse($s->today())->addDays(6)->toDateString())->sortBy('start');
+    if ($short->isNotEmpty()) {
+        $first = $short->first();
+        $what = collect($first['short'])->take(3)->map(fn ($x) => $x['name'] . ' ' . $n($x['qty']) . ' ' . $x['unit'])->implode(', ');
+        $semiN = $short->where('stock', 'semi')->count();
+        $out[] = ['type' => 'material', 'level' => 'bad', 'ids' => $short->pluck('id')->values(),
+            'title' => $short->count() . ' order' . ($short->count() > 1 ? 's' : '') . ' this week ' . ($short->count() > 1 ? 'do' : 'does') . ' not have all materials in stock',
+            'text' => "{$first['no']} ({$first['product']}, starts {$fmt($first['start'])}) is short of {$what}." . ($semiN ? " {$semiN} need a semi-finished item made first." : '') . ' Buy or move the stock, or move the order later.'];
     }
 
     $noMat = $orders->filter(fn ($o) => in_array($o['material'] ?? null, ['none', 'partly'], true));
@@ -82732,7 +82812,103 @@ public function production_productionPlanCreate()
     // Warehouses for location dropdown
     $warehouses = Warehouse::Store()->where('location', 'Production')->get();
 
-    return view('production-plan.create', compact('items', 'warehouses'));
+    // (2026-12-18) planned order by order: what each line needs (BOM per location) and what is free to use
+    $materials = $this->production_planMaterials($items, $warehouses);
+
+    return view('production-plan.create', compact('items', 'warehouses', 'materials') + ['planReady' => \App\Services\ProductionScheduler::ready()]);
+}
+
+/**
+ * (2026-12-18) Materials for planning sales orders.
+ *  - need[lineId][locId] = [[item, base qty per 1 unit of the sales order line], ...] from the BOM of that location
+ *    (else the product's latest BOM); 'nobom' / 'unit' when it cannot be worked out
+ *  - items[itemId] = name, base unit, semi (has a BOM of its own: made here), open production orders of it
+ *  - free[itemId][locId] = stock at the location less what open production orders there still need (base units);
+ *    elsewhere[itemId] = stock in the company's other locations
+ * The page takes the lines in order (priority, then needed-by) and shows for each whether its materials are there.
+ */
+private function production_planMaterials($items, $warehouses): array
+{
+    $sid = Auth::user()->store_id;
+    $locs = $warehouses->pluck('id')->map(fn ($x) => (int) $x)->all();
+    $out = ['need' => [], 'items' => [], 'free' => [], 'elsewhere' => []];
+    if (!$locs || $items->isEmpty()) return $out;
+
+    $bomFor = [];
+    $bomRows = [];
+    $conv = [];
+    $factor = [];
+    $f = function ($item, $unit) use (&$factor) {
+        $k = $item . '|' . $unit;
+        return $factor[$k] ??= $this->production_paUnitFactor($item, $unit);
+    };
+    // all BOMs of the products in one query, newest first: the one of the location, else the latest
+    $boms = Bom::where('store_id', $sid)->whereIn('product_id', $items->pluck('productt.id')->filter()->unique()->values()->all())
+        ->orderByDesc('id')->get()->groupBy('product_id');
+    foreach ($items as $it) {
+        $product = $it->productt;
+        if (!$product) continue;
+        foreach ($locs as $loc) {
+            $bk = $product->id . '|' . $loc;
+            if (!array_key_exists($bk, $bomFor)) {
+                $mine = $boms[$product->id] ?? collect();
+                $bomFor[$bk] = $mine->first(fn ($x) => (int) $x->production_area === $loc) ?? $mine->first();
+            }
+            $bom = $bomFor[$bk];
+            if (!$bom) { $out['need'][$it->id][$loc] = 'nobom'; continue; }
+            try {
+                $ck = $product->id . '|' . $it->unit . '|' . ($bom->unit ?: $it->unit);
+                $perSoUnit = $conv[$ck] ??= $this->production_convertPlanQtyToBomUnit($product, 1, $it->unit, $bom->unit ?: $it->unit);
+            } catch (\Throwable $e) { $out['need'][$it->id][$loc] = 'unit'; continue; }
+            $bomRows[$bom->id] ??= BomDetail::where('bom_master', $bom->id)->get(['bom_product_id', 'bom_unit', 'bom_quantity']);
+            $list = [];
+            foreach ($bomRows[$bom->id] as $c) {
+                $per = $this->production_bomPerUnit($c->bom_quantity, $bom) * $perSoUnit * $f($c->bom_product_id, $c->bom_unit);
+                if ($per > 0) $list[] = [(int) $c->bom_product_id, round($per, 6)];
+            }
+            $out['need'][$it->id][$loc] = $list;
+        }
+    }
+    $compIds = collect($out['need'])->flatten(1)->filter(fn ($x) => is_array($x))->flatMap(fn ($l) => array_column($l, 0))->unique()->values()->all();
+    if (!$compIds) return $out;
+
+    // names, base units, made here?
+    $base = DB::table('product_detail as d')->join('units as u', 'u.id', '=', 'd.unit')->whereIn('d.product_id', $compIds)
+        ->where('d.store_id', $sid)->where('d.base_unit', 'YES')->pluck('u.name', 'd.product_id');
+    $semi = Bom::where('store_id', $sid)->whereIn('product_id', $compIds)->distinct()->pluck('product_id')->flip();
+    foreach (Product::whereIn('id', $compIds)->get(['id', 'name']) as $pr) {
+        $out['items'][$pr->id] = ['name' => $pr->name, 'unit' => $base[$pr->id] ?? '', 'semi' => isset($semi[$pr->id]), 'orders' => []];
+    }
+
+    // stock (base) per location and elsewhere
+    $stock = WarehouseStockTransaction::where('store_id', $sid)->whereIn('item_id', $compIds)
+        ->groupBy('item_id', 'warehouse_id')->selectRaw('item_id, warehouse_id, SUM(converted_in_qty - converted_out_qty) AS q')->get();
+    foreach ($stock as $r) {
+        if (in_array((int) $r->warehouse_id, $locs, true)) $out['free'][$r->item_id][$r->warehouse_id] = round((float) $r->q, 3);
+        elseif ((float) $r->q > 0) $out['elsewhere'][$r->item_id] = round(($out['elsewhere'][$r->item_id] ?? 0) + (float) $r->q, 3);
+    }
+
+    // what open production orders still need (and open orders of semi-finished items)
+    $open = (new \App\Services\ProductionScheduler($sid))->openOrders();
+    $openById = $open->keyBy('id');
+    if ($open->isNotEmpty()) {
+        $rows = DB::table('production_order_detail')->whereIn('bom_master', $open->pluck('id')->all())->whereNull('deleted_at')
+            ->whereIn('bom_product_id', $compIds)->get(['bom_master', 'bom_product_id', 'bom_unit', 'bom_actual_quantity']);
+        foreach ($rows as $r) {
+            $o = $openById[$r->bom_master] ?? null;
+            if (!$o || $o->qty <= 0) continue;
+            $left = (float) $r->bom_actual_quantity * ($o->remaining / $o->qty) * $f($r->bom_product_id, $r->bom_unit);
+            if (in_array($o->loc, $locs, true)) {
+                $out['free'][$r->bom_product_id][$o->loc] = round(($out['free'][$r->bom_product_id][$o->loc] ?? 0) - $left, 3);
+            }
+        }
+        foreach ($open as $o) {
+            if (isset($out['items'][$o->product_id])) {
+                $out['items'][$o->product_id]['orders'][] = ['no' => $o->no, 'left' => round($o->remaining * $f($o->product_id, $o->unit_id), 3), 'loc' => $o->loc];
+            }
+        }
+    }
+    return $out;
 }
 
 /**
@@ -82778,6 +82954,10 @@ public function production_productionPlanGenerate(Request $request)
         'items.*.planned_qty' => 'nullable|numeric',
         'items.*.location' => 'nullable|exists:warehouse,id',
         'items.*.priority' => 'nullable|integer|min:0|max:2',
+        'orders' => 'nullable|array',
+        'orders.*.priority' => 'nullable|integer|min:0|max:2',
+        'orders.*.due' => 'nullable|date',
+        'orders.*.start' => 'nullable|date',
     ]);
 
     $storeId = Auth::user()->store_id;
@@ -82853,9 +83033,19 @@ public function production_productionPlanGenerate(Request $request)
             $orderUnit = $bom->unit ?: $detail->unit;
             $orderQty  = $this->production_convertPlanQtyToBomUnit($product, $plannedQty, $detail->unit, $orderUnit);
 
-            $key = $club ? ($product->id . '|' . $location . '|' . $bom->id . '|' . $orderUnit) : ('line' . $detail->id . '|' . count($lines));
+            // (2026-12-18) planned per sales order: its priority, needed-by and start day apply to its lines
+            $o = (array) $request->input('orders.' . $detail->goods_out_id, []);
+            $pri = isset($o['priority']) ? (int) $o['priority'] : (int) ($itemData['priority'] ?? 0);
+            $due = !empty($o['due']) ? Carbon::parse($o['due'])->toDateString() : null;
+            $start = !empty($o['start']) ? Carbon::parse($o['start'])->toDateString() : null;
+            if ($start && $start < Carbon::today()->toDateString()) {
+                throw new \Exception("The start day of {$detail->goodsOutOrderr?->invoice_no} is in the past. Choose today or later.");
+            }
+
+            // lines of the same item run together only when they start the same day (or both are left to the planner)
+            $key = $club ? ($product->id . '|' . $location . '|' . $bom->id . '|' . $orderUnit . '|' . ($start ?: '-')) : ('line' . $detail->id . '|' . count($lines));
             $lines[$key][] = ['detail' => $detail, 'product' => $product, 'bom' => $bom, 'location' => $location, 'unit' => $orderUnit,
-                'qty' => $orderQty, 'planned' => $plannedQty, 'priority' => (int) ($itemData['priority'] ?? 0)];
+                'qty' => $orderQty, 'planned' => $plannedQty, 'priority' => max(0, min(2, $pri)), 'due' => $due, 'start' => $start];
         }
 
         $productionOrdersCreated = 0;
@@ -82890,8 +83080,14 @@ public function production_productionPlanGenerate(Request $request)
                 'production_store'        => $first['location'],
             ]);
             if ($planner) {
+                // (2026-12-18) the most urgent order's priority, the earliest needed-by; a start day keeps it on that day
+                $set = [];
                 $pri = max(array_column($group, 'priority'));
-                if ($pri > 0) DB::table('production_order_master')->where('id', $productionOrder->id)->update(['plan_priority' => $pri]);
+                if ($pri > 0) $set['plan_priority'] = $pri;
+                $dues = array_filter(array_column($group, 'due'));
+                if ($dues) $set['plan_due'] = min($dues);
+                if ($first['start']) { $set['plan_date'] = $first['start']; $set['plan_locked'] = 1; }
+                if ($set) DB::table('production_order_master')->where('id', $productionOrder->id)->update($set);
             }
 
             // Production Order Details (Components)
