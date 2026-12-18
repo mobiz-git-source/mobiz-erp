@@ -197,8 +197,9 @@ Keywords: management app, manager dashboard, app dashboard, pdc app, cheques app
 6. Net profit is not shown on the dashboard (web or app), because it depends on entries such as depreciation, accruals and stock valuation that are often not posted yet. Use the [P&L report](/pl-report).
 
 ## Labour qty per person (pitted qty, reward)
-Keywords: pitted qty, pitting, qty per person, labour qty report, best worker, reward, top performer, kg per employee, labour ranking
-1. Open [Qty per person](/work-center-labor-allocations/qty-report) (button on [Work center labour allocation](/work-center-labor-allocations)).
+Keywords: pitted qty, pitting, qty per person, night shift ranking, day shift ranking, labour qty report, best worker, reward, top performer, kg per employee, labour ranking
+1. Open [Qty per person](/work-center-labor-allocations/qty-report): menu **Labour Qty Ranking** (SQL 118), or the button on [Work center labour allocation](/work-center-labor-allocations).
+1. **Ranking**: **Overall** (all shifts together), **Day shift** (day and full-day shifts) or **Night shift**, each ranked on its own. A shift is day or night by its type in the shift master (by its name when it has no type).
 2. Pick **This month**, **Last month**, **This week**, **Last week** or **Dates**, and if needed a work center (e.g. the pitting one) and a shift.
 3. The top 3 are shown first, then the ranking: qty (KG), share of the total, days worked, average per day and best day. Equal totals share a rank. Click a person to see each day (shift, work center, qty) with a link to the allocation.
 4. **Excel** downloads the ranking and the per-day lines. The qty comes from the labour allocations (qty per person present, asked on work centers set to "qty per person"); people marked absent are not counted.

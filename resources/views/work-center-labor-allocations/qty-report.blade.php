@@ -6,7 +6,12 @@
   $nl = fn ($v) => rtrim(rtrim(number_format((float) $v, 2), '0'), '.');
   $max = collect($rows)->max('kg') ?: 1;
   $periods = ['month' => 'This month', 'last_month' => 'Last month', 'week' => 'This week', 'last_week' => 'Last week', 'custom' => 'Dates'];
-  $q = fn ($p) => array_filter(['period' => $p, 'work_center_id' => $wcId, 'shift_id' => $shiftId]);
+  $rank = $rank ?? 'all';
+  $ranks = ['all' => 'Overall', 'day' => 'Day shift', 'night' => 'Night shift'];
+  $q = fn ($p) => array_filter(['period' => $p, 'work_center_id' => $wcId, 'shift_id' => $shiftId, 'rank' => $rank === 'all' ? null : $rank]);
+  // the shift chosen stays only if it belongs to the ranking
+  $qr = fn ($k) => array_filter(['period' => $period, 'from' => $period === 'custom' ? $from : null, 'to' => $period === 'custom' ? $to : null,
+      'work_center_id' => $wcId, 'rank' => $k === 'all' ? null : $k, 'shift_id' => $k === 'all' ? $shiftId : null]);
   $wcName = optional($workCenters->firstWhere('id', $wcId))->name;
 @endphp
 <style>
@@ -44,7 +49,7 @@
     <div class="mz">
       <div class="mz-hero">
         <div>
-          <h1>Labour qty per person</h1>
+          <h1>Labour qty per person{{ $rank !== 'all' ? ' · ' . $ranks[$rank] : '' }}</h1>
           <p>The qty (KG) each person did, from the work center labour allocations — ranked for the period</p>
         </div>
         <div class="mz-right">
@@ -61,6 +66,14 @@
             @endforeach
           </div>
         </div>
+        <div><label>Ranking</label>
+          <div class="lq-seg">
+            @foreach($ranks as $k => $l)
+              <a href="{{ route('work-center-labor-allocations.qty-report', $qr($k)) }}" class="{{ $rank === $k ? 'on' : '' }}" title="{{ $k === 'all' ? 'All shifts together' : ($k === 'day' ? 'Day and full-day shifts' : 'Night shifts') }}">{{ $l }}</a>
+            @endforeach
+          </div>
+        </div>
+        <input type="hidden" name="rank" value="{{ $rank === 'all' ? '' : $rank }}">
         <input type="hidden" name="period" id="lqPeriod" value="{{ $period }}">
         <div class="lq-dates {{ $period === 'custom' ? 'on' : '' }}" id="lqDates">
           <div><label>From</label><input type="date" class="fc" name="from" value="{{ $from }}"></div>
@@ -75,7 +88,7 @@
           </select></div>
         <div><label>Shift</label>
           <select class="fc" name="shift_id" onchange="this.form.submit()">
-            <option value="">All shifts</option>
+            <option value="">{{ $rank === 'all' ? 'All shifts' : 'All ' . strtolower($ranks[$rank]) . 's' }}</option>
             @foreach($shifts as $s)<option value="{{ $s->id }}" {{ (string) $shiftId === (string) $s->id ? 'selected' : '' }}>{{ $s->name }}</option>@endforeach
           </select></div>
         <div><button class="mz-btn pri" type="submit"><i class="mdi mdi-magnify"></i> Show</button></div>
@@ -104,7 +117,7 @@
       @endif
 
       <div class="mz-card" style="overflow:hidden">
-        <div class="mz-card-h"><h3>Ranking</h3><small>click a person to see each day</small></div>
+        <div class="mz-card-h"><h3>Ranking{{ $rank !== 'all' ? ' · ' . $ranks[$rank] : ' · overall' }}</h3><small>click a person to see each day</small></div>
         <div class="mz-scroll">
           <table class="lq-tbl">
             <thead><tr><th style="width:56px">Rank</th><th>Employee</th><th class="n">Qty (kg)</th><th style="width:22%"></th><th class="n">Share</th><th class="n">Days</th><th class="n">Avg / day</th><th>Best day</th></tr></thead>
