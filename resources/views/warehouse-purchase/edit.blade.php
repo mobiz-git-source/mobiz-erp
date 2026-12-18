@@ -894,7 +894,7 @@ function updateAccrualButtonVisibility(row) {
 
     if (hasProduct && productType === 'Asset') {
         accrualBtn.addClass('show-accrual').text('Accrual');
-    } else if (hasProduct && productType === 'Service' && expenseType === 'Employee') {
+    } else if (hasProduct && (productType === 'Service' || productType === 'Expense') && expenseType === 'Employee') {   // (2026-12-18) as on create: Expense products too
         accrualBtn.addClass('show-accrual').text('Payroll Deduction');
     } else {
         // Button remains hidden (default state)
