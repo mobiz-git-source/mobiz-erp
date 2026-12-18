@@ -33,8 +33,9 @@
     var j = getJ(), used = {}, out = [];
     $('#deductionTable tbody tr').each(function () {
       var tr = $(this), pid = String(tr.attr('data-product') || ''), emp = txt(tr.find('td').eq(4).text());
-      var idx = -1;
-      for (var i = 0; i < j.length; i++) {
+      var idx = -1, rid = tr.attr('data-row-id');
+      if (rid) for (var q = 0; q < j.length; q++) if (!used[q] && String(j[q].row_id || '') === String(rid)) { idx = q; break; }
+      if (idx < 0) for (var i = 0; i < j.length; i++) {
         if (used[i]) continue;
         if (String(j[i].product_id) === pid && (txt(j[i].employee_name) === emp || !emp)) { idx = i; break; }
       }
@@ -92,7 +93,20 @@
       : (P.list.length ? '<span class="ok">✓ Deductions match the lines.</span>' : ''));
     return bad;
   }
-  function refresh() { decorate(); grand(); check(); }
+  // (2026-12-18) every table row and its JSON entry share a row_id: identical fines (same employee, amount, date) stay
+  // separate deductions, and the server drops only a row sent twice
+  function stamp() {
+    var P = pairs(), changed = false;
+    P.list.forEach(function (p, n) {
+      if (p.i < 0) return;
+      var rid = P.j[p.i].row_id || p.tr.attr('data-row-id') || ('pd_' + Date.now().toString(36) + '_' + n + '_' + Math.random().toString(36).slice(2, 7));
+      if (P.j[p.i].row_id !== rid) { P.j[p.i].row_id = rid; changed = true; }
+      p.tr.attr('data-row-id', rid);
+    });
+    if (changed) setJ(P.j);
+    return P;
+  }
+  function refresh() { decorate(); stamp(); grand(); check(); }
 
   // a line's qty / rate changed: its deduction follows (n-th line of the product = n-th deduction of the product)
   $(document).on('input change', '#stocks-container .quantity, #stocks-container .rate', function () {
@@ -136,6 +150,12 @@
 
   // saving with deductions that differ from the lines asks first
   $hidden.closest('form').on('submit', function (e) {
+    var P = stamp();
+    // the table is what is saved: each row once, with the amount shown; a row without its details cannot be saved
+    var lost = P.list.filter(function (p) { return p.i < 0; }).length;
+    if (lost) { window.alert(lost + ' deduction row' + (lost > 1 ? 's have' : ' has') + ' lost its details. Remove ' + (lost > 1 ? 'them' : 'it') + ' (×) and add again.'); e.preventDefault(); e.stopImmediatePropagation(); return false; }
+    var keep = P.list.map(function (p) { var x = P.j[p.i]; x.amount = r(parseFloat(p.tr.find('td').eq(6).text().replace(/,/g, '')) || 0); return x; });
+    setJ(keep);
     var bad = check();
     // more deducted than the lines: not allowed (the server refuses it too); less: allowed after asking
     if (bad.over && bad.over.length) { window.alert('Payroll deductions are more than the lines:\n' + bad.over.join('\n') + '\n\nCorrect the amounts first.'); e.preventDefault(); e.stopImmediatePropagation(); return false; }
@@ -179,8 +199,10 @@
           $('<td>'), $('<td>').text(v.d), $('<td>').text(name), $('<td>').text('Service'), $('<td>').text(v.en),
           $('<td>').text(dname || 'N/A'), $('<td>').text(fmt(v.a)), $('<td>').text(v.n)));
         var j = getJ();
+        var rid = 'pd_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        $('#deductionTable tbody tr').last().attr('data-row-id', rid);
         j.push({ product_id: pid, product_name: name, employee_id: v.e, employee_name: v.en, allowance_id: code, allowance_name: dname,
-                 date: v.d, amount: r(v.a), narration: v.n, product_type: 'Service', expense_type: 'Employee' });
+                 date: v.d, amount: r(v.a), narration: v.n, product_type: 'Service', expense_type: 'Employee', row_id: rid });
         setJ(j);
         refresh();
       });

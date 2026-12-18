@@ -48129,6 +48129,7 @@ if ($employeeAccruals->count() > 0) {
     }
 
     $savedPurchase = null;
+    try {
     DB::transaction(function () use ($request, $noVat, $noVatReason, &$savedPurchase) {
         $total = (float) str_replace(',', '', $request->total);
         $discount = (float) str_replace(',', '', $request->discount);
@@ -48277,7 +48278,10 @@ if (!$purchaseDetailId) {
         // ── Save Payroll Deductions ───────────────────────────────────
         if ($request->has('purchase_payroll_deductions') && !empty($request->purchase_payroll_deductions)) {
             try {
-                $deductionData = json_decode($request->purchase_payroll_deductions, true) ?? [];
+                $deductionData = $this->warehouse_deductionRows($request->purchase_payroll_deductions);
+                if ($over = $this->warehouse_deductionsOverLines((int) $purchase->id, $deductionData)) {
+                    throw new \Exception('Payroll deductions are more than the purchase lines: ' . implode('; ', $over) . '. Correct the deduction amounts (click the amount), then save.');
+                }
 
                 foreach ($deductionData as $deductionItem) {
                     $blockingItem = $this->employeeHasInProgressSettlement($deductionItem['employee_id']);
@@ -48298,11 +48302,16 @@ if (!$purchaseDetailId) {
                         'user_id'      => Auth::user()->id,
                     ]);
                 }
-            } catch (\Throwable $e) {
+            } finally {
+                // (2026-12-18) errors are no longer swallowed (a failed deduction left the purchase without it)
             }
         }
 
     });
+    } catch (\Throwable $e) {
+        Log::warning('Purchase save failed', ['error' => $e->getMessage()]);
+        return redirect()->back()->withInput()->with('error', $e->getMessage());
+    }
 
     // (2026-12-13) the attached files, and the renewable asset types bought here: open the purchase to renew their document
     if ($savedPurchase) {
@@ -48517,6 +48526,7 @@ if (!$purchaseDetailId) {
     }
 
     // Save Warehouse Opening Stock
+    try {
      DB::transaction(function () use ($request, $noVat, $noVatReason) {
         // Update GoodsOutOrder
         $total = str_replace(',', '', $request->total); // Remove commas
@@ -48720,26 +48730,10 @@ if (!$purchaseDetailId) {
         // Handle Payroll Deductions
         if ($request->has('purchase_payroll_deductions') && !empty($request->purchase_payroll_deductions)) {
             try {
-                $deductionData = json_decode($request->purchase_payroll_deductions, true) ?? [];
-
-                // Same defensive de-duplication as confirmation() - protects
-                // against duplicate purchase_payroll_deductions rows regardless
-                // of whether $deductionData arrived with genuine duplicates.
-                $seen = [];
-                $deductionData = array_values(array_filter($deductionData, function ($item) use (&$seen) {
-                    $key = implode('|', [
-                        $item['product_id'] ?? '',
-                        $item['employee_id'] ?? '',
-                        $item['allowance_id'] ?? '',
-                        $item['date'] ?? '',
-                        $item['amount'] ?? '',
-                    ]);
-                    if (isset($seen[$key])) {
-                        return false;
-                    }
-                    $seen[$key] = true;
-                    return true;
-                }));
+                $deductionData = $this->warehouse_deductionRows($request->purchase_payroll_deductions);
+                if ($over = $this->warehouse_deductionsOverLines((int) $purchase->id, $deductionData)) {
+                    throw new \Exception('Payroll deductions are more than the purchase lines: ' . implode('; ', $over) . '. Correct the deduction amounts (click the amount), then save.');
+                }
                 
                 // Delete existing deductions for this purchase
                 PurchasePayrollDeduction::where('purchase_id', $purchase->id)->delete();
@@ -48763,15 +48757,44 @@ if (!$purchaseDetailId) {
                         'user_id' => Auth::user()->id,
                     ]);
                 }
-            } catch (\Throwable $e) {
-
+            } finally {
+                // (2026-12-18) errors are no longer swallowed: the deductions were deleted first, so a failure here
+                // saved the purchase with some or none of them. Now the whole save is undone and the reason shown.
             }
         } else {
             PurchasePayrollDeduction::where('purchase_id', $purchase->id)->delete();
         }
     });
+    } catch (\Throwable $e) {
+        Log::warning('Purchase update failed', ['purchase_id' => $request->purchase_id ?? null, 'error' => $e->getMessage()]);
+        return redirect()->back()->withInput()->with('error', $e->getMessage());
+    }
      
     return redirect()->route('warehouse-purchase/list')->with('success', 'Purchase Invoice Updated Successfully.');
+}
+
+/**
+ * (2026-12-18) The deductions sent with the form, one per row of the deduction table. Two fines of the same employee,
+ * product, date and amount are two deductions (purchase 6100: 4 entered, 2 kept): only an entry repeated with the same
+ * row_id (the same table row sent twice) is dropped. A page that duplicated rows now trips the "more than the lines"
+ * check instead of being silently trimmed.
+ */
+private function warehouse_deductionRows($json): array
+{
+    $d = is_string($json) ? (json_decode($json, true) ?: []) : (array) $json;
+    $seen = [];
+    $out = [];
+    foreach ($d as $item) {
+        if (!is_array($item) || empty($item['product_id']) || empty($item['employee_id'])) continue;
+        $rid = (string) ($item['row_id'] ?? '');
+        if ($rid !== '') {
+            if (isset($seen[$rid])) continue;
+            $seen[$rid] = true;
+        }
+        $item['amount'] = (float) str_replace(',', '', (string) ($item['amount'] ?? 0));
+        $out[] = $item;
+    }
+    return $out;
 }
 
 /**
@@ -49747,30 +49770,9 @@ if ($difference > 0) {
         // === PURCHASE PAYROLL DEDUCTIONS ===
         if ($request->has('purchase_payroll_deductions') && !empty($request->purchase_payroll_deductions)) {
             try {
-                $deductionData = json_decode($request->purchase_payroll_deductions, true) ?? [];
-
-                // Defensive de-duplication: multiple identical purchase_payroll_deductions
-                // rows have been found in production (same purchase/employee/amount/date
-                // repeated 2-3x), which can only mean $deductionData itself contained
-                // duplicate entries at submit time - most likely a client-side bug in
-                // whichever blade/JS builds this JSON (appending instead of replacing
-                // rows). Can't fix that without seeing that file, but deduplicating here
-                // makes the server immune to it regardless of the actual cause.
-                $seen = [];
-                $deductionData = array_values(array_filter($deductionData, function ($item) use (&$seen) {
-                    $key = implode('|', [
-                        $item['product_id'] ?? '',
-                        $item['employee_id'] ?? '',
-                        $item['allowance_id'] ?? '',
-                        $item['date'] ?? '',
-                        $item['amount'] ?? '',
-                    ]);
-                    if (isset($seen[$key])) {
-                        return false;
-                    }
-                    $seen[$key] = true;
-                    return true;
-                }));
+                // (2026-12-18) identical deductions are kept (two fines of the same amount are two deductions); a
+                // duplicated table row is caught by the "more than the lines" check before the transaction
+                $deductionData = $this->warehouse_deductionRows($request->purchase_payroll_deductions);
 
                 PurchasePayrollDeduction::where('purchase_id', $purchase->id)->delete();
                 
