@@ -82836,7 +82836,11 @@ public function production_productionPlanCreate()
     // (2026-12-18) planned order by order: what each line needs (BOM per location) and what is free to use
     $materials = $this->production_planMaterials($items, $warehouses);
 
-    return view('production-plan.create', compact('items', 'warehouses', 'materials') + ['planReady' => \App\Services\ProductionScheduler::ready()]);
+    // (2026-12-18) encoded here so one odd value (a name that is not valid UTF-8, a non-finite number) cannot leave the
+    // page's script empty: @json gives nothing then, and every button on the page stopped working
+    $materialsJson = json_encode($materials, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}';
+
+    return view('production-plan.create', compact('items', 'warehouses', 'materials', 'materialsJson') + ['planReady' => \App\Services\ProductionScheduler::ready()]);
 }
 
 /**
