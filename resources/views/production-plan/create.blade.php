@@ -55,6 +55,7 @@
   .pc-o .ctl select:focus, .pc-o .ctl input:focus { border-color:#a5a0ff; box-shadow:0 0 0 3px rgba(124,108,255,.15); }
   .pc-oplan.done { background:#ecfdf5; border-color:#a7e3c8; color:#0e7c6b; }
   .pc-r.flash td { animation:pcFlash 1.2s ease-out; } @keyframes pcFlash { 0% { background:#eef0ff; } 100% { background:transparent; } }
+  .pc-o .ctl input.need { border-color:#dc2626 !important; background-color:#fef2f2 !important; }
   .pc-onote { flex-basis:100%; text-align:right; font-size:.72rem; font-weight:700; color:var(--muted); min-height:0; }
   .pc-o .ctl select.p1 { border-color:#e0891b; color:#b45309; font-weight:700; } .pc-o .ctl select.p2 { border-color:#ef4444; color:#b91c1c; font-weight:700; }
   .pc-ostat { display:inline-flex; align-items:center; gap:4px; font-size:.72rem; font-weight:800; padding:2px 9px; border-radius:999px; margin-left:8px; }
@@ -117,7 +118,7 @@
                       </select></label>
                     <label title="The planner aims to finish by this day">Needed by
                       <input type="date" name="orders[{{ $soId }}][due]" class="pc-odue" value="{{ old("orders.$soId.due", $dd) }}"></label>
-                    <label title="Leave empty to let the planner choose the day; a day set here keeps the order on that day">Start on
+                    <label title="The day production of this order starts: it is kept on that day in the planner, and later moves are measured against it">Start on *
                       <input type="date" name="orders[{{ $soId }}][start]" class="pc-ostart" min="{{ $today }}" value="{{ old("orders.$soId.start") }}"></label>
                     <button type="button" class="pc-btn pc-oplan" title="Make everything this order still needs"><i class="mdi mdi-arrow-collapse-down"></i> Plan order</button>
                   </div>
@@ -261,6 +262,7 @@ $(function () {
     materials();
   }
   $('#pcTable').on('input change', '.pc-qty, .pc-loc, .pc-ostart, .pc-odue', sum);
+  $('#pcTable').on('change', '.pc-ostart', function () { if (this.value) $(this).closest('.ctl').find('.pc-ostart').removeClass('need'); });
   $('#pcTable').on('change', '.pc-opri', function () { $(this).toggleClass('p1', this.value === '1').toggleClass('p2', this.value === '2'); sum(); });
   // Plan order: every line of the order gets what it still needs (and the location, when there is only one)
   $('#pcTable').on('click', '.pc-oplan', function () {
@@ -278,7 +280,9 @@ $(function () {
     sum();
     let $note = $o.find('.pc-onote');
     if (!$note.length) $note = $('<div class="pc-onote"></div>').appendTo($o.find('.ctl'));
-    $note.text(filled ? `${filled} line${filled > 1 ? 's' : ''} set to what is still needed` + (noLoc ? ` · choose the location for ${noLoc}` : '') : 'Nothing left to plan on this order.');
+    const noStart = filled && !$o.find('.pc-ostart').first().val();
+    if (noStart) $o.find('.pc-ostart').addClass('need');
+    $note.text(filled ? `${filled} line${filled > 1 ? 's' : ''} set to what is still needed` + (noLoc ? ` · choose the location for ${noLoc}` : '') + (noStart ? ' · choose the start day' : '') : 'Nothing left to plan on this order.');
     if (filled) $btn.addClass('done').html('<i class="mdi mdi-check"></i> Planned');
     if (noLoc) $(`#pcTable .pc-r[data-so="${$o.data('so')}"] .pc-loc`).filter(function () { return !this.value; }).first().focus();
   });
@@ -320,6 +324,22 @@ $(function () {
       if (q > 0 && !$(this).find('.pc-loc').val()) { miss = $(this); return false; }
     });
     if (miss) { e.preventDefault(); miss.find('.pc-loc').focus(); alert('Choose the production location for every line you plan.'); return; }
+    // (2026-12-18) every order planned needs its start day
+    const noStart = [];
+    $('#pcTable .pc-o').each(function () {
+      const so = $(this).data('so');
+      const planned = $(`#pcTable .pc-r[data-so="${so}"]`).toArray().some(r => (parseFloat($(r).find('.pc-qty').val()) || 0) > 0);
+      const $st = $(this).find('.pc-ostart');
+      $st.toggleClass('need', planned && !$st.first().val());
+      if (planned && !$st.first().val()) noStart.push($(this));
+    });
+    if (noStart.length) {
+      e.preventDefault();
+      const $f = noStart[0].find('.pc-ostart').filter(':visible').first();
+      $f.length ? $f.focus() : noStart[0][0].scrollIntoView({ block: 'center' });
+      alert('Choose the start day (Start on) for ' + noStart.map(x => x.find('.so').text()).join(', ') + '.');
+      return;
+    }
     $('#pcGo').prop('disabled', true).text('Creating…');
   });
   $('#pcTable .pc-opri').each(function () { $(this).toggleClass('p1', this.value === '1').toggleClass('p2', this.value === '2'); });

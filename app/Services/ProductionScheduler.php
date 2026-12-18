@@ -62,6 +62,7 @@ class ProductionScheduler
             'p.name as product', 'u.name as unit_name', 'w.name as location'];
         if ($ready) {
             array_push($cols, 'o.plan_date', 'o.plan_end', 'o.plan_line', 'o.plan_priority', 'o.plan_due', 'o.plan_locked', 'o.plan_batch', 'o.plan_note');
+            if (self::logReady()) array_push($cols, 'o.plan_first_start', 'o.plan_first_end');
         }
         $rows = DB::table('production_order_master as o')
             ->leftJoin('products as p', 'p.id', '=', 'o.product_id')
@@ -92,6 +93,8 @@ class ProductionScheduler
                 'old_end' => $ready && $o->plan_end ? substr((string) $o->plan_end, 0, 10) : null,
                 'old_line' => $ready ? (int) $o->plan_line : 0,
                 'old_batch' => $ready ? $o->plan_batch : null,
+                'first_start' => isset($o->plan_first_start) && $o->plan_first_start ? substr((string) $o->plan_first_start, 0, 10) : null,
+                'first_end' => isset($o->plan_first_end) && $o->plan_first_end ? substr((string) $o->plan_first_end, 0, 10) : null,
                 'note' => $ready ? (string) $o->plan_note : '',
                 'customers' => $l['customers'] ?? '', 'sos' => $l['sos'] ?? '',
             ];
@@ -327,6 +330,9 @@ class ProductionScheduler
                 'late' => $o->due && $p['end'] > $o->due, 'late_days' => $o->due && $p['end'] > $o->due ? $this->workGap($o->due, $p['end'], $locs[$o->loc]['days'] ?? [1, 2, 3, 4, 5, 6]) : 0,
                 'started' => $o->produced > 0, 'note' => $o->note, 'customers' => $o->customers, 'sos' => $o->sos, 'created' => $o->created,
                 'old_start' => $o->old_start, 'old_end' => $o->old_end,
+                // slip against the first plan (working days later than first planned to finish)
+                'first_start' => $o->first_start ?? null, 'first_end' => $o->first_end ?? null,
+                'slip_days' => !empty($o->first_end) && $p['end'] > $o->first_end ? $this->workGap($o->first_end, $p['end'], $locs[$o->loc]['days'] ?? [1, 2, 3, 4, 5, 6]) : 0,
             ];
         }
         return ['orders' => $out, 'load' => $load, 'locations' => $locs, 'today' => $this->today];
@@ -410,21 +416,100 @@ class ProductionScheduler
         return $out;
     }
 
-    /** save the plan (start, end, line, batch) of every open order; returns what moved */
-    public function save(array $plan): array
+    /** SQL 116 has been run: schedule history (production_plan_log) and the first plan of each order */
+    public static function logReady(): bool
+    {
+        return (bool) Cache::remember('production_plan_log_ready', 600, fn () =>
+            Schema::hasTable('production_plan_log') && Schema::hasColumn('production_order_master', 'plan_first_start') ? 1 : 0);
+    }
+
+    public const LOG_REASONS = [
+        'planned' => 'Planned from the sales order', 'manual' => 'Changed on the planner', 'knock_on' => 'Moved by another order',
+        'not_started' => 'Not started on its day', 'settings' => 'Lines or working days changed', 'replan' => 'Plan made again',
+    ];
+
+    /**
+     * Save the plan (start, end, line, batch) of every open order; returns what moved.
+     * (2026-12-18) with SQL 116 every change is also written to production_plan_log: first scheduled, each move (with
+     * why: the order itself was changed, another order pushed it, it was not started on its day, settings), when the
+     * plan starts to finish after the needed-by day and when it is back on time. The first saved start / end of an
+     * order is kept (plan_first_start / plan_first_end) to show the slip against the first plan.
+     * $why = ['reason' => manual|planned|settings|replan, 'focus' => order id the user changed, 'note' => text]
+     */
+    public function save(array $plan, array $why = []): array
     {
         $moved = [];
-        DB::transaction(function () use ($plan, &$moved) {
+        $log = self::logReady();
+        $reason = $why['reason'] ?? 'replan';
+        $focus = (int) ($why['focus'] ?? 0);
+        $user = function_exists('auth') && auth()->check() ? (int) auth()->id() : null;
+        $now = now();
+        DB::transaction(function () use ($plan, &$moved, $log, $reason, $focus, $user, $now, $why) {
+            $rows = [];
+            $add = function ($o, string $kind, string $r, array $x = []) use (&$rows, $user, $now, $why, $focus) {
+                $rows[] = ['store_id' => $this->storeId, 'production_order_id' => $o['id'], 'kind' => $kind, 'reason' => $r,
+                    'start_from' => $x['start_from'] ?? null, 'start_to' => $x['start_to'] ?? null, 'end_from' => $x['end_from'] ?? null, 'end_to' => $x['end_to'] ?? null,
+                    'due' => $o['due'] ?: null, 'note' => $o['id'] === $focus && !empty($why['note']) ? mb_substr((string) $why['note'], 0, 255) : null,
+                    'user_id' => $user, 'created_at' => $now];
+            };
             foreach ($plan['orders'] as $o) {
-                if ($o['old_start'] && $o['old_start'] !== $o['start']) {
+                // the order the user changed: its day was already written before the plan was made, so its own
+                // earlier plan comes with $why['before']
+                if ($o['id'] === $focus && !empty($why['before'])) {
+                    $o['old_start'] = $why['before']['start'] ?? $o['old_start'];
+                    $o['old_end'] = $why['before']['end'] ?? $o['old_end'];
+                }
+                $startMoved = $o['old_start'] && $o['old_start'] !== $o['start'];
+                $endMoved = $o['old_end'] && $o['old_end'] !== $o['end'];
+                if ($startMoved) {
                     $moved[] = ['id' => $o['id'], 'no' => $o['no'], 'product' => $o['product'], 'from' => $o['old_start'], 'to' => $o['start']];
                 }
-                DB::table('production_order_master')->where('id', $o['id'])->where('store_id', $this->storeId)->update([
-                    'plan_date' => $o['start'], 'plan_end' => $o['end'], 'plan_line' => $o['line'], 'plan_batch' => $o['batch'],
-                ]);
+                $set = ['plan_date' => $o['start'], 'plan_end' => $o['end'], 'plan_line' => $o['line'], 'plan_batch' => $o['batch']];
+                if ($log) {
+                    // new on the schedule: no first plan yet (an order pinned when it was made already has a plan_date)
+                    $isNew = !$o['first_start'];
+                    if ($isNew) {
+                        $add($o, 'scheduled', $reason === 'planned' ? 'planned' : $reason, ['start_to' => $o['start'], 'end_to' => $o['end']]);
+                    } elseif (($startMoved || $endMoved) && $o['old_start']) {
+                        // why it moved: the order the user changed, else one not started on its (past) day, else pushed by others
+                        $r = $o['id'] === $focus ? 'manual'
+                            : (!$o['started'] && $o['old_start'] < $this->today ? 'not_started'
+                            : ($focus || $reason === 'planned' ? 'knock_on' : $reason));
+                        $add($o, 'moved', $r, ['start_from' => $o['old_start'], 'start_to' => $o['start'], 'end_from' => $o['old_end'], 'end_to' => $o['end']]);
+                    }
+                    $wasLate = $o['old_end'] && $o['due'] && $o['old_end'] > $o['due'];
+                    $lr = $o['id'] === $focus ? 'manual' : (!$o['started'] && $o['old_start'] && $o['old_start'] < $this->today ? 'not_started' : ($focus ? 'knock_on' : $reason));
+                    if ($isNew) { if ($o['late']) $add($o, 'late', $reason === 'planned' ? 'planned' : $reason, ['end_to' => $o['end']]); }
+                    elseif ($o['late'] && !$wasLate) $add($o, 'late', $lr, ['end_from' => $o['old_end'], 'end_to' => $o['end']]);
+                    elseif ($wasLate && !$o['late']) $add($o, 'on_time', $lr, ['end_from' => $o['old_end'], 'end_to' => $o['end']]);
+                }
+                $q = DB::table('production_order_master')->where('id', $o['id'])->where('store_id', $this->storeId);
+                $q->update($set);
+                if ($log) {   // the first plan stays as it was
+                    DB::table('production_order_master')->where('id', $o['id'])->whereNull('plan_first_start')
+                        ->update(['plan_first_start' => $o['start'], 'plan_first_end' => $o['end']]);
+                }
             }
+            foreach (array_chunk($rows, 500) as $chunk) DB::table('production_plan_log')->insert($chunk);
         });
         return $moved;
+    }
+
+    /** schedule history of some orders: [orderId => [rows newest first]] */
+    public function history(array $ids, int $per = 30): array
+    {
+        if (!$ids || !self::logReady()) return [];
+        $out = [];
+        $rows = DB::table('production_plan_log as l')->leftJoin('users as u', 'u.id', '=', 'l.user_id')
+            ->where('l.store_id', $this->storeId)->whereIn('l.production_order_id', $ids)
+            ->orderByDesc('l.id')->limit(5000)->get(['l.*', 'u.name as user_name']);
+        foreach ($rows as $r) {
+            if (count($out[$r->production_order_id] ?? []) >= $per) continue;
+            $out[$r->production_order_id][] = ['kind' => $r->kind, 'reason' => $r->reason, 'reason_text' => self::LOG_REASONS[$r->reason] ?? $r->reason,
+                'start_from' => $r->start_from, 'start_to' => $r->start_to, 'end_from' => $r->end_from, 'end_to' => $r->end_to, 'due' => $r->due,
+                'note' => $r->note, 'by' => $r->user_name, 'at' => substr((string) $r->created_at, 0, 16)];
+        }
+        return $out;
     }
 
     /** what a new plan changes against the saved one */

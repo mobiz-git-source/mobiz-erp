@@ -40,6 +40,12 @@
   .pp-stock { border:1px solid var(--pp-line); border-radius:10px; padding:8px 10px; margin:0 0 12px; font-size:.78rem; }
   .pp-stock.ok { background:var(--pp-green-soft); border-color:#c6ebdc; color:var(--pp-green); }
   .pp-stock.bad { background:var(--pp-red-soft); border-color:#f6d0d0; color:#991b1b; }
+  .pp-log { list-style:none; margin:0; padding:0 0 0 14px; border-left:2px solid var(--pp-line); font-size:.76rem; }
+  .pp-log li { position:relative; padding:0 0 9px 4px; color:var(--pp-ink); }
+  .pp-log li::before { content:''; position:absolute; left:-20px; top:4px; width:10px; height:10px; border-radius:50%; background:#c7c4f5; border:2px solid #fff; }
+  .pp-log li.late::before { background:#ef4444; } .pp-log li.on_time::before { background:#0e7c6b; } .pp-log li.moved::before { background:#e0891b; }
+  .pp-log small { display:block; color:var(--pp-muted); }
+  .pp-slip { color:#b45309; font-weight:800; font-size:.7rem; }
   .pp-stock ul { margin:4px 0 0; padding-left:18px; color:var(--pp-ink); } .pp-stock small { color:var(--pp-muted); }
 
   .pp-wrap { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:10px; }
@@ -276,7 +282,7 @@
   const U = {
     board: @json(route('production-plan.board')), preview: @json(route('production-plan.preview')), save: @json(route('production-plan.save')),
     order: @json(url('production-plan/order')), settings: @json(route('production-plan.settings')), history: @json(route('production-plan.history')),
-    report: @json(route('production-plan.report')), orderView: @json(url('production-order.view')), matReq: @json(url('material-request/orders')), create: @json(route('production-plan.create')),
+    report: @json(route('production-plan.report')), orderView: @json(url('production-order.view')), matReq: @json(url('material-request/orders')), create: @json(route('production-plan.create')), hist: @json(url('production-plan/order')),
   };
   const READY = @json($ready);
   const LOCS = @json($locs);
@@ -494,10 +500,11 @@
     try {
       const j = await api(U.preview, { id: o.id, start: day, locked: true });
       modal('Move ' + esc(o.no) + ' to ' + fmt(day, { weekday: 'short' }) + '?',
-        `<p style="font-size:.84rem;margin:0 0 8px">${esc(o.product)} will start ${fmt(j.order?.start)} and finish ${fmt(j.order?.end)}, and stay on that day when the plan changes.</p>` + impactHtml(j),
+        `<p style="font-size:.84rem;margin:0 0 8px">${esc(o.product)} will start ${fmt(j.order?.start)} and finish ${fmt(j.order?.end)}, and stay on that day when the plan changes.</p>` + impactHtml(j)
+          + '<div class="pp-f" style="margin-top:10px"><label>Reason for the move</label><input type="text" id="ppMWhy" maxlength="255" placeholder="e.g. customer asked earlier, machine down, material late"></div>',
         `<button class="pp-btn" type="button" data-x>Cancel</button><button class="pp-btn pri" type="button" id="ppMOk">Move it</button>`);
       $('#ppMOk').onclick = async () => {
-        try { const k = await api(U.order + '/' + o.id, { start: day }); closeModal(); toast(o.no + ' moved to ' + fmt(day) + (k.moved.length ? ' · ' + k.moved.length + ' other' + (k.moved.length > 1 ? 's' : '') + ' moved' : '') + '.'); load(); }
+        try { const k = await api(U.order + '/' + o.id, { start: day, why: $('#ppMWhy')?.value || '' }); closeModal(); toast(o.no + ' moved to ' + fmt(day) + (k.moved.length ? ' · ' + k.moved.length + ' other' + (k.moved.length > 1 ? 's' : '') + ' moved' : '') + '.'); load(); }
         catch (e) { toast(e.message); }
       };
     } catch (e) { modal('Could not check the move', '<p>' + esc(e.message) + '</p>', '<button class="pp-btn" type="button" data-x>Close</button>'); }
@@ -548,7 +555,7 @@
         <td>${esc(o.product)}${o.customers ? `<br><small>${esc(o.customers)}</small>` : ''}</td>
         <td class="n">${num(o.remaining)} <small>${esc(o.unit || '')}</small><br><small>${o.days} day${o.days === 1 ? '' : 's'}</small></td>
         <td>${esc(o.loc_name)}<br><small>Line ${o.line}${o.batch ? ' · <i class="mdi mdi-link-variant"></i> clubbed' : ''}</small></td>
-        <td>${o.locked ? '<i class="mdi mdi-pin" title="Kept on its day"></i> ' : ''}${fmt(o.start, { weekday: 'short' })}</td><td>${fmt(o.end, { weekday: 'short' })}</td>
+        <td>${o.locked ? '<i class="mdi mdi-pin" title="Kept on its day"></i> ' : ''}${fmt(o.start, { weekday: 'short' })}</td><td>${fmt(o.end, { weekday: 'short' })}${o.slip_days ? `<br><span class="pp-slip" title="First planned to finish ${fmt(o.first_end)}">+${o.slip_days} day${o.slip_days > 1 ? 's' : ''} vs first plan</span>` : ''}</td>
         <td>${o.due ? fmt(o.due) : '<small>–</small>'}</td><td><span class="pp-pill p${o.priority}">${PRI[o.priority]}</span></td>
         <td>${o.due ? (o.late ? `<span class="pp-pill bad">${o.late_days} day${o.late_days > 1 ? 's' : ''} late</span>` : '<span class="pp-pill ok">On time</span>') : '<small>–</small>'}</td>
         <td>${o.stock ? `<span class="pp-pill ${STOCK[o.stock][1]}" title="${esc(stockList(o).join('\n'))}">${STOCK[o.stock][0]}</span>` : ''}${o.short?.length ? `<br><small>${esc(o.short.slice(0, 2).map(x => x.name).join(', '))}${o.short.length > 2 ? '…' : ''}</small>` : ''}
@@ -557,6 +564,14 @@
   }
 
   /* ── history ───────────────────────────────────────────── */
+  // finished (or, while open, planned) against the needed-by day and the first plan
+  function histResult(r) {
+    if (r.status === 'cancelled' || (r.late_due === null && r.late_plan === null)) return '<small>–</small>';
+    const done = r.status === 'completed', bits = [];
+    if (r.late_due !== null) bits.push(r.late_due > 0 ? `<span class="pp-pill bad">${r.late_due} day${r.late_due > 1 ? 's' : ''} late${done ? '' : ' (as planned)'}</span>` : `<span class="pp-pill ok">${done ? 'On time' : 'On track'}</span>`);
+    if (r.late_plan > 0) bits.push(`<small class="pp-slip">+${r.late_plan} day${r.late_plan > 1 ? 's' : ''} vs first plan</small>`);
+    return bits.join('<br>');
+  }
   async function loadHistory() {
     const today = new Date().toISOString().slice(0, 10);
     st.histFrom = st.histFrom || add(today, -30); st.histTo = st.histTo || today;
@@ -567,10 +582,12 @@
     try {
       const j = await api(U.history + '?from=' + st.histFrom + '&to=' + st.histTo);
       const sm = { pending: ['Not started', 'mute'], in_progress: ['In production', 'blue'], completed: ['Completed', 'ok'], cancelled: ['Cancelled', 'bad'] };
-      $('#ppHist').innerHTML = j.rows.length ? `<div class="pp-scroll"><table class="pp-t"><thead><tr><th>Plan</th><th>Date</th><th>Sales order</th><th>Customer</th><th>Product</th><th class="n">Planned</th><th>Location</th><th>Production order</th><th>Status</th><th>By</th></tr></thead><tbody>` +
+      $('#ppHist').innerHTML = j.rows.length ? `<div class="pp-scroll"><table class="pp-t"><thead><tr><th>Plan</th><th>Date</th><th>Sales order</th><th>Customer</th><th>Product</th><th class="n">Planned</th><th>Location</th><th>Production order</th><th>Status</th><th>Planned finish</th><th>Needed by</th><th>Finished</th><th>Result</th><th>By</th></tr></thead><tbody>` +
         j.rows.map(r => `<tr><td><b>${esc(r.no)}</b></td><td>${fmt(r.date, { year: 'numeric' })}</td><td>${esc(r.so || '–')}</td><td>${esc(r.customer || '–')}</td><td>${esc(r.product || '–')}</td>
           <td class="n">${num(r.planned)} <small>${esc(r.unit || '')}</small></td><td>${esc(r.location || '–')}</td>
-          <td>${r.order_id ? `<a href="${U.orderView}/${r.order_id}" target="_blank">${esc(r.order_no)}</a>` : '–'}</td><td><span class="pp-pill ${sm[r.status][1]}">${sm[r.status][0]}</span></td><td><small>${esc(r.user || '')}</small></td></tr>`).join('') +
+          <td>${r.order_id ? `<a href="${U.orderView}/${r.order_id}" target="_blank">${esc(r.order_no)}</a>` : '–'}</td><td><span class="pp-pill ${sm[r.status][1]}">${sm[r.status][0]}</span></td>
+          <td>${r.first_end ? fmt(r.first_end) : '–'}${r.plan_end && r.plan_end !== r.first_end && r.status !== 'completed' ? `<br><small>now ${fmt(r.plan_end)}</small>` : ''}${r.moves ? `<br><small>moved ${r.moves}×</small>` : ''}</td>
+          <td>${r.due ? fmt(r.due) : '–'}</td><td>${r.finished ? fmt(r.finished) : '–'}</td><td>${histResult(r)}</td><td><small>${esc(r.user || '')}</small></td></tr>`).join('') +
         '</tbody></table></div>' : '<div class="pp-empty">Nothing planned in these dates.</div>';
     } catch (e) { $('#ppHist').innerHTML = '<div class="pp-empty">' + esc(e.message) + '</div>'; }
   }
@@ -603,7 +620,11 @@
         <div class="pp-help">${o.locked ? 'Kept on this day when the plan changes.' : 'Or drag the bar on the timeline.'}</div></div>
       <div class="pp-f"><label>Daily output at ${esc(o.loc_name)} (${esc(o.unit || '')} a day)</label><input type="number" min="0" step="any" id="ppRate" value="${o.rate_src === 'set' ? o.rate : ''}" placeholder="${o.rate ? num(o.rate) : ''}">
         <div class="pp-help">${o.rate ? num(o.rate) + ' a day, ' : ''}${rateTxt}.</div></div>
-      <div class="pp-f"><label>Note for the team</label><textarea id="ppNote" rows="2" maxlength="255">${esc(o.note || '')}</textarea></div>`;
+      <div class="pp-f"><label>Note for the team</label><textarea id="ppNote" rows="2" maxlength="255">${esc(o.note || '')}</textarea></div>
+      <div class="pp-f"><label>Reason for this change</label><input type="text" id="ppWhy" maxlength="255" placeholder="e.g. customer asked earlier, machine down, material late">
+        <div class="pp-help">Kept in the order's schedule history.</div></div>
+      <div class="pp-f"><label>Schedule history${o.first_end ? ` <span style="font-weight:600;text-transform:none;letter-spacing:0">· first planned ${fmt(o.first_start)} → ${fmt(o.first_end)}${o.slip_days ? ` <span class="pp-slip">(+${o.slip_days} day${o.slip_days > 1 ? 's' : ''})</span>` : ''}</span>` : ''}</label><div id="ppLog"><small style="color:var(--pp-muted)">Loading…</small></div></div>`;
+    loadLog(o);
     $('#ppDrFt').innerHTML = `<button class="pp-btn pri" type="button" id="ppDrSave" ${READY ? '' : 'disabled title="Run SQL 68 first"'}><i class="mdi mdi-check"></i> Save</button>
       <a class="pp-btn" style="display:inline-flex;align-items:center" href="${U.orderView}/${o.id}" target="_blank"><i class="mdi mdi-open-in-new"></i>&nbsp;Order</a>
       <a class="pp-btn" style="display:inline-flex;align-items:center" href="${U.matReq}?q=${encodeURIComponent(o.no)}" target="_blank"><i class="mdi mdi-package-variant"></i>&nbsp;Materials</a>`;
@@ -612,9 +633,9 @@
       $('#ppPri').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
       previewPriority();
     }));
-    $('#ppUnpin')?.addEventListener('click', () => saveOrder({ locked: false }, 'Back with the planner'));
+    $('#ppUnpin')?.addEventListener('click', () => saveOrder({ locked: false, why: $('#ppWhy').value }, 'Back with the planner'));
     $('#ppDrSave').addEventListener('click', () => {
-      const body = { priority: st.open.pri, due: $('#ppDue').value || null, note: $('#ppNote').value };
+      const body = { priority: st.open.pri, due: $('#ppDue').value || null, note: $('#ppNote').value, why: $('#ppWhy').value };
       if ($('#ppStart').value && $('#ppStart').value !== (o.locked ? o.start : '')) body.start = $('#ppStart').value;
       if ($('#ppRate').value) body.per_day = +$('#ppRate').value;
       saveOrder(body, 'Saved');
@@ -629,6 +650,23 @@
       const j = await api(U.preview, { id: o.id, priority: st.open.pri });
       $('#ppImpact').innerHTML = `<div class="pp-impact" style="margin-bottom:6px"><b>As ${PRI[st.open.pri].toLowerCase()}:</b> starts ${fmt(j.order?.start)}, finishes ${fmt(j.order?.end)}${j.order?.late ? ' <span style="color:#b91c1c;font-weight:800">(still late)</span>' : ''}.</div>` + impactHtml(j);
     } catch (e) { $('#ppImpact').innerHTML = '<div class="pp-impact">' + esc(e.message) + '</div>'; }
+  }
+  // (2026-12-18) how the order's schedule changed: planned, moved (and why), became late / back on time
+  async function loadLog(o) {
+    try {
+      const j = await api(U.hist + '/' + o.id + '/history');
+      if (st.open?.o.id !== o.id) return;
+      if (!j.ready) { $('#ppLog').innerHTML = '<small style="color:var(--pp-muted)">Run SQL 116 to keep the schedule history.</small>'; return; }
+      if (!j.rows.length) { $('#ppLog').innerHTML = '<small style="color:var(--pp-muted)">No changes yet.</small>'; return; }
+      const span = (a, b) => a && b && a !== b ? `${fmt(a)} → <b>${fmt(b)}</b>` : `<b>${fmt(b || a)}</b>`;
+      $('#ppLog').innerHTML = '<ul class="pp-log">' + j.rows.map(r => {
+        const what = r.kind === 'scheduled' ? `Scheduled ${span(null, r.start_to)} – ${fmt(r.end_to)}`
+          : r.kind === 'moved' ? `Moved: start ${span(r.start_from, r.start_to)}, finish ${span(r.end_from, r.end_to)}`
+          : r.kind === 'late' ? `<span style="color:#b91c1c;font-weight:800">Late as planned</span>: finishes ${fmt(r.end_to)}, needed by ${fmt(r.due)}`
+          : r.kind === 'on_time' ? `<span style="color:#0e7c6b;font-weight:800">Back on time</span>: finishes ${fmt(r.end_to)}${r.due ? ', needed by ' + fmt(r.due) : ''}` : esc(r.kind);
+        return `<li class="${esc(r.kind)}">${what}<small>${esc(r.reason_text)}${r.note ? ' · “' + esc(r.note) + '”' : ''} · ${esc(r.by || 'system')} · ${esc(r.at)}</small></li>`;
+      }).join('') + '</ul>';
+    } catch (e) { $('#ppLog').innerHTML = '<small style="color:var(--pp-muted)">' + esc(e.message) + '</small>'; }
   }
   async function saveOrder(body, msg) {
     const o = st.open.o;
