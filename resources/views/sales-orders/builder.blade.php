@@ -49,6 +49,10 @@
   .sb-opt small { display:block; font-size:.7rem; opacity:.75; }
   /* items */
   .sb-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .sb-sort { display:inline-flex; background:#f4f5fa; border-radius:9px; padding:2px; gap:2px; }
+  .sb-sort button { border:0; background:none; height:28px; padding:0 10px; border-radius:7px; font-size:.76rem; font-weight:700; color:#475569; }
+  .sb-sort button.on { background:#4f46e5; color:#fff; }
+  #editable-table tbody tr.sb-moved > td { animation:sbMoved 1.2s ease-out; } @keyframes sbMoved { 0% { background:#eef2ff; } 100% { background:transparent; } }
   .sb-code { width:210px; height:32px; border:1px dashed #c7cbf6; border-radius:9px; padding:0 10px; font-size:.78rem; background:#fafaff; }
   .sb-code:focus { outline:0; border-style:solid; border-color:var(--accent); box-shadow:0 0 0 3px #e0e7ff; }
   #editable-table { width:100%; min-width:900px; border-collapse:separate; border-spacing:0; }
@@ -203,6 +207,10 @@
               <h3>
                 <span>Items <small id="so-item-count">0 items</small></span>
                 <span class="sb-tools">
+                  <span class="sb-sort" role="group" aria-label="Order of the items">
+                    <button type="button" data-sort="added" class="on" title="In the order the items were added (the order saved)">As added</button>
+                    <button type="button" data-sort="az" title="Product names A to Z (view only: the order is saved as added)">A–Z</button>
+                  </span>
                   <input type="text" class="sb-code" id="sbCode" placeholder="Scan / type a product code + Enter" title="Adds the product with that code (or barcode-like code) as a new line">
                   <button type="button" class="mz-btn" id="add-row"><i class="mdi mdi-plus"></i> Add item</button>
                 </span>
@@ -381,7 +389,7 @@
       + '</tr>');
   }
   function addRow(l) {
-    var $row = buildRow(l);
+    var $row = buildRow(l).attr('data-seq', ++SEQ);
     $('#editable-table tbody').append($row);
     productSelect($row.find('.item-select'));
     if (l && l.item) {
@@ -392,6 +400,37 @@
     updateRowNumbers();
     return $row;
   }
+  // (2026-12-18) items as added or A–Z. A–Z only changes the view: before saving the lines go back to the order
+  // they were added in, so the saved order (and the lines already picked / invoiced) stay as they are.
+  var SEQ = 0, SORT = 'added';
+  try { if (localStorage.getItem('so_line_sort') === 'az') SORT = 'az'; } catch (e) {}
+  function lineName($r) { return $.trim($r.find('.item-select option:selected').text()).toLowerCase(); }
+  function sortLines() {
+    var $tb = $('#editable-table tbody'), rows = $tb.children('tr').get();
+    rows.sort(function (a, b) {
+      var $a = $(a), $b = $(b);
+      if (SORT === 'az') {
+        var na = $a.find('.item-select').val() ? lineName($a) : '', nb = $b.find('.item-select').val() ? lineName($b) : '';
+        if (!na !== !nb) return na ? -1 : 1;          // empty lines stay at the bottom
+        if (na !== nb) return na < nb ? -1 : 1;
+      }
+      return (+$a.attr('data-seq') || 0) - (+$b.attr('data-seq') || 0);
+    });
+    $.each(rows, function (i, r) { $tb.append(r); });
+    $('.sb-sort button').each(function () { $(this).toggleClass('on', $(this).data('sort') === SORT); });
+    updateRowNumbers();
+  }
+  $(document).on('click', '.sb-sort button', function () {
+    SORT = $(this).data('sort');
+    try { localStorage.setItem('so_line_sort', SORT); } catch (e) {}
+    sortLines();
+  });
+  // A–Z: a line whose product is chosen moves to its place (and lights up)
+  $(document).on('change', '#editable-table .item-select', function () {
+    if (SORT !== 'az') return;
+    var $r = $(this).closest('tr');
+    setTimeout(function () { sortLines(); $r.removeClass('sb-moved'); void $r[0].offsetWidth; $r.addClass('sb-moved'); }, 0);
+  });
   function updateRowNumbers() {
     $('#editable-table tbody tr').each(function (i) { $(this).find('td.no').text(i + 1); });
     var n = $('#editable-table tbody .item-select').filter(function () { return $(this).val(); }).length;
@@ -542,6 +581,8 @@
       if (!ok && !$r.hasClass('sb-done')) $r.remove(); else kept++;
     });
     if (!kept) { e.preventDefault(); addRow(); alert('Please add at least one product with a quantity.'); return; }
+    // saved in the order the lines were added, whatever the view
+    if (SORT !== 'added') { var keep = SORT; SORT = 'added'; sortLines(); SORT = keep; }
     calculateTotal();
     if (window.OrderImport) window.OrderImport.learn();
     $('#submitBtn, #submitNew').prop('disabled', true);
@@ -556,6 +597,7 @@
     }
     if (START.length) START.forEach(function (l) { if (BYID[l.item]) addRow(l); });
     if (!$('#editable-table tbody tr').length) addRow();
+    if (SORT === 'az') sortLines(); else $('.sb-sort button').each(function () { $(this).toggleClass('on', $(this).data('sort') === SORT); });
     if (COPY_NO) $('#editable-table .mrp').attr('title', 'Rate from ' + COPY_NO);
     calculateTotal();
     loadCustomer();
