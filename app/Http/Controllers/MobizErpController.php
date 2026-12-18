@@ -35973,6 +35973,12 @@ private function sales_customerCreditIssue($customerId, $storeId, float $newAmou
  * if it is not in the outstanding yet. Also returns the oldest open invoices and a link
  * to the Aging Report for this customer.
  */
+/** (2026-12-18) the ageing of an invoice's customer, for the app's approval review (every approval, not only credit ones) */
+public function sales_customerAgingFor(GoodsOut $master): ?array
+{
+    return $this->sales_customerAging($master->customer_id, $master->store_id, (float) $master->grand_total, $master->invoice_no);
+}
+
 private function sales_customerAging($customerId, $storeId, float $thisInvoice = 0.0, ?string $thisNo = null): ?array
 {
     $customer = $customerId ? Customer::find($customerId) : null;
@@ -35991,6 +35997,7 @@ private function sales_customerAging($customerId, $storeId, float $thisInvoice =
     $buckets = array_fill_keys(array_values($lbl), 0.0);
     $firstLbl = reset($lbl);
     $open = [];
+    $items = [];
     $today = Carbon::today();
     $hasThis = false;
     foreach ($rows as $r) {
@@ -36003,6 +36010,8 @@ private function sales_customerAging($customerId, $storeId, float $thisInvoice =
         if ($unpaid > 0) {
             $open[] = ['invoice_no' => $r->invoice_no, 'date' => $r->invoice_date, 'age' => $age, 'open' => $unpaid];
         }
+        // (2026-12-18) every open item (credits too) with its bucket, for the detail view in the app
+        $items[] = ['invoice_no' => $r->invoice_no, 'date' => $r->invoice_date, 'age' => $age, 'open' => $unpaid, 'bucket' => $key];
     }
     $thisInvoice = $hasThis ? 0.0 : round($thisInvoice, $dec);
     if ($thisInvoice > 0) {
@@ -36023,6 +36032,18 @@ private function sales_customerAging($customerId, $storeId, float $thisInvoice =
         'overdue' => $days > 0 ? round(array_sum(array_map(fn ($r) => ($r['date'] && $today->gt(self::creditDueDate($r['date'], $days))) ? $r['open'] : 0, $open)), $dec) : 0.0,
         'oldest' => array_slice($open, 0, 8),
         'open_count' => count($open),
+        'items' => (function () use ($items, $days, $today, $thisInvoice, $thisNo, $firstLbl) {
+            if ($thisInvoice > 0) $items[] = ['invoice_no' => $thisNo ?: 'This invoice', 'date' => $today->toDateString(), 'age' => 0, 'open' => $thisInvoice, 'bucket' => $firstLbl, 'this' => true];
+            foreach ($items as &$it) {
+                $due = $days > 0 && $it['date'] ? self::creditDueDate($it['date'], $days) : null;
+                $it['due'] = $due ? $due->toDateString() : null;
+                $it['overdue'] = $due && $it['open'] > 0 && $today->gt($due);
+                $it['this'] = $it['this'] ?? false;
+            }
+            unset($it);
+            usort($items, fn ($x, $y) => [$y['age'], $x['invoice_no']] <=> [$x['age'], $y['invoice_no']]);
+            return $items;
+        })(),
         // same filters as the report's own search form, detail view, this customer
         'url' => Route::has('aging-report') ? route('aging-report', [
             'agingType' => 'agewise', 'viewType' => 'detail', 'search' => $customer->name,
@@ -76982,7 +77003,10 @@ public function production_store(Request $request)
             'label_prod_date'   => 'nullable|date|required_with:label_expiry_date',
             'label_expiry_date' => 'nullable|date|required_with:label_prod_date|after:label_prod_date',
             'label_batch_no'    => 'nullable|string|max:50',
+            // (2026-12-18) checked here too, not only by the page: a private label needs its distributor
+            'distributor_id'    => 'nullable|integer|required_if:type,private',
         ], [
+            'distributor_id.required_if'      => 'Choose the distributor for a Private label.',
             'label_prod_date.required_with'   => 'Enter both label dates (production and expiry), or leave both empty.',
             'label_expiry_date.required_with' => 'Enter both label dates (production and expiry), or leave both empty.',
             'label_expiry_date.after'         => 'Label expiry date must be after the label production date.',
@@ -77006,6 +77030,14 @@ public function production_store(Request $request)
         if ($validator->fails()) {
             Cache::forget($requestKey); // Remove lock if validation fails
             return back()->withErrors($validator)->withInput();
+        }
+        // (2026-12-18) an Export label prints the product's export name: it must have one (was checked by the page only)
+        if ($request->input('type') === 'export') {
+            $pe = Product::find((int) $request->product_id);
+            if ($pe && trim((string) ($pe->alternate_name_export ?? '')) === '') {
+                Cache::forget($requestKey);
+                return back()->withErrors(['error' => 'Product "' . $pe->name . '" has no export name. Add it on the product before an Export production.'])->withInput();
+            }
         }
 
         // 🔹 by_unit is NOT NULL on production_by_product_detail. A row with
@@ -107720,7 +107752,24 @@ $customers = collect();
                 'unit_id' => (int) $c->by_unit, 'unit' => $c->unit_name, 'per_unit' => (float) $c->base_quandity])->values(),
             'batch_no' => $batch,
             'expiry_date' => $expiry,
+            // (2026-12-18) packing work centres: the label options of the web form
+            'label' => [
+                'shelf_days' => $expiry ? (int) $shiftDate->copy()->startOfDay()->diffInDays(Carbon::parse($expiry), false) : null,
+                'types' => [['id' => 'default', 'name' => 'Default'], ['id' => 'export', 'name' => 'Export'], ['id' => 'private', 'name' => 'Private'], ['id' => 'local', 'name' => 'Local']],
+                'has_export_name' => trim((string) ($product->alternate_name_export ?? '')) !== '',
+                'manufacturer_default' => true,
+            ],
         ];
+    }
+
+    /** GET production/distributors?q= : customers to pick as the distributor of an Export / Private packing */
+    public function production_appDistributors(Request $request): array
+    {
+        $q = trim((string) $request->input('q', ''));
+        return ['customers' => Customer::store()->where('is_customer', 'Yes')->where('status', 1)->whereNotNull('name')
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('name', 'LIKE', "%{$q}%")->orWhere('code', 'LIKE', "%{$q}%")))
+            ->orderBy('name')->limit(30)->get(['id', 'name', 'code'])
+            ->map(fn ($c) => ['id' => (int) $c->id, 'name' => $c->name, 'code' => $c->code])->values()->all()];
     }
 
     /**
@@ -107771,6 +107820,24 @@ $customers = collect();
         }
         if (!$post['by_product_id']) unset($post['by_product_id'], $post['by_unit'], $post['by_quantity'], $post['by_actual_quantity']);
 
+        // (2026-12-18) packing: label prod / expiry date, label batch, type (+ distributor), manufacturer details
+        if (!empty($form['work_center']['packing'])) {
+            $lp = trim((string) $request->input('label_prod_date', ''));
+            $le = trim((string) $request->input('label_expiry_date', ''));
+            if ($lp !== '' || $le !== '') {
+                if ($lp === '' || $le === '') return ['ok' => false, 'message' => 'Enter both label dates (production and expiry), or leave both empty.'];
+                if ($le <= $lp) return ['ok' => false, 'message' => 'Label expiry date must be after the label production date.'];
+                $post['label_prod_date'] = $lp;
+                $post['label_expiry_date'] = $le;
+                $post['label_batch_no'] = mb_substr(trim((string) $request->input('label_batch_no', '')), 0, 50);
+            }
+            $type = (string) $request->input('type', 'default');
+            if (!in_array($type, ['default', 'export', 'private', 'local'], true)) $type = 'default';
+            $post['type'] = $type;
+            if (in_array($type, ['export', 'private'], true) && $request->filled('distributor_id')) $post['distributor_id'] = (int) $request->input('distributor_id');
+            $post['manufacturer_details_required'] = $request->has('manufacturer_details_required') ? ((int) (bool) $request->input('manufacturer_details_required')) : 1;
+        }
+
         // production_store answers with a redirect and a flashed message: run it and read what it flashed
         $session = app('session')->driver();
         foreach (['jsAlert', 'errors', 'success', 'invoice_no'] as $k) $session->forget($k);
@@ -107783,6 +107850,8 @@ $customers = collect();
         }
         $msg = $session->get('jsAlert');
         if (!$msg && ($errors = $session->get('errors'))) {
+            // (2026-12-18) a ViewErrorBag (withErrors) has no all() of its own: read its default bag
+            if ($errors instanceof \Illuminate\Support\ViewErrorBag) $errors = $errors->getBag('default');
             $msg = method_exists($errors, 'all') ? implode(' ', $errors->all()) : (string) $errors;
         }
         return ['ok' => false, 'message' => $msg ?: 'The production could not be saved.'];

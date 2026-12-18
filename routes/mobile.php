@@ -97,6 +97,7 @@ Route::post('management/credit-requests/{id}/{decision}', [\App\Mobile\Http\Cont
 Route::get('production/board', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'board']);
 Route::get('production/form', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'form']);
 Route::post('production/save', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'save']);
+Route::get('production/distributors', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'distributors']);   // (2026-12-18) Export / Private label
 Route::get('labour/board', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'labourBoard']);
 Route::get('labour/employees', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'labourEmployees']);
 Route::post('labour/save', [\App\Mobile\Http\Controllers\ProductionApiController::class, 'labourSave']);

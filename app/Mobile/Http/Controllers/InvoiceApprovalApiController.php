@@ -130,7 +130,8 @@ class InvoiceApprovalApiController extends Controller
             $d = app(MobizErpController::class)->sales_approvalData($master);
             $reason = $d['approvalReason'];
             $creator = DB::table('users')->where('id', $master->user_id)->value('name');
-            $aging = $d['aging'] ?? null;
+            // (2026-12-18) the approver sees the customer's ageing before every approval (the web shows it for credit ones)
+            $aging = $d['aging'] ?? app(MobizErpController::class)->sales_customerAgingFor($master);
 
             return $this->ok([
                 'id' => (int) $master->id,
@@ -158,6 +159,12 @@ class InvoiceApprovalApiController extends Controller
                     'buckets' => collect($aging['buckets'])->map(fn ($v, $k) => ['label' => $k . ' days', 'amount' => $v])->values(),
                     'oldest_open' => collect($aging['oldest'])->map(fn ($r) => [
                         'invoice_no' => $r['invoice_no'], 'date' => $r['date'], 'age_days' => (int) $r['age'], 'open' => $r['open'],
+                    ])->values(),
+                    // (2026-12-18) every open item, as the Aging Report's detail view (credits too)
+                    'open_count' => (int) ($aging['open_count'] ?? 0),
+                    'items' => collect($aging['items'] ?? [])->map(fn ($r) => [
+                        'invoice_no' => $r['invoice_no'], 'date' => $r['date'], 'age_days' => (int) $r['age'], 'bucket' => str_replace('–', '-', (string) $r['bucket']) . ' days',
+                        'open' => $r['open'], 'due_date' => $r['due'], 'overdue' => (bool) $r['overdue'], 'this' => (bool) $r['this'],
                     ])->values(),
                 ] : null,
                 'lines' => collect($d['lines'])->map(fn ($l) => [
