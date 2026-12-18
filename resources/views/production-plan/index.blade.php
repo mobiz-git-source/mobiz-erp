@@ -20,8 +20,8 @@
            background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.26); color:#fff !important; text-decoration:none !important; }
   .pp-hb:hover { background:rgba(255,255,255,.22); }
   .pp-hb.solid { background:#fff; color:var(--pp-ink) !important; border-color:#fff; }
-  .pp-kpis { position:relative; display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:10px; margin-top:14px; }
-  @media (max-width:1100px) { .pp-kpis { grid-template-columns:repeat(3, minmax(0,1fr)); } }
+  .pp-kpis { position:relative; display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:10px; margin-top:14px; }
+  @media (max-width:1100px) { .pp-kpis { grid-template-columns:repeat(4, minmax(0,1fr)); } }
   .pp-kpi { background:rgba(255,255,255,.08); border:1px solid rgba(165,160,255,.25); border-radius:12px; padding:9px 12px; backdrop-filter:blur(2px); }
   .pp-kpi span { display:block; font-size:.66rem; font-weight:700; color:#bdb9ef; letter-spacing:.03em; }
   .pp-kpi b { display:block; font-size:1.25rem; font-weight:800; color:#fff; margin-top:1px; }
@@ -29,6 +29,18 @@
   .pp-kpi .meter { height:4px; border-radius:4px; background:rgba(255,255,255,.12); margin-top:6px; overflow:hidden; }
   .pp-kpi .meter i { display:block; height:100%; border-radius:4px; background:linear-gradient(90deg, #7c6cff, #a5a0ff); }
   .pp-kpi.bad b { color:#ffb4b4; } .pp-kpi.warn b { color:#ffd58a; }
+  button.pp-kpi, a.pp-kpi { text-align:left; font:inherit; color:inherit; cursor:pointer; text-decoration:none; transition:background .15s, border-color .15s; }
+  button.pp-kpi:hover, a.pp-kpi:hover { background:rgba(255,255,255,.16); border-color:rgba(165,160,255,.6); }
+  button.pp-kpi:focus-visible, a.pp-kpi:focus-visible { outline:2px solid #a5a0ff; outline-offset:2px; }
+  .pp-kpi.on { background:rgba(255,255,255,.22); border-color:#a5a0ff; box-shadow:inset 0 -3px 0 #a5a0ff; }
+  .pp-kpi em { display:block; font-style:normal; font-size:.62rem; color:#bdb9ef; margin-top:2px; }
+  .pp-filter { display:none; align-items:center; gap:6px; margin:10px 12px 0; padding:6px 8px 6px 12px; border-radius:10px; background:#eef0ff; color:#3730a3; font-size:.8rem; font-weight:700; }
+  .pp-filter.on { display:flex; }
+  .pp-filter button { margin-left:auto; border:0; background:#fff; color:#3730a3; border-radius:8px; height:28px; padding:0 10px; font-size:.76rem; font-weight:800; }
+  .pp-stock { border:1px solid var(--pp-line); border-radius:10px; padding:8px 10px; margin:0 0 12px; font-size:.78rem; }
+  .pp-stock.ok { background:var(--pp-green-soft); border-color:#c6ebdc; color:var(--pp-green); }
+  .pp-stock.bad { background:var(--pp-red-soft); border-color:#f6d0d0; color:#991b1b; }
+  .pp-stock ul { margin:4px 0 0; padding-left:18px; color:var(--pp-ink); } .pp-stock small { color:var(--pp-muted); }
 
   .pp-wrap { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:10px; }
   @media (max-width:1250px) { .pp-wrap { grid-template-columns:minmax(0,1fr); } }
@@ -197,7 +209,7 @@
         <div class="pp-kpis" id="ppKpis">
           <div class="pp-kpi"><span>Open orders</span><b>–</b></div><div class="pp-kpi"><span>Lines booked this week</span><b>–</b></div>
           <div class="pp-kpi"><span>Late risk</span><b>–</b></div><div class="pp-kpi"><span>Urgent</span><b>–</b></div>
-          <div class="pp-kpi"><span>Changeovers saved</span><b>–</b></div><div class="pp-kpi"><span>Waiting to plan</span><b>–</b></div>
+          <div class="pp-kpi"><span>Materials short</span><b>–</b></div><div class="pp-kpi"><span>Changeovers saved</span><b>–</b></div><div class="pp-kpi"><span>Waiting to plan</span><b>–</b></div>
         </div>
       </div>
 
@@ -225,11 +237,13 @@
               <span><i style="background:#4f46e5"></i>Normal</span><span><i style="background:#e0891b"></i>High</span><span><i style="background:#ef4444"></i>Urgent</span>
               <span><i style="background:#fff;outline:2px solid #ef4444"></i>Late risk</span><span><i class="mdi mdi-link-variant" style="width:auto;height:auto;background:none"></i>Clubbed</span>
               <span><i class="mdi mdi-pin" style="width:auto;height:auto;background:none"></i>Kept on its day</span>
+              <span><i class="mdi mdi-package-variant-remove" style="width:auto;height:auto;background:none"></i>Materials short</span>
             </div>
           </div>
           @unless($ready)
             <div class="pp-banner err"><i class="mdi mdi-database-alert-outline"></i> The planner can show the schedule, but saving priorities, pinned days and settings needs SQL 68 to be run first.</div>
           @endunless
+          <div class="pp-filter" id="ppFilter"><i class="mdi mdi-filter-variant"></i> <span></span><button type="button" id="ppFilterX">Show all orders</button></div>
           <div id="ppChanges"></div>
           <div id="ppView"><div class="pp-loading">Planning…</div></div>
         </div>
@@ -262,7 +276,7 @@
   const U = {
     board: @json(route('production-plan.board')), preview: @json(route('production-plan.preview')), save: @json(route('production-plan.save')),
     order: @json(url('production-plan/order')), settings: @json(route('production-plan.settings')), history: @json(route('production-plan.history')),
-    report: @json(route('production-plan.report')), orderView: @json(url('production-order.view')), matReq: @json(url('material-request/orders')),
+    report: @json(route('production-plan.report')), orderView: @json(url('production-order.view')), matReq: @json(url('material-request/orders')), create: @json(route('production-plan.create')),
   };
   const READY = @json($ready);
   const LOCS = @json($locs);
@@ -279,7 +293,7 @@
   const PRI = ['Normal', 'High', 'Urgent'];
   const MAT = { none: ['Not requested', 'bad'], partly: ['Partly requested', 'mid'], requested: ['Requested', 'blue'], issued: ['Issued', 'ok'], nobom: ['No materials', 'mute'] };
 
-  const st = { view: 'timeline', loc: '', anchor: null, data: null, hist: null, histFrom: null, histTo: null, open: null };
+  const st = { view: 'timeline', loc: '', filter: '', anchor: null, data: null, hist: null, histFrom: null, histTo: null, open: null };
 
   async function api(url, body) {
     const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify(body) }
@@ -318,7 +332,27 @@
     }
   }
 
-  function orders() { return (st.data?.orders || []).filter(o => !st.loc || String(o.loc) === String(st.loc)); }
+  // the KPI cards filter the orders shown
+  const FILTERS = {
+    late: ['Orders at risk of finishing late', o => o.late],
+    urgent: ['Urgent orders', o => o.priority === 2],
+    short: ['Orders whose materials are not all in stock', o => o.stock === 'short' || o.stock === 'semi'],
+    batch: ['Orders clubbed into one run with the same item', o => !!o.batch],
+  };
+  function orders() {
+    const f = FILTERS[st.filter]?.[1];
+    return (st.data?.orders || []).filter(o => (!st.loc || String(o.loc) === String(st.loc)) && (!f || f(o)));
+  }
+  function setFilter(f, view) {
+    st.filter = st.filter === f ? '' : f;
+    const box = $('#ppFilter');
+    box.classList.toggle('on', !!st.filter);
+    box.querySelector('span').textContent = st.filter ? FILTERS[st.filter][0] + ' (' + orders().length + ')' : '';
+    if (view && st.filter && st.view !== view) setView(view); else if (st.data) render();
+  }
+  $('#ppFilterX').addEventListener('click', () => setFilter(''));
+  const STOCK = { ready: ['In stock', 'ok'], short: ['Short', 'bad'], semi: ['Make semi-finished first', 'mid'], nobom: ['No BOM', 'mute'] };
+  const stockList = o => (o.short || []).map(x => `${esc(x.name)}: ${num(x.qty)} ${esc(x.unit || '')} short${x.semi ? ' (semi-finished: make it first)' : ''}${x.elsewhere > 0 ? ` · ${num(x.elsewhere)} in other locations` : ''}`);
   function locations() {
     const ls = (st.data?.locations || []).filter(l => !st.loc || String(l.id) === String(st.loc));
     const used = new Set(orders().map(o => o.loc));
@@ -328,14 +362,21 @@
   /* ── KPIs, insights, changes ───────────────────────────── */
   function renderTop() {
     const k = st.data.kpi;
-    const tile = (lbl, val, cls, extra) => `<div class="pp-kpi ${cls || ''}"><span>${lbl}</span><b>${val}</b>${extra || ''}</div>`;
+    // every card opens what it counts
+    const tile = (lbl, val, cls, extra, act, hint) => `<button type="button" class="pp-kpi ${cls || ''} ${act.f && act.f === st.filter ? 'on' : ''}" data-f="${act.f || ''}" data-v="${act.v || ''}" title="${esc(hint)}"><span>${lbl}</span><b>${val}</b>${extra || ''}</button>`;
     $('#ppKpis').innerHTML =
-      tile('Open orders', k.open + (k.finish ? `<small>until ${fmt(k.finish)}</small>` : '')) +
-      tile('Lines booked this week', k.week_load + '<small>%</small>', '', `<div class="meter"><i style="width:${Math.min(100, k.week_load)}%"></i></div>`) +
-      tile('Late risk', k.late, k.late ? 'bad' : '') +
-      tile('Urgent', k.urgent, k.urgent ? 'warn' : '') +
-      tile('Changeovers saved', k.saved_setups + (k.batches ? `<small>${k.batches} clubbed run${k.batches > 1 ? 's' : ''}</small>` : '')) +
-      tile('Waiting to plan', k.waiting + '<small>SO lines</small>', k.waiting ? 'warn' : '');
+      tile('Open orders', k.open + (k.finish ? `<small>until ${fmt(k.finish)}</small>` : ''), '', '', { v: 'list' }, 'Show all open orders as a list') +
+      tile('Lines booked this week', k.week_load + '<small>%</small>', '', `<div class="meter"><i style="width:${Math.min(100, k.week_load)}%"></i></div>`, { v: 'timeline' }, 'Show the lines on the timeline') +
+      tile('Late risk', k.late, k.late ? 'bad' : '', '', { f: 'late', v: 'list' }, 'Show the orders that may finish late') +
+      tile('Urgent', k.urgent, k.urgent ? 'warn' : '', '', { f: 'urgent', v: 'list' }, 'Show the urgent orders') +
+      tile('Materials short', k.short ?? 0, k.short ? 'bad' : '', '', { f: 'short', v: 'list' }, 'Show the orders whose materials are not all in stock') +
+      tile('Changeovers saved', k.saved_setups + (k.batches ? `<small>${k.batches} clubbed run${k.batches > 1 ? 's' : ''}</small>` : ''), '', '', { f: 'batch', v: 'timeline' }, 'Show the clubbed runs') +
+      `<a class="pp-kpi ${k.waiting ? 'warn' : ''}" href="${esc(U.create)}" title="Plan the sales orders still waiting"><span>Waiting to plan</span><b>${k.waiting}<small>SO lines</small></b></a>`;
+    $('#ppKpis').querySelectorAll('button.pp-kpi').forEach(el => el.addEventListener('click', () => {
+      if (el.dataset.f) return setFilter(el.dataset.f, el.dataset.v);
+      if (st.filter) { st.filter = ''; $('#ppFilter').classList.remove('on'); }
+      if (st.view !== el.dataset.v) setView(el.dataset.v); else render();
+    }));
 
     const icons = { late: 'mdi-clock-alert-outline', material: 'mdi-package-variant-closed', club: 'mdi-link-variant', overload: 'mdi-alert-octagon-outline',
                     idle: 'mdi-calendar-blank-outline', waiting: 'mdi-cart-arrow-down', rate: 'mdi-speedometer' };
@@ -405,8 +446,8 @@
         for (const p of pos) {
           const o = p.o, prog = o.qty ? Math.min(100, o.produced / o.qty * 100) : 0;
           h += `<div class="pp-b p${o.priority} ${o.late ? 'late' : ''} ${o.batch ? 'batch' : ''}" data-oid="${o.id}" style="left:${p.s * cw + 2}px;top:${4 + p.lane * 28}px;width:${(p.e - p.s + 1) * cw - 4}px"
-                  title="${esc(o.no + ' · ' + o.product + ' · ' + num(o.remaining) + ' ' + (o.unit || '') + ' left · ' + fmt(o.start) + ' → ' + fmt(o.end) + (o.due ? ' · needed ' + fmt(o.due) : ''))}">
-                  ${o.locked ? '<i class="mdi mdi-pin ic"></i>' : ''}${o.batch ? '<i class="mdi mdi-link-variant ic"></i>' : ''}${o.late ? '<i class="mdi mdi-alert ic"></i>' : ''}
+                  title="${esc(o.no + ' · ' + o.product + ' · ' + num(o.remaining) + ' ' + (o.unit || '') + ' left · ' + fmt(o.start) + ' → ' + fmt(o.end) + (o.due ? ' · needed ' + fmt(o.due) : '') + (o.short?.length ? ' · materials short: ' + o.short.map(x => x.name).join(', ') : ''))}">
+                  ${o.locked ? '<i class="mdi mdi-pin ic"></i>' : ''}${o.batch ? '<i class="mdi mdi-link-variant ic"></i>' : ''}${o.late ? '<i class="mdi mdi-alert ic"></i>' : ''}${o.stock === 'short' || o.stock === 'semi' ? '<i class="mdi mdi-package-variant-remove ic"></i>' : ''}
                   <span>${esc(o.product)}</span><span style="opacity:.75;font-weight:600">${num(o.remaining)}</span>${prog ? `<i class="prog" style="width:${prog}%"></i>` : ''}</div>`;
         }
         h += '</div></div>';
@@ -485,7 +526,7 @@
       const us = Object.keys(util).filter(k => !st.loc || k === String(st.loc)).map(k => util[k][d]).filter(v => v !== null && v !== undefined);
       const u = us.length ? Math.round(us.reduce((a, b) => a + Math.min(1, b), 0) / us.length * 100) : null;
       h += `<div class="pp-cd ${d.slice(0, 7) !== month ? 'out' : ''} ${d === today ? 'today' : ''}"><div class="dn"><b>${D(d).getUTCDate()}</b>${u !== null && on.length ? `<span class="ld">${u}% booked</span>` : ''}</div>` +
-        on.slice(0, 4).map(o => `<span class="pp-chip p${o.priority}" data-oid="${o.id}" title="${esc(o.no + ' · ' + o.product)}">${o.late ? '⚠ ' : ''}${o.locked ? '📌 ' : ''}${esc(o.product)}</span>`).join('') +
+        on.slice(0, 4).map(o => `<span class="pp-chip p${o.priority}" data-oid="${o.id}" title="${esc(o.no + ' · ' + o.product)}">${o.late ? '⚠ ' : ''}${o.locked ? '📌 ' : ''}${o.short?.length ? '<i class="mdi mdi-package-variant-remove"></i> ' : ''}${esc(o.product)}</span>`).join('') +
         (on.length > 4 ? `<div class="pp-more" data-d="${d}">+${on.length - 4} more</div>` : '') + '</div>';
     }
     $('#ppView').innerHTML = h + '</div>';
@@ -510,7 +551,8 @@
         <td>${o.locked ? '<i class="mdi mdi-pin" title="Kept on its day"></i> ' : ''}${fmt(o.start, { weekday: 'short' })}</td><td>${fmt(o.end, { weekday: 'short' })}</td>
         <td>${o.due ? fmt(o.due) : '<small>–</small>'}</td><td><span class="pp-pill p${o.priority}">${PRI[o.priority]}</span></td>
         <td>${o.due ? (o.late ? `<span class="pp-pill bad">${o.late_days} day${o.late_days > 1 ? 's' : ''} late</span>` : '<span class="pp-pill ok">On time</span>') : '<small>–</small>'}</td>
-        <td>${o.material ? `<span class="pp-pill ${MAT[o.material][1]}">${MAT[o.material][0]}</span>` : '<small>–</small>'}</td></tr>`).join('') + '</tbody></table></div>';
+        <td>${o.stock ? `<span class="pp-pill ${STOCK[o.stock][1]}" title="${esc(stockList(o).join('\n'))}">${STOCK[o.stock][0]}</span>` : ''}${o.short?.length ? `<br><small>${esc(o.short.slice(0, 2).map(x => x.name).join(', '))}${o.short.length > 2 ? '…' : ''}</small>` : ''}
+          ${o.material ? `<br><span class="pp-pill ${MAT[o.material][1]}" title="Material request">${MAT[o.material][0]}</span>` : ''}${!o.stock && !o.material ? '<small>–</small>' : ''}</td></tr>`).join('') + '</tbody></table></div>';
     $('#ppView').querySelectorAll('tr.c').forEach(el => el.addEventListener('click', () => openOrder(+el.dataset.oid)));
   }
 
@@ -547,9 +589,12 @@
         <div><span>Left to make</span><b>${num(o.remaining)} ${esc(o.unit || '')}</b><br><small>${prog}% of ${num(o.qty)} made</small></div>
         <div><span>Planned</span><b>${fmt(o.start, { weekday: 'short' })} → ${fmt(o.end, { weekday: 'short' })}</b><br><small>${o.days} line-day${o.days === 1 ? '' : 's'} · ${esc(o.loc_name)} line ${o.line}</small></div>
         <div><span>Needed by</span><b>${o.due ? fmt(o.due, { year: 'numeric' }) : '–'}</b><br><small>${o.due_src ? (o.due_src === 'set' ? 'set here' : 'sales order delivery date') : 'no date'}</small></div>
-        <div><span>On time</span><b style="color:${o.late ? '#b91c1c' : '#0e7c6b'}">${o.due ? (o.late ? o.late_days + ' day' + (o.late_days > 1 ? 's' : '') + ' late' : 'Yes') : '–'}</b><br><small>${o.batch ? '<i class="mdi mdi-link-variant"></i> runs with the same item' : (o.material ? 'Materials: ' + MAT[o.material][0] : '&nbsp;')}</small></div>
+        <div><span>On time</span><b style="color:${o.late ? '#b91c1c' : '#0e7c6b'}">${o.due ? (o.late ? o.late_days + ' day' + (o.late_days > 1 ? 's' : '') + ' late' : 'Yes') : '–'}</b><br><small>${o.batch ? '<i class="mdi mdi-link-variant"></i> runs with the same item' : (o.material ? 'Material request: ' + MAT[o.material][0] : '&nbsp;')}</small></div>
       </div>
       ${o.customers ? `<p style="font-size:.78rem;color:var(--pp-muted);margin:-4px 0 12px"><i class="mdi mdi-account-outline"></i> ${esc(o.customers)}</p>` : ''}
+      ${o.stock === 'ready' ? `<div class="pp-stock ok"><i class="mdi mdi-check-circle-outline"></i> <b>Materials in stock</b> at ${esc(o.loc_name)} for what is left, after the orders planned before it.</div>`
+        : o.short?.length ? `<div class="pp-stock bad"><i class="mdi mdi-package-variant-remove"></i> <b>Materials short</b> at ${esc(o.loc_name)} (after the orders planned before it)<ul>${stockList(o).map(t => `<li>${t}</li>`).join('')}</ul></div>`
+        : o.stock === 'nobom' ? '<div class="pp-stock"><small>This order has no materials (no BOM lines), so stock is not checked.</small></div>' : ''}
       <div class="pp-f"><label>Priority</label><div class="pp-seg" id="ppPri">${PRI.map((p, i) => `<button type="button" class="p${i} ${i === o.priority ? 'on' : ''}" data-p="${i}">${p}</button>`).join('')}</div>
         <div class="pp-help">Urgent and high orders are made first; the others move later.</div></div>
       <div id="ppImpact"></div>
