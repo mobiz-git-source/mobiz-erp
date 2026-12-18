@@ -89497,7 +89497,8 @@ public function production_printJobUpdateProgress(Request $request, $id)
                 $changes = DB::table('production_adjustment_items as i')->leftJoin('products as p', 'p.id', '=', 'i.item_id')
                     ->leftJoin('products as np', 'np.id', '=', 'i.new_item_id')
                     ->where('i.adjustment_id', $pa->id)
-                    ->where(fn ($q) => $q->where('i.diff_qty', '!=', 0)->orWhereNotNull('i.new_item_id')->orWhereColumn('i.new_unit_id', '!=', 'i.unit_id'))
+                    ->where(fn ($q) => $q->where('i.diff_qty', '!=', 0)->orWhereNotNull('i.new_item_id')->orWhereColumn('i.new_unit_id', '!=', 'i.unit_id')
+                        ->when($this->production_paHasBatchCol(), fn ($w) => $w->orWhere('i.batches', 'like', '%"full"%')))
                     ->get(['p.name', 'np.name as new_name', 'i.old_qty', 'i.new_qty'])
                     ->map(fn ($r) => "{$r->name}" . ($r->new_name ? " → {$r->new_name}" : '') . ': ' . (float) $r->old_qty . ' → ' . (float) $r->new_qty)->implode('; ');
                 $this->production_paAudit($pa->id, 'Production Adjustment Posted', $result . ($changes ? ' | ' . $changes : ''));
@@ -89602,7 +89603,7 @@ public function production_printJobUpdateProgress(Request $request, $id)
             throw new \Exception('The production is not confirmed any more (cancelled?).');
         }
         $items = DB::table('production_adjustment_items')->where('adjustment_id', $pa->id)->get()
-            ->filter(fn ($i) => round((float) $i->diff_qty, 3) != 0 || (int) ($i->new_unit_id ?: $i->unit_id) !== (int) $i->unit_id || !empty($i->new_item_id));
+            ->filter(fn ($i) => $this->production_paLineChanged($i));
         if ($items->isEmpty()) {
             throw new \Exception('Nothing was changed.');
         }
@@ -89660,7 +89661,14 @@ public function production_printJobUpdateProgress(Request $request, $id)
             throw new \Exception('No stock group number was claimed for this correction.');
         }
 
+        $mirrored = [];
+        // (2026-12-18) components whose stock moved: their QC batch record is rewritten after the loop
+        $touched = [];
         foreach ($items as $i) {
+            if ($pa->type !== 'correction_nostock' && $i->line_type === 'component') {
+                $touched[(int) $i->item_id] = true;
+                if (!empty($i->new_item_id)) $touched[(int) $i->new_item_id] = true;
+            }
             // component missed on the production: add it (or, reversing, take it off)
             if (!empty($i->is_added)) {
                 $this->production_paApplyAddedComponent($pa, $production, $i, $warehouse, $groupNo, $reverse);
@@ -89696,6 +89704,23 @@ public function production_printJobUpdateProgress(Request $request, $id)
                 ProductionByProductDetail::where('id', $i->detail_id)->update(['by_unit' => $toUnit]);
             }
 
+            // 2a. (2026-12-18) components, batch-exact: cancel undoes what this adjustment moved lot by lot; a post with
+            //     batches chosen for the whole quantity moves stock per lot (also when only the batches changed)
+            if ($i->line_type === 'component' && $pa->type !== 'correction_nostock') {
+                if ($reverse) {
+                    if (!isset($mirrored[$i->item_id])) {
+                        $mirrored[$i->item_id] = true;
+                        $this->production_paMirrorLots($pa, $production, $i->item_id, $toUnit, $toFactor, $warehouse, $groupNo, $name);
+                    }
+                    continue;
+                }
+                $full = $this->production_paFullLots($i->batches ?? null);
+                if ($full !== null) {
+                    $this->production_paRebalanceLots($pa, $production, $i, $toUnit, $toQty, $toFactor, $warehouse, $groupNo, $name, $full);
+                    continue;
+                }
+            }
+
             // 2. stock: product / by-product more → IN; component more used → OUT
             //    (Correction without stock: production record only, no stock movement)
             if (abs($diffBase) < 0.0005 || $pa->type === 'correction_nostock') {
@@ -89727,6 +89752,28 @@ public function production_printJobUpdateProgress(Request $request, $id)
                 $this->production_paStockOutFifo($i->item_id, $toUnit, $qtyInUnit, $toFactor, $warehouse->id, $storeId, $groupNo, $pa, $name,
                     $i->line_type === 'component' && !$reverse ? $this->production_paPicks($i->batches ?? null) : null);
             }
+        }
+        foreach (array_keys($touched) as $itemId) {
+            $this->production_paSyncCompBatches($pa, $production, $itemId, $warehouse);
+        }
+    }
+
+    /**
+     * (2026-12-18) The production's component batch record (production_component_batches, the QC traceability shown on
+     * the production) rewritten for one component from what the production now uses per lot, in its line unit.
+     */
+    private function production_paSyncCompBatches($pa, Production $production, int $itemId, $warehouse): void
+    {
+        $unit = ProductionDetail::where('production_id', $production->id)->where('bom_product_id', $itemId)->whereNull('deleted_at')->value('bom_unit')
+            ?? DB::table('production_component_batches')->where('production_id', $production->id)->where('product_id', $itemId)->value('unit_id');
+        $f = $unit ? ($this->production_paUnitFactor($itemId, $unit) ?: 1) : 1;
+        DB::table('production_component_batches')->where('production_id', $production->id)->where('product_id', $itemId)->delete();
+        foreach ($this->production_paLots($pa, $production, $itemId, $warehouse->id, 'production') as $l) {
+            DB::table('production_component_batches')->insert([
+                'production_id' => $production->id, 'product_id' => $itemId, 'unit_id' => $unit,
+                'batch_code' => $l['batch'], 'expiry' => $l['expiry'], 'qty' => round($l['base'] / $f, 3),
+                'store_id' => $production->store_id, 'created_at' => now(), 'updated_at' => now(),
+            ]);
         }
     }
 
@@ -90267,6 +90314,7 @@ public function production_printJobUpdateProgress(Request $request, $id)
     private function production_paPicks($json): ?array
     {
         $list = is_array($json) ? $json : json_decode((string) $json, true);
+        if (is_array($list) && array_key_exists('lots', $list)) $list = $list['lots'];   // whole-quantity choice
         if (!is_array($list)) return null;
         $out = [];
         foreach ($list as $l) {
@@ -90280,12 +90328,82 @@ public function production_printJobUpdateProgress(Request $request, $id)
         return $out ? array_values($out) : null;
     }
 
+    /**
+     * (2026-12-18) The batches chosen for a component's WHOLE corrected quantity ("Change batches"): the lots of the
+     * already-used quantity can be changed too, not only the extra. Stored as {"full":1,"lots":[...]}. Null when the
+     * line only picks the extra (or nothing).
+     */
+    private function production_paFullLots($json): ?array
+    {
+        $v = is_array($json) ? $json : json_decode((string) $json, true);
+        if (!is_array($v) || empty($v['full'])) return null;
+        return $this->production_paPicks($v['lots'] ?? []) ?? [];
+    }
+
+    /** A line to post: quantity, unit or item changed, or its batches changed. */
+    private function production_paLineChanged($i): bool
+    {
+        return round((float) $i->diff_qty, 3) != 0 || (int) ($i->new_unit_id ?: $i->unit_id) !== (int) $i->unit_id || !empty($i->new_item_id)
+            || ($i->line_type === 'component' && $this->production_paFullLots($i->batches ?? null) !== null);
+    }
+
     /** The line's picked batches for the column, from pick[key] / add_pick[key]. */
     private function production_paPickColumn(Request $request, string $field, $key): array
     {
         if (!$this->production_paHasBatchCol()) return [];
-        $p = $this->production_paPicks($request->input("$field.$key"));
+        $raw = $request->input("$field.$key");
+        $full = $this->production_paFullLots($raw);
+        if ($full !== null) return ['batches' => json_encode(['full' => 1, 'lots' => $full])];
+        $p = $this->production_paPicks($raw);
         return ['batches' => $p ? json_encode($p) : null];
+    }
+
+    /**
+     * Whole-quantity batches of a component: move stock per lot so the production ends up having used exactly the
+     * chosen lots — more from a lot → out of it (must be in stock), less → back into it.
+     */
+    private function production_paRebalanceLots($pa, Production $production, $i, $toUnit, float $toQty, float $toFactor, $warehouse, $groupNo, string $name, array $lots): void
+    {
+        $sum = round(array_sum(array_column($lots, 'qty')), 3);
+        if (abs($sum - round($toQty, 3)) > 0.001) {
+            throw new \Exception("{$name}: the batches chosen add up to {$sum} but the corrected quantity is " . round($toQty, 3) . '. Correct the batches on the adjustment.');
+        }
+        $f = $toFactor ?: 1;
+        $delta = [];
+        foreach ($lots as $l) {
+            $k = self::production_compBatchKey($l['batch'], $l['expiry']);
+            $delta[$k] = ['batch' => $l['batch'], 'expiry' => $l['expiry'], 'base' => ($delta[$k]['base'] ?? 0) + $l['qty'] * $f];
+        }
+        foreach ($this->production_paLots($pa, $production, $i->item_id, $warehouse->id, 'production') as $u) {
+            $k = self::production_compBatchKey($u['batch'], $u['expiry']);
+            $delta[$k] = ['batch' => $u['batch'], 'expiry' => $u['expiry'], 'base' => ($delta[$k]['base'] ?? 0) - $u['base']];
+        }
+        // back first (less from a lot), then out (more from a lot)
+        foreach ($delta as $d) {
+            if ($d['base'] < -0.0005) {
+                $this->production_paStockRow($i->item_id, $toUnit, round(-$d['base'] / $f, 3), 0, $toFactor, $warehouse->id, $production->store_id, $groupNo, $pa, $d['batch'], $d['expiry']);
+            }
+        }
+        foreach ($delta as $d) {
+            if ($d['base'] > 0.0005) {
+                $q = round($d['base'] / $f, 3);
+                $this->production_paStockOutFifo($i->item_id, $toUnit, $q, $toFactor, $warehouse->id, $production->store_id, $groupNo, $pa, $name,
+                    [['batch' => $d['batch'], 'expiry' => $d['expiry'], 'qty' => $q]]);
+            }
+        }
+    }
+
+    /** Cancel: undo exactly what this adjustment moved for the item, lot by lot. */
+    private function production_paMirrorLots($pa, Production $production, $itemId, $unitId, float $factor, $warehouse, $groupNo, string $name): void
+    {
+        $f = $factor ?: 1;
+        foreach ($this->production_paLots($pa, $production, $itemId, $warehouse->id, 'pa_out') as $l) {   // taken out → back in
+            $this->production_paStockRow($itemId, $unitId, round($l['base'] / $f, 3), 0, $factor, $warehouse->id, $production->store_id, $groupNo, $pa, $l['batch'], $l['expiry']);
+        }
+        $back = $this->production_paLots($pa, $production, $itemId, $warehouse->id, 'pa_in');               // put back → out again
+        if ($back) {
+            $this->production_paStockOutLots($itemId, $unitId, round(array_sum(array_column($back, 'base')) / $f, 3), $factor, $warehouse->id, $production->store_id, $groupNo, $pa, $name, $back);
+        }
     }
 
     /**
@@ -90407,7 +90525,7 @@ public function production_printJobUpdateProgress(Request $request, $id)
                         }
                         $warehouse = Warehouse::find($production->production_store);
                         $items = DB::table('production_adjustment_items')->where('adjustment_id', $pa->id)->get()
-                            ->filter(fn ($i) => round((float) $i->diff_qty, 3) != 0 || (int) ($i->new_unit_id ?: $i->unit_id) !== (int) $i->unit_id || !empty($i->new_item_id));
+                            ->filter(fn ($i) => $this->production_paLineChanged($i));
                         $this->production_paApplyCorrection($pa, $production, $items, $warehouse, true);
                         // GL posted by the first version of corrections (none since)
                         AccountTransactions::where('transaction_id', $pa->id)->where('transaction_type', 'ProductionAdjustment')
