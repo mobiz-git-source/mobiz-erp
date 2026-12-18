@@ -2608,6 +2608,7 @@ Route::get('/check-qc-approval', [MobizErpController::class, 'warehouse_grnCheck
     Route::get('/production-plan/board', [MobizErpController::class, 'productionPlanner_boardJson'])->name('production-plan.board');
     Route::post('/production-plan/preview', [MobizErpController::class, 'productionPlanner_preview'])->name('production-plan.preview');
     Route::post('/production-plan/order/{id}', [MobizErpController::class, 'productionPlanner_updateOrder'])->whereNumber('id')->name('production-plan.order');
+    Route::get('/production-plan/order/{id}/history', [MobizErpController::class, 'productionPlanner_orderHistory'])->whereNumber('id')->name('production-plan.order-history');
     Route::post('/production-plan/save', [MobizErpController::class, 'productionPlanner_save'])->name('production-plan.save');
     Route::post('/production-plan/settings', [MobizErpController::class, 'productionPlanner_settings'])->name('production-plan.settings');
     Route::get('/production-plan/history', [MobizErpController::class, 'productionPlanner_history'])->name('production-plan.history');

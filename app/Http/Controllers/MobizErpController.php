@@ -82517,6 +82517,15 @@ private function productionPlanner_insights(\App\Services\ProductionScheduler $s
             'text' => "{$first['no']} ({$first['product']}) is needed {$fmt($first['due'])} but finishes {$fmt($first['end'])}. Mark it urgent, add a line, or move the date with the customer."];
     }
 
+    // (2026-12-18) rescheduled: finishing later than first planned (SQL 116)
+    $slip = $orders->filter(fn ($o) => ($o['slip_days'] ?? 0) > 0)->sortByDesc('slip_days');
+    if ($slip->isNotEmpty()) {
+        $f = $slip->first();
+        $out[] = ['type' => 'late', 'level' => 'warn', 'ids' => $slip->pluck('id')->values(),
+            'title' => $slip->count() . ' order' . ($slip->count() > 1 ? 's' : '') . ' now finish' . ($slip->count() > 1 ? '' : 'es') . ' later than first planned',
+            'text' => "{$f['no']} ({$f['product']}) was first planned to finish {$fmt($f['first_end'])}, now {$fmt($f['end'])} (+{$f['slip_days']} working day" . ($f['slip_days'] > 1 ? 's' : '') . '). Open an order to see each move and why.'];
+    }
+
     // materials not in stock for orders starting within a week (stock handed out in the planned order)
     $short = $orders->filter(fn ($o) => in_array($o['stock'] ?? null, ['short', 'semi'], true) && $o['start'] <= Carbon::parse($s->today())->addDays(6)->toDateString())->sortBy('start');
     if ($short->isNotEmpty()) {
@@ -82649,6 +82658,7 @@ public function productionPlanner_updateOrder(Request $request, $id)
     $request->validate([
         'priority' => 'nullable|integer|min:0|max:2', 'due' => 'nullable|date', 'start' => 'nullable|date',
         'locked' => 'nullable|boolean', 'note' => 'nullable|string|max:255', 'per_day' => 'nullable|numeric|min:0',
+        'why' => 'nullable|string|max:255',
     ]);
     try {
         $sid = (int) Auth::user()->store_id;
@@ -82667,7 +82677,8 @@ public function productionPlanner_updateOrder(Request $request, $id)
                 ['per_day' => round((float) $request->per_day, 3), 'updated_by' => Auth::id(), 'updated_at' => now(), 'created_at' => now()]);
         }
         $s = $this->productionPlanner_scheduler();
-        $moved = $s->save($s->plan());
+        $moved = $s->save($s->plan(), ['reason' => 'manual', 'focus' => (int) $o->id, 'note' => trim((string) $request->input('why')),
+            'before' => ['start' => $o->plan_date ? substr((string) $o->plan_date, 0, 10) : null, 'end' => $o->plan_end ? substr((string) $o->plan_end, 0, 10) : null]]);
         $this->productionPlanner_audit('order', (int) $o->id, $set + ($request->filled('per_day') ? ['per_day' => (float) $request->per_day] : []));
         return response()->json(['success' => true, 'moved' => array_values(array_filter($moved, fn ($m) => $m['id'] !== (int) $o->id))]);
     } catch (\Throwable $e) {
@@ -82685,7 +82696,7 @@ public function productionPlanner_save()
     try {
         $s = $this->productionPlanner_scheduler();
         $plan = $s->plan();
-        $moved = $s->save($plan);
+        $moved = $s->save($plan, ['reason' => 'replan']);
         return response()->json(['success' => true, 'planned' => count($plan['orders']), 'moved' => $moved]);
     } catch (\Throwable $e) {
         Log::error('Production planner save failed', ['error' => $e->getMessage(), 'at' => $e->getLine()]);
@@ -82709,8 +82720,19 @@ public function productionPlanner_settings(Request $request)
         ['line_count' => (int) $request->lines, 'work_days' => implode(',', $days), 'updated_by' => Auth::id(), 'updated_at' => now(), 'created_at' => now()]);
     $this->productionPlanner_audit('settings', (int) $request->loc, ['lines' => (int) $request->lines, 'days' => implode(',', $days)]);
     $s = $this->productionPlanner_scheduler();
-    $moved = $s->save($s->plan());
+    $moved = $s->save($s->plan(), ['reason' => 'settings']);
     return response()->json(['success' => true, 'moved' => $moved]);
+}
+
+/** GET production-plan/order/{id}/history: how the order's schedule changed (SQL 116) */
+public function productionPlanner_orderHistory($id)
+{
+    $s = $this->productionPlanner_scheduler();
+    $o = DB::table('production_order_master')->where('store_id', Auth::user()->store_id)->where('id', (int) $id)->first();
+    if (!$o) return response()->json(['success' => false, 'message' => 'Production order not found.'], 404);
+    return response()->json(['success' => true, 'ready' => \App\Services\ProductionScheduler::logReady(),
+        'first_start' => $o->plan_first_start ?? null, 'first_end' => $o->plan_first_end ?? null,
+        'rows' => $s->history([(int) $o->id], 100)[(int) $o->id] ?? []]);
 }
 
 private function productionPlanner_audit(string $what, int $id, array $data): bool
@@ -82745,13 +82767,43 @@ public function productionPlanner_history(Request $request)
         ->orderByDesc('i.id')->limit(1000)
         ->get(['i.id', 'i.invoice_no', 'i.created_at', 'i.planned_qty', 'g.invoice_no as so_no', 'c.name as customer', 'p.name as product', 'u.name as unit',
                'w.name as location', 'us.name as user', 'o.id as order_id', 'o.invoice_no as order_no', 'o.quantity', 'o.produced_qty', 'o.close_status', 'o.deleted_at as order_deleted']);
-    $data = $rows->map(function ($r) {
+
+    // (2026-12-18) plan against reality: first planned finish, planned finish now, needed-by, the day it was finished
+    // (last production of the order), and how many times it was moved (SQL 116)
+    $oids = $rows->pluck('order_id')->filter()->unique()->values()->all();
+    $plan = [];
+    $finish = [];
+    $moves = [];
+    if ($oids && \App\Services\ProductionScheduler::ready()) {
+        $cols = ['id', 'plan_end', 'plan_due', 'plan_date'];
+        if (\App\Services\ProductionScheduler::logReady()) array_push($cols, 'plan_first_start', 'plan_first_end');
+        foreach (array_chunk($oids, 1000) as $ch) {
+            foreach (DB::table('production_order_master')->whereIn('id', $ch)->get($cols) as $o) $plan[$o->id] = $o;
+            foreach (DB::table('production_master')->whereIn('production_order_id', $ch)->whereNull('deleted_at')
+                ->groupBy('production_order_id')->selectRaw('production_order_id AS oid, MAX(in_date) AS d')->get() as $f) $finish[$f->oid] = substr((string) $f->d, 0, 10);
+            if (\App\Services\ProductionScheduler::logReady()) {
+                foreach (DB::table('production_plan_log')->where('store_id', Auth::user()->store_id)->whereIn('production_order_id', $ch)->where('kind', 'moved')
+                    ->groupBy('production_order_id')->selectRaw('production_order_id AS oid, COUNT(*) AS n')->get() as $m) $moves[$m->oid] = (int) $m->n;
+            }
+        }
+    }
+    $days = fn ($a, $b) => $a && $b ? (int) Carbon::parse($a)->diffInDays(Carbon::parse($b), false) : null;
+    $data = $rows->map(function ($r) use ($plan, $finish, $moves, $days) {
+        $p = $plan[$r->order_id] ?? null;
+        $firstEnd = $p ? substr((string) ($p->plan_first_end ?? $p->plan_end ?? ''), 0, 10) ?: null : null;
+        $endNow = $p && $p->plan_end ? substr((string) $p->plan_end, 0, 10) : null;
+        $due = $p && $p->plan_due ? substr((string) $p->plan_due, 0, 10) : null;
         $status = !$r->order_id || $r->order_deleted ? 'cancelled'
             : (((int) $r->close_status === 1 || ((float) $r->quantity > 0 && (float) $r->produced_qty >= (float) $r->quantity)) ? 'completed'
             : ((float) $r->produced_qty > 0 ? 'in_progress' : 'pending'));
         return ['id' => $r->id, 'no' => $r->invoice_no, 'date' => substr((string) $r->created_at, 0, 10), 'so' => $r->so_no, 'customer' => html_entity_decode((string) $r->customer, ENT_QUOTES | ENT_HTML5),
             'product' => html_entity_decode((string) $r->product, ENT_QUOTES | ENT_HTML5), 'unit' => $r->unit, 'planned' => (float) $r->planned_qty, 'location' => $r->location,
-            'user' => $r->user, 'order_id' => $r->order_id, 'order_no' => $r->order_no, 'produced' => (float) $r->produced_qty, 'status' => $status];
+            'user' => $r->user, 'order_id' => $r->order_id, 'order_no' => $r->order_no, 'produced' => (float) $r->produced_qty, 'status' => $status,
+            'first_end' => $firstEnd, 'plan_end' => $endNow, 'due' => $due, 'moves' => $moves[$r->order_id] ?? 0,
+            'finished' => $status === 'completed' ? ($finish[$r->order_id] ?? null) : null,
+            // days late: finished (or, while open, planned) after the first plan / after the needed-by day
+            'late_plan' => $status === 'cancelled' ? null : $days($firstEnd, $status === 'completed' ? ($finish[$r->order_id] ?? null) : $endNow),
+            'late_due' => $status === 'cancelled' ? null : $days($due, $status === 'completed' ? ($finish[$r->order_id] ?? null) : $endNow)];
     });
     return response()->json(['success' => true, 'from' => $from, 'to' => $to, 'rows' => $data]);
 }
@@ -83063,7 +83115,11 @@ public function production_productionPlanGenerate(Request $request)
             $pri = isset($o['priority']) ? (int) $o['priority'] : (int) ($itemData['priority'] ?? 0);
             $due = !empty($o['due']) ? Carbon::parse($o['due'])->toDateString() : null;
             $start = !empty($o['start']) ? Carbon::parse($o['start'])->toDateString() : null;
-            if ($start && $start < Carbon::today()->toDateString()) {
+            // (2026-12-18) every order planned gets its start day: that is the plan the progress is measured against
+            if (!$start) {
+                throw new \Exception("Choose the start day of {$detail->goodsOutOrderr?->invoice_no} (Start on).");
+            }
+            if ($start < Carbon::today()->toDateString()) {
                 throw new \Exception("The start day of {$detail->goodsOutOrderr?->invoice_no} is in the past. Choose today or later.");
             }
 
@@ -83189,7 +83245,7 @@ public function production_productionPlanGenerate(Request $request)
             if ($planner) {
                 try {
                     $s = $this->productionPlanner_scheduler();
-                    $s->save($s->plan());
+                    $s->save($s->plan(), ['reason' => 'planned']);
                 } catch (\Throwable $e) {
                     Log::warning('Production plan: scheduling after generate failed', ['error' => $e->getMessage()]);
                 }
