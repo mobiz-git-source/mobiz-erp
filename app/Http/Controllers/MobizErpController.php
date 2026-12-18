@@ -107226,6 +107226,13 @@ $customers = collect();
         $to = $to->toDateString();
         $wcId = (int) $request->input('work_center_id') ?: null;
         $shiftId = (int) $request->input('shift_id') ?: null;
+        // (2026-12-18) ranking: overall, day shifts or night shifts (shift.shift_type; a full-day shift counts as day;
+        // a shift without a type goes by its name)
+        $rankBy = in_array($request->input('rank'), ['day', 'night'], true) ? $request->input('rank') : 'all';
+        $hasType = Schema::hasColumn('shift', 'shift_type');
+        $nightIds = Shift::Store()->get(array_merge(['id', 'name'], $hasType ? ['shift_type'] : []))
+            ->filter(fn ($x) => ($hasType && $x->shift_type) ? $x->shift_type === 'NIGHT' : stripos((string) $x->name, 'night') !== false)
+            ->pluck('id')->map(fn ($v) => (int) $v)->all();
 
         $hasQtyFlag = Schema::hasColumn('work_center', 'labour_qty_required');
         $workCenters = WorkCenter::Store()->where('status', 1)->orderBy('name')
@@ -107242,6 +107249,8 @@ $customers = collect();
             ->when(Schema::hasColumn('work_center_labor_allocation_details', 'deleted_at'), fn ($q) => $q->whereNull('dt.deleted_at'))
             ->when($wcId, fn ($q) => $q->where('m.work_center_id', $wcId))
             ->when($shiftId, fn ($q) => $q->where('m.shift_id', $shiftId))
+            ->when($rankBy === 'night', fn ($q) => $nightIds ? $q->whereIn('m.shift_id', $nightIds) : $q->whereRaw('1 = 0'))
+            ->when($rankBy === 'day', fn ($q) => $nightIds ? $q->whereNotIn('m.shift_id', $nightIds) : $q)
             ->orderBy(DB::raw('DATE(m.date)'))
             ->get(['dt.employee_id', 'p.name', DB::raw('DATE(m.date) as d'), 'm.id as master_id', 's.name as shift', 'w.name as work_center', 'dt.total_qty_kg as kg']);
 
@@ -107281,8 +107290,9 @@ $customers = collect();
 
         return view('work-center-labor-allocations.qty-report', [
             'rows' => $rows, 'total' => round($total, 3), 'days' => $lines->pluck('d')->unique()->count(),
-            'from' => $from, 'to' => $to, 'period' => $period, 'wcId' => $wcId, 'shiftId' => $shiftId,
-            'shifts' => Shift::Store()->where('status', 1)->orderBy('name')->get(['id', 'name']),
+            'from' => $from, 'to' => $to, 'period' => $period, 'wcId' => $wcId, 'shiftId' => $shiftId, 'rank' => $rankBy,
+            'shifts' => Shift::Store()->where('status', 1)->orderBy('name')->get(['id', 'name'])
+                ->filter(fn ($x) => $rankBy === 'all' || ($rankBy === 'night') === in_array((int) $x->id, $nightIds, true))->values(),
             'workCenters' => $workCenters, 'hasQtyFlag' => $hasQtyFlag,
         ]);
     }
