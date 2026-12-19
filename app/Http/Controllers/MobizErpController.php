@@ -70753,46 +70753,10 @@ $stockGroupNo = SystemCounter::next('stock_transaction_group');
             // GoodsOutReturnController::cancel()'s original, simpler
             // behavior for the pending case exactly.
             if ($wasConfirmed) {
-                // --- Reverse the van_sales_return_to_stock posting ---
-                // ✅ FIX (2026-10-31): mirror the rows the confirm actually
-                // posted, instead of rebuilding them from the return lines.
-                // The old code used converted_out_qty = quantity, so a line
-                // returned in CTN (1 CTN = 4 PCS) came back in at 4 x qty but
-                // went out at 1 x qty on cancel -- SR0006 / SR0007 left 30 PCS
-                // too many in the van. Mirroring also keeps older returns
-                // (posted before the CTN conversion was added) netting to zero,
-                // and a return whose stock was never posted reverses nothing.
-                $posted = StockTransaction::where('transaction_id', $vansale->id)
-                    ->where('transaction_type', 'van_sales_return_to_stock')
-                    ->where('store_id', $vansale->store_id)
-                    ->where('in_qty', '>', 0)
-                    ->where('description', 'not like', 'Cancel%')
-                    ->whereNull('deleted_at')
-                    ->orderBy('id')
-                    ->get();
-
-                foreach ($posted as $row) {
-                    $stock_transactions = new StockTransaction;
-                    $stock_transactions->in_date = $cancel_date;
-                    $stock_transactions->in_time = date('H:i:s');
-                    $stock_transactions->group_no = $group_no;
-                    $stock_transactions->item_id = $row->item_id;
-                    $stock_transactions->unit = $row->unit;
-                    $stock_transactions->in_qty = 0;
-                    $stock_transactions->out_qty = $row->in_qty;
-                    $stock_transactions->converted_in_qty = 0;
-                    $stock_transactions->converted_out_qty = $row->converted_in_qty;
-                    $stock_transactions->invoice_number = $vansale->invoice_no;
-                    $stock_transactions->transaction_id = $vansale->id;
-                    $stock_transactions->transaction_type = 'van_sales_return_to_stock';
-                    $stock_transactions->description = 'Cancel Van Sales Return No:' . $vansale->invoice_no;
-                    $stock_transactions->user_id = $vansale->user_id;
-                    $stock_transactions->van_id = $row->van_id ?: $vansale->van_id;
-                    $stock_transactions->store_id = $vansale->store_id;
-                    $stock_transactions->save();
-                }
-
                 // --- Reverse any auto-offload created at confirm time ---
+                // (2026-12-19) FIRST: the returned goods were offloaded to the warehouse at confirm, so they are not in
+                // the van any more. Bringing them back to the van before taking the return out of it keeps the van
+                // from going below zero (SR5799: "Insufficient van stock for this item" from the stock trigger).
                 $offloadDetails = VanOffloadStockRequestDetail::where('goods_return_id', $vansale->id)
                     ->where('offload_type', 'return')
                     ->where('status', 2)
@@ -70835,6 +70799,45 @@ $stockGroupNo = SystemCounter::next('stock_transaction_group');
                         $offloadMaster->save();
                     }
                 }
+
+                // --- Reverse the van_sales_return_to_stock posting ---
+                // ✅ FIX (2026-10-31): mirror the rows the confirm actually
+                // posted, instead of rebuilding them from the return lines.
+                // The old code used converted_out_qty = quantity, so a line
+                // returned in CTN (1 CTN = 4 PCS) came back in at 4 x qty but
+                // went out at 1 x qty on cancel -- SR0006 / SR0007 left 30 PCS
+                // too many in the van. Mirroring also keeps older returns
+                // (posted before the CTN conversion was added) netting to zero,
+                // and a return whose stock was never posted reverses nothing.
+                $posted = StockTransaction::where('transaction_id', $vansale->id)
+                    ->where('transaction_type', 'van_sales_return_to_stock')
+                    ->where('store_id', $vansale->store_id)
+                    ->where('in_qty', '>', 0)
+                    ->where('description', 'not like', 'Cancel%')
+                    ->whereNull('deleted_at')
+                    ->orderBy('id')
+                    ->get();
+
+                foreach ($posted as $row) {
+                    $stock_transactions = new StockTransaction;
+                    $stock_transactions->in_date = $cancel_date;
+                    $stock_transactions->in_time = date('H:i:s');
+                    $stock_transactions->group_no = $group_no;
+                    $stock_transactions->item_id = $row->item_id;
+                    $stock_transactions->unit = $row->unit;
+                    $stock_transactions->in_qty = 0;
+                    $stock_transactions->out_qty = $row->in_qty;
+                    $stock_transactions->converted_in_qty = 0;
+                    $stock_transactions->converted_out_qty = $row->converted_in_qty;
+                    $stock_transactions->invoice_number = $vansale->invoice_no;
+                    $stock_transactions->transaction_id = $vansale->id;
+                    $stock_transactions->transaction_type = 'van_sales_return_to_stock';
+                    $stock_transactions->description = 'Cancel Van Sales Return No:' . $vansale->invoice_no;
+                    $stock_transactions->user_id = $vansale->user_id;
+                    $stock_transactions->van_id = $row->van_id ?: $vansale->van_id;
+                    $stock_transactions->store_id = $vansale->store_id;
+                    $stock_transactions->save();
+                }
             }
 
             $cancel_reason = $request->input('cancel_reason');
@@ -70851,6 +70854,15 @@ $stockGroupNo = SystemCounter::next('stock_transaction_group');
 
         } catch (\Exception $e) {
             DB::rollBack();
+            if ($idempotencyToken ?? null) Cache::forget('van_sales_return_cancel_' . $idempotencyToken);
+            // (2026-12-19) the van stock trigger: say which item, not the SQL
+            if (str_contains($e->getMessage(), 'Insufficient van stock')) {
+                $item = null;
+                if (preg_match('/values \([^,]+, [^,]+, [^,]+, (\d+),/', $e->getMessage(), $m)) $item = Product::find((int) $m[1]);
+                return response()->json(['error' => 'Cannot cancel: the van no longer has enough stock of '
+                    . ($item ? '"' . $item->name . '"' : 'an item of this return')
+                    . ' to take back (it has been sold or unloaded since). Bring the stock back to the van first, or make a new sales invoice / return instead.'], 422);
+            }
             return response()->json(['error' => $e->getMessage()], 500);
         }
     }
