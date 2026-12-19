@@ -45,8 +45,8 @@
             </select>
         </div>
 
-        <div class="form-group col-md-3">
-            <label for="category_id">Product</label>
+        <div class="form-group col-md-6 mz-wide">
+            <label for="product-select">Product</label>
             <select name="product_id" class="form-control" id="product-select">
                <option value="">-- Select Product --</option>
                 @foreach($products as $pro)
@@ -253,8 +253,11 @@
         $('#product-select').select2({
             placeholder: 'Select a product',
             allowClear: true,
-            width: '100%'
+            width: '100%',
+            dropdownAutoWidth: true   // long product names show in full in the list
         });
+        // the full name on hover when it is cut in the box
+        $('#product-select').next('.select2').find('.select2-selection__rendered').each(function () { this.title = $(this).text().replace(/^×/, '').trim(); });
 
         // Automatically submit form when product is selected
         $('#product-select').on('change', function() {

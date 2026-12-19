@@ -144,6 +144,10 @@
   .mz-skin .row.mz-filters > * { width:auto !important; max-width:none !important; flex:none !important; padding:0 !important; margin:0 !important; min-width:0; }
   .mz-skin .row.mz-filters > .col-12, .mz-skin .row.mz-filters > .col-md-12, .mz-skin .row.mz-filters > .col-lg-12, .mz-skin .row.mz-filters > .col-sm-12 { grid-column:1 / -1; }
   .mz-skin .row.mz-filters .form-group { margin-bottom:0 !important; }
+  /* (2026-12-18) a wide filter (long names, e.g. Product): 3 columns on a wide screen, 2 on a medium one, the full row on a phone */
+  .mz-skin .row.mz-filters > .mz-wide { grid-column:1 / -1; }
+  @media (min-width:640px) { .mz-skin .row.mz-filters > .mz-wide { grid-column:span 2; } }
+  @media (min-width:1200px) { .mz-skin .row.mz-filters > .mz-wide { grid-column:span 3; } }
   .mz-skin .row.mz-filters label { margin-bottom:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .mz-skin .row.mz-filters .form-control, .mz-skin .row.mz-filters .form-select { height:38px; }
   .mz-skin .row.mz-filters .select2-container { width:100% !important; }
