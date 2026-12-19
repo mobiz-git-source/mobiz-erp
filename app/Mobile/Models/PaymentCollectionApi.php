@@ -506,7 +506,18 @@ protected $fillable = [
                 // RV3942 and others in store 18). Rounding belongs in
                 // round_off, not in a line against an invoice.
                 $requestedSigned = (float) $request->input('amount')[$key];
-                if ((float) $invoiceForGuard->amount != 0
+                // (2026-12-19) except taking back what an invoice was OVERPAID (SI1315: 18.900, paid 19.000, balance
+                // -0.100): -0.100 there moves the extra 0.100 to another invoice and leaves SI1315 exactly paid. Only up
+                // to the overpaid part, so a paid invoice can still never be un-paid.
+                $takeBack = false;
+                if ((float) $invoiceForGuard->amount != 0 && (((float) $invoiceForGuard->amount > 0) !== ($requestedSigned > 0))) {
+                    $paidNow = self::recalculateInvoicePaidFromAllocations($invoice_id);
+                    $amt = (float) $invoiceForGuard->amount;
+                    $overpaidBy = $amt > 0 ? max(0, $paidNow - $amt) : max(0, $amt - $paidNow);
+                    $tol = pow(10, -$currencyDecimals) / 2;
+                    $takeBack = $overpaidBy > $tol && abs($requestedSigned) <= $overpaidBy + $tol;
+                }
+                if (!$takeBack && (float) $invoiceForGuard->amount != 0
                     && (((float) $invoiceForGuard->amount > 0) !== ($requestedSigned > 0))) {
                     throw new \Exception(
                         "Allocation of " . $requestedSigned . " against invoice " .
